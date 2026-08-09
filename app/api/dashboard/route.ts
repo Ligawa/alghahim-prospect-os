@@ -4,18 +4,19 @@ import { createServerClient } from '@/lib/supabase/server'
 export async function GET() {
   try {
     const supabase = createServerClient()
-    const [leads, saved, tasks, drafts, activity] = await Promise.all([
+    const [leads, saved, tasks, drafts, activity, members] = await Promise.all([
       supabase.from('leads').select('id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').order('updated_at', { ascending: false }).limit(100),
       supabase.from('saved_leads').select('id, lead_id, status, notes, updated_at').order('updated_at', { ascending: false }).limit(100),
       supabase.from('tasks').select('id, title, status, priority, due_at, assigned_to').order('due_at', { ascending: true }).limit(20),
       supabase.from('outreach_drafts').select('id, subject, status, updated_at').order('updated_at', { ascending: false }).limit(20),
       supabase.from('activity_events').select('id, event_type, details, created_at').order('created_at', { ascending: false }).limit(12),
+      supabase.from('team_members').select('user_id, role, display_name, created_at').order('created_at', { ascending: true }),
     ])
-    const error = [leads, saved, tasks, drafts, activity].find((result) => result.error)?.error
+    const error = [leads, saved, tasks, drafts, activity, members].find((result) => result.error)?.error
     if (error) throw error
     const savedRows = saved.data ?? []
     return NextResponse.json({
-      leads: leads.data ?? [], savedLeads: savedRows, tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [],
+      leads: leads.data ?? [], savedLeads: savedRows, tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [], members: members.data ?? [],
       metrics: { businesses: leads.data?.length ?? 0, saved: savedRows.length, openTasks: (tasks.data ?? []).filter((task) => task.status !== 'done').length, drafts: (drafts.data ?? []).filter((draft) => draft.status === 'draft').length },
     })
   } catch (error) {

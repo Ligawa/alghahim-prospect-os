@@ -1,0 +1,18 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createServerClient } from '@/lib/supabase/server'
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json()
+    const supabase = createServerClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in to save prospects.' }, { status: 401 })
+    if (!body.leadId) return NextResponse.json({ error: 'A lead is required.' }, { status: 400 })
+    const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: body.leadId, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, status').single()
+    if (error) throw error
+    return NextResponse.json({ savedLead: data })
+  } catch (error) {
+    console.error('[v0] save prospect failed', error)
+    return NextResponse.json({ error: 'Unable to save this prospect.' }, { status: 500 })
+  }
+}
