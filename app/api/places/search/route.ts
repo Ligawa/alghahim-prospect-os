@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/server'
 
 const GOOGLE_PAGE_SIZE = 20
 const MAX_RESULTS = 60
@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
     const uniqueResults = [...new Map(results.filter((place) => place?.id).map((place) => [place.id, place])).values()]
     const places = await Promise.all(uniqueResults.slice(0, limit).map(normalizePlace))
     try {
-      const supabase = createServerClient()
+      const supabase = createServiceClient()
       await supabase.from('leads').upsert(places.map((place) => ({ place_id: place.id, company: place.company, industry: place.industry, location: place.location, address: place.location, phone: place.phone || null, website: place.website || null, emails: place.emails, contact_links: place.contactLinks, rating: place.rating, reviews_count: place.reviewsCount, maps_url: place.mapsUrl, last_enriched_at: new Date().toISOString() })), { onConflict: 'place_id' })
     } catch (persistenceError) { console.error('[v0] lead persistence failed', persistenceError) }
     return NextResponse.json({ places, total: places.length, fetchedPages: pageCount, hasMore: Boolean(pageToken), nextPageToken: pageToken ?? null })

@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server'
 
 export async function GET() {
   try {
-    const supabase = createServerClient()
+    const supabase = await createServerClient()
     const [leads, saved, tasks, drafts, activity, members] = await Promise.all([
       supabase.from('leads').select('id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').order('updated_at', { ascending: false }).limit(100),
       supabase.from('saved_leads').select('id, lead_id, status, notes, updated_at').order('updated_at', { ascending: false }).limit(100),
