@@ -1,6 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
+import { AuthTimeout } from '@/components/auth-timeout'
 
 export const metadata: Metadata = {
   title: 'Alghahim Prospect OS | Marketing Workspace',
@@ -28,6 +29,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="antialiased">
         {children}
+        <AuthTimeout />
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
