@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createServerClient } from '@/lib/supabase/server'
 
 const GOOGLE_PAGE_SIZE = 20
 const MAX_RESULTS = 60
@@ -77,6 +78,10 @@ export async function GET(request: NextRequest) {
     const results: any[] = []; let pageToken: string | undefined; let pageCount = 0
     do { const data = await fetchPlaces(apiKey, `${query} in ${location}`, pageToken); if (Array.isArray(data.places)) results.push(...data.places); pageToken = data.nextPageToken; pageCount += 1; if (pageToken && results.length < limit) await new Promise((resolve) => setTimeout(resolve, 2200)) } while (pageToken && results.length < limit && pageCount < 3)
     const places = await Promise.all(results.slice(0, limit).map(normalizePlace))
+    try {
+      const supabase = createServerClient()
+      await supabase.from('leads').upsert(places.map((place) => ({ place_id: place.id, company: place.company, industry: place.industry, location: place.location, address: place.location, phone: place.phone || null, website: place.website || null, emails: place.emails, contact_links: place.contactLinks, rating: place.rating, reviews_count: place.reviewsCount, maps_url: place.mapsUrl, last_enriched_at: new Date().toISOString() })), { onConflict: 'place_id' })
+    } catch (persistenceError) { console.error('[v0] lead persistence failed', persistenceError) }
     return NextResponse.json({ places, total: places.length, hasMore: Boolean(pageToken) })
   } catch (error) { console.error('[v0] Google Places search failed:', error); return NextResponse.json({ error: 'Google Places could not complete this search.' }, { status: 502 }) }
 }
