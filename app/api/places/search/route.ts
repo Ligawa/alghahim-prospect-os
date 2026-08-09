@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const MAX_RESULTS = 20
+const GOOGLE_PAGE_SIZE = 20
+const MAX_RESULTS = 60
 
 type Place = {
   id: string
@@ -35,7 +36,7 @@ function normalizePlace(place: any): Place {
     industry,
     location: address,
     website: String(place.websiteUri ?? ''),
-    phone: String(place.nationalPhoneNumber ?? ''),
+    phone: String(place.nationalPhoneNumber ?? place.internationalPhoneNumber ?? ''),
     rating,
     reviewsCount,
     mapsUrl: String(place.googleMapsUri ?? ''),
@@ -45,31 +46,46 @@ function normalizePlace(place: any): Place {
   }
 }
 
+const fieldMask = 'places.id,places.displayName,places.formattedAddress,places.types,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,nextPageToken'
+
+async function fetchPlaces(apiKey: string, textQuery: string, pageToken?: string) {
+  const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': fieldMask },
+    body: JSON.stringify({ textQuery, pageSize: GOOGLE_PAGE_SIZE, languageCode: 'en', ...(pageToken ? { pageToken } : {}) }),
+    cache: 'no-store',
+  })
+  if (!response.ok) throw new Error(`Google Places returned ${response.status}`)
+  return response.json()
+}
+
 export async function GET(request: NextRequest) {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'Google Places is not configured.' }, { status: 503 })
   const params = request.nextUrl.searchParams
   const query = params.get('query')?.trim()
   const location = params.get('location')?.trim()
+  const requestedLimit = Number(params.get('limit') ?? '20')
+  const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 20), MAX_RESULTS) : 20
   if (!query || query.length < 2) return NextResponse.json({ error: 'Enter a business type or keyword.' }, { status: 400 })
   if (!location || location.length < 2) return NextResponse.json({ error: 'Enter a city, region, or country.' }, { status: 400 })
   if (query.length > 120 || location.length > 120) return NextResponse.json({ error: 'Search inputs are too long.' }, { status: 400 })
 
-  const textQuery = `${query} in ${location}`
-  const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.types,places.websiteUri,places.nationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri',
-    },
-    body: JSON.stringify({ textQuery, pageSize: MAX_RESULTS, languageCode: 'en' }),
-    cache: 'no-store',
-  })
-  if (!response.ok) {
-    console.error('[v0] Google Places search failed:', response.status)
+  try {
+    const results: Place[] = []
+    let pageToken: string | undefined
+    let pageCount = 0
+    do {
+      const data = await fetchPlaces(apiKey, `${query} in ${location}`, pageToken)
+      if (Array.isArray(data.places)) results.push(...data.places.map(normalizePlace))
+      pageToken = data.nextPageToken
+      pageCount += 1
+      if (pageToken && results.length < limit) await new Promise((resolve) => setTimeout(resolve, 2200))
+    } while (pageToken && results.length < limit && pageCount < 3)
+
+    return NextResponse.json({ places: results.slice(0, limit), total: results.length, hasMore: Boolean(pageToken) })
+  } catch (error) {
+    console.error('[v0] Google Places search failed:', error)
     return NextResponse.json({ error: 'Google Places could not complete this search.' }, { status: 502 })
   }
-  const data = await response.json()
-  return NextResponse.json({ places: Array.isArray(data.places) ? data.places.map(normalizePlace) : [] })
 }
