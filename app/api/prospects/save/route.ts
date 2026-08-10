@@ -8,7 +8,9 @@ export async function POST(request: NextRequest) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to save prospects.' }, { status: 401 })
     if (!body.leadId) return NextResponse.json({ error: 'A lead is required.' }, { status: 400 })
-    const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: body.leadId, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, status').single()
+    const { data: lead, error: leadError } = await supabase.from('leads').select('id, place_id').eq('id', body.leadId).single()
+    if (leadError || !lead?.place_id) return NextResponse.json({ error: 'This prospect is no longer available. Search again and retry.' }, { status: 404 })
+    const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: lead.id, place_id: lead.place_id, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, place_id, status').single()
     if (error) throw error
     return NextResponse.json({ savedLead: data })
   } catch (error) {
