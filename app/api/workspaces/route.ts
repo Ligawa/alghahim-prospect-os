@@ -1,0 +1,25 @@
+import { NextResponse } from 'next/server'
+import { createServerClient } from '@/lib/supabase/server'
+
+export async function GET() {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const { data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, created_at, updated_at').order('created_at', { ascending: true })
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ workspaces: data ?? [] })
+}
+
+export async function POST(request: Request) {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const body = await request.json()
+  const { name, companyName, description, offer, audience, geography, tone, goals, outreachRules } = body
+  if (!String(name ?? '').trim() || !String(companyName ?? '').trim()) return NextResponse.json({ error: 'Workspace and company names are required.' }, { status: 400 })
+  const { data, error } = await supabase.from('workspaces').insert({ created_by: user.id, name: String(name).trim(), company_name: String(companyName).trim(), description: String(description ?? '').trim(), offer: String(offer ?? '').trim(), audience: String(audience ?? '').trim(), geography: String(geography ?? '').trim(), tone: String(tone ?? 'professional').trim(), goals: Array.isArray(goals) ? goals.map(String) : [], outreach_rules: String(outreachRules ?? '').trim() }).select().single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const { error: memberError } = await supabase.from('workspace_members').insert({ workspace_id: data.id, user_id: user.id, role: 'admin' })
+  if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
+  return NextResponse.json({ workspace: data }, { status: 201 })
+}
