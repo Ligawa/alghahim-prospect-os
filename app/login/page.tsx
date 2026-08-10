@@ -25,7 +25,6 @@ export default function LoginPage() {
         return
       }
       setSuccess('Login successful. Opening your workspace…')
-      await supabase.auth.getSession()
       window.setTimeout(() => router.replace('/'), 700)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to sign in. Please try again.')

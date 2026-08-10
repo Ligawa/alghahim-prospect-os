@@ -4,7 +4,20 @@ import { NextResponse, type NextRequest } from 'next/server'
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request })
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { cookies: { getAll: () => request.cookies.getAll(), setAll: (cookies) => cookies.forEach(({ name, value, options }) => { request.cookies.set(name, value); response = NextResponse.next({ request }); response.cookies.set(name, value, options) }) } })
-  const { data: { user } } = await supabase.auth.getUser()
+  let user = null
+  try {
+    const result = await supabase.auth.getUser()
+    user = result.data.user
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+    if (code === 'refresh_token_not_found' || code === 'invalid_refresh_token') {
+      for (const cookie of request.cookies.getAll()) {
+        if (cookie.name.includes('auth-token')) response.cookies.delete(cookie.name)
+      }
+    } else {
+      console.error('[auth] Unable to validate session:', error)
+    }
+  }
   if (!user && request.nextUrl.pathname !== '/login') return NextResponse.redirect(new URL('/login', request.url))
   if (user && request.nextUrl.pathname === '/login') return NextResponse.redirect(new URL('/', request.url))
   return response
