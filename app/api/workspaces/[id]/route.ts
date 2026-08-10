@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) { const supabase = await createServerClient(); const { data: { user } } = await supabase.auth.getUser(); if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 }); if (String(user.app_metadata?.role ?? '') !== 'admin') return NextResponse.json({ error: 'Only admins can archive workspaces.' }, { status: 403 }); const { id } = await params; const { data, error } = await supabase.from('workspaces').delete().eq('id', id).eq('created_by', user.id).select('id').maybeSingle(); if (error) return NextResponse.json({ error: error.message }, { status: 500 }); if (!data) return NextResponse.json({ error: 'Workspace was not found or you are not its owner.' }, { status: 404 }); return NextResponse.json({ deleted: true }); }
+
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
