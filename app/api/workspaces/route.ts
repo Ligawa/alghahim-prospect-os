@@ -14,6 +14,8 @@ export async function POST(request: Request) {
   const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const role = String(user.app_metadata?.role ?? '')
+  if (role !== 'admin') return NextResponse.json({ error: 'Only workspace admins can create workspaces.' }, { status: 403 })
   const body = await request.json()
   const { name, companyName, description, offer, audience, geography, tone, goals, outreachRules } = body
   if (!String(name ?? '').trim() || !String(companyName ?? '').trim()) return NextResponse.json({ error: 'Workspace and company names are required.' }, { status: 400 })
