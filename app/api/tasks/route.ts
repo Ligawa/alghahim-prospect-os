@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
+export async function GET() { const supabase = await createServerClient(); const { data: { user } } = await supabase.auth.getUser(); if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 }); const { data, error } = await supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, lead_id, created_at').or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`).order('due_at', { ascending: true }); if (error) return NextResponse.json({ error: error.message }, { status: 500 }); return NextResponse.json({ tasks: data ?? [] }) }
+
+export async function PATCH(request: Request) { const supabase = await createServerClient(); const { data: { user } } = await supabase.auth.getUser(); if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 }); const body = await request.json(); if (!body.id) return NextResponse.json({ error: 'Task id is required.' }, { status: 400 }); const patch: Record<string, string | null> = {}; if (body.status) patch.status = body.status; if (body.assignedTo) patch.assigned_to = body.assignedTo; if (body.priority) patch.priority = body.priority; if (body.dueAt !== undefined) patch.due_at = body.dueAt; const { data, error } = await supabase.from('tasks').update(patch).eq('id', body.id).or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`).select('id, title, description, status, priority, due_at, assigned_to, lead_id, created_at').maybeSingle(); if (error) return NextResponse.json({ error: error.message }, { status: 500 }); if (!data) return NextResponse.json({ error: 'Task not found or you do not own it.' }, { status: 404 }); return NextResponse.json({ task: data }) }
+
 export async function POST(request: Request) {
   try {
     const body = await request.json()
