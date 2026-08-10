@@ -11,7 +11,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const body = await request.json()
   const patch = { name: String(body.name ?? '').trim(), company_name: String(body.companyName ?? '').trim(), description: String(body.description ?? '').trim(), offer: String(body.offer ?? '').trim(), audience: String(body.audience ?? '').trim(), geography: String(body.geography ?? '').trim(), tone: String(body.tone ?? 'professional').trim(), goals: Array.isArray(body.goals) ? body.goals.map(String) : [], outreach_rules: String(body.outreachRules ?? '').trim(), updated_at: new Date().toISOString() }
   if (!patch.name || !patch.company_name) return NextResponse.json({ error: 'Workspace and company names are required.' }, { status: 400 })
-  const { data, error } = await supabase.from('workspaces').update(patch).eq('id', id).select().single()
+  const { data, error } = await supabase.from('workspaces').update(patch).eq('id', id).select().maybeSingle()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!data) return NextResponse.json({ error: 'Workspace was not updated. Check that you have admin or manager access to this workspace.' }, { status: 403 })
   return NextResponse.json({ workspace: data })
 }
