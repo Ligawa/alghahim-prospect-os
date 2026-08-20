@@ -8,7 +8,10 @@ export async function POST(request: NextRequest) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to save prospects.' }, { status: 401 })
     if (!body.leadId) return NextResponse.json({ error: 'A lead is required.' }, { status: 400 })
-    const { data: lead, error: leadError } = await supabase.from('leads').select('id, place_id, company, industry, location, website, phone, rating, reviews_count, maps_url').eq('id', body.leadId).single()
+    const columns = 'id, place_id, company, industry, location, website, phone, rating, reviews_count, maps_url'
+    let leadQuery = await supabase.from('leads').select(columns).eq('id', body.leadId).maybeSingle()
+    if (!leadQuery.data) leadQuery = await supabase.from('leads').select(columns).eq('place_id', body.leadId).maybeSingle()
+    const { data: lead, error: leadError } = leadQuery
     if (leadError || !lead?.place_id || !lead.company) return NextResponse.json({ error: 'This prospect is incomplete or no longer available. Search again and retry.' }, { status: 404 })
     const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: lead.id, place_id: lead.place_id, company: lead.company, industry: lead.industry, location: lead.location, website: lead.website, phone: lead.phone, rating: lead.rating, reviews_count: lead.reviews_count, maps_url: lead.maps_url, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, place_id, company, status').single()
     if (error) throw error
