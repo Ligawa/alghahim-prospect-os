@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
     if (leadError || !lead?.place_id || !lead.company) return NextResponse.json({ error: 'This prospect is incomplete or no longer available. Search again and retry.' }, { status: 404 })
     const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: lead.id, place_id: lead.place_id, company: lead.company, industry: lead.industry, location: lead.location, website: lead.website, phone: lead.phone, rating: lead.rating, reviews_count: lead.reviews_count, maps_url: lead.maps_url, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, place_id, company, status').single()
     if (error) throw error
+    await supabase.from('activity_events').insert({ lead_id: lead.id, event_type: 'prospect_saved', details: { summary: `Saved ${lead.company} to the outreach pipeline.` } })
     return NextResponse.json({ savedLead: data })
   } catch (error) {
     console.error('[v0] save prospect failed', error)
