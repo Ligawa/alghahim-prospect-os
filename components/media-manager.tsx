@@ -12,6 +12,8 @@ import { TeamProductivity } from '@/components/team-productivity'
 import { ReportsView } from '@/components/reports-view'
 
 type Lead = { id: string; company: string; industry: string | null; location: string | null; rating: number | null; website: string | null; phone: string | null; emails: string[] | null; contact_links: string[] | null; maps_url: string | null }
+type Workspace = { id: string; name?: string | null }
+type Briefing = { title: string; sections: unknown[]; actionItems?: unknown[] }
 type DashboardData = { leads: Lead[]; savedLeads: { id: string; lead_id: string; status: string; notes: string | null }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
 type View = 'Overview' | 'Briefings' | 'Prospects' | 'Outreach' | 'Tasks' | 'Team' | 'Reports' | 'Account' | 'Settings'
@@ -22,8 +24,8 @@ export function MediaManager() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
-  const [briefing, setBriefing] = useState<any>(null)
-  const [workspace, setWorkspace] = useState<any>(null)
+  const [briefing, setBriefing] = useState<Briefing | null>(null)
+  const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [busy, setBusy] = useState(true)
   const [searching, setSearching] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
