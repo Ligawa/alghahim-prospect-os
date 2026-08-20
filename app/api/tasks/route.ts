@@ -11,11 +11,12 @@ export async function POST(request: Request) {
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to create follow-up tasks.' }, { status: 401 })
-    const { leadId, title, description, dueAt, priority = 'medium', taskType = 'follow_up', workspaceId = null, metadata = {} } = body
-    if (!leadId || !title) return NextResponse.json({ error: 'Lead and task title are required.' }, { status: 400 })
-    const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
-    if (!saved) return NextResponse.json({ error: 'Save this prospect before scheduling a follow-up.' }, { status: 403 })
-    const { data, error } = await supabase.from('tasks').insert({ lead_id: leadId, title, description: description || null, due_at: dueAt || null, priority, status: 'todo', task_type: taskType, workspace_id: workspaceId, metadata, created_by: user.id, assigned_to: user.id }).select('id, title, description, status, priority, due_at, lead_id, workspace_id, task_type, metadata').single()
+    const { leadId = null, title, description, dueAt, priority = 'medium', taskType = 'follow_up', workspaceId = null, assignedTo = user.id, metadata = {} } = body
+    if (!title) return NextResponse.json({ error: 'Task title is required.' }, { status: 400 })
+    const role = String(user.app_metadata?.role ?? '')
+    if (!['admin', 'manager'].includes(role)) return NextResponse.json({ error: 'Only admins and managers can create operational tasks.' }, { status: 403 })
+    if (leadId) { const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle(); if (!saved) return NextResponse.json({ error: 'Save this prospect before linking a task.' }, { status: 403 }) }
+    const { data, error } = await supabase.from('tasks').insert({ lead_id: leadId, title, description: description || null, due_at: dueAt || null, priority, status: 'todo', task_type: taskType, workspace_id: workspaceId, metadata, created_by: user.id, assigned_to: assignedTo || user.id }).select('id, title, description, status, priority, due_at, lead_id, workspace_id, task_type, metadata').single()
     if (error) throw error
     return NextResponse.json({ task: data })
   } catch (error) {
