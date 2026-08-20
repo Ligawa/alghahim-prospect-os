@@ -7,7 +7,7 @@ export async function GET() {
     const [leads, saved, tasks, drafts, activity, members] = await Promise.all([
       supabase.from('leads').select('id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').order('updated_at', { ascending: false }).limit(100),
       supabase.from('saved_leads').select('id, lead_id, status, notes, updated_at').order('updated_at', { ascending: false }).limit(100),
-      supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, lead_id, created_at').order('due_at', { ascending: true }).limit(50),
+      supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').order('due_at', { ascending: true }).limit(50),
       supabase.from('outreach_drafts').select('id, subject, body, status, lead_id, created_at, updated_at').order('updated_at', { ascending: false }).limit(50),
       supabase.from('activity_events').select('id, event_type, details, created_at').order('created_at', { ascending: false }).limit(12),
       supabase.from('team_members').select('user_id, role, display_name, created_at').order('created_at', { ascending: true }),
