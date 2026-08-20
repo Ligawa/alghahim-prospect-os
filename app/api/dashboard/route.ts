@@ -9,6 +9,8 @@ export async function GET() {
     const { data: membership } = await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle()
     const workspaceId = membership?.workspace_id
     if (!workspaceId) return NextResponse.json({ error: 'Join a workspace to load dashboard data.' }, { status: 403 })
+    const { data: workspace } = await supabase.from('workspaces').select('id, name, industry, description').eq('id', workspaceId).maybeSingle()
+    const focusUser = { id: user.id, email: user.email, role: user.app_metadata?.role ?? 'sdr', displayName: user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? '' }
     const { data: discoveries, error: discoveryError } = await supabase.from('prospect_discoveries').select('lead_id').eq('user_id', user.id).eq('workspace_id', workspaceId)
     if (discoveryError) throw discoveryError
     const discoveredLeadIds = [...new Set((discoveries ?? []).map((row) => row.lead_id))]
@@ -24,6 +26,7 @@ export async function GET() {
     if (error) throw error
     const savedRows = saved.data ?? []
     return NextResponse.json({
+      workspace, focusUser,
       leads: leads.data ?? [], savedLeads: savedRows, tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [], members: members.data ?? [],
       metrics: { businesses: leads.data?.length ?? 0, saved: savedRows.length, openTasks: (tasks.data ?? []).filter((task) => !['done', 'completed'].includes(task.status)).length, completedTasks: (tasks.data ?? []).filter((task) => ['done', 'completed'].includes(task.status)).length, completionRate: (tasks.data?.length ?? 0) ? Math.round(((tasks.data ?? []).filter((task) => ['done', 'completed'].includes(task.status)).length / (tasks.data?.length ?? 1)) * 100) : 0, overdueTasks: (tasks.data ?? []).filter((task) => task.due_at && new Date(task.due_at) < new Date() && !['done', 'completed'].includes(task.status)).length, unassignedTasks: (tasks.data ?? []).filter((task) => !task.assigned_to && !['done', 'completed'].includes(task.status)).length, prospectsWithoutNextStep: savedRows.filter((row) => !(tasks.data ?? []).some((task) => task.lead_id === row.lead_id && !['done', 'completed'].includes(task.status))).length, drafts: (drafts.data ?? []).filter((draft) => draft.status === 'draft').length },
       reports: { taskTypes: Object.entries((tasks.data ?? []).reduce<Record<string, number>>((counts, task) => { const type = task.task_type || 'internal'; counts[type] = (counts[type] || 0) + 1; return counts }, {})), activityByType: Object.entries((activity.data ?? []).reduce<Record<string, number>>((counts, event) => { counts[event.event_type] = (counts[event.event_type] || 0) + 1; return counts }, {})), recentActivity: activity.data?.length ?? 0, outreachDrafts: drafts.data?.length ?? 0 },
