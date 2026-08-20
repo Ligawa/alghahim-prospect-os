@@ -13,7 +13,7 @@ export async function POST(request: Request) {
       prompt: `Create a personalized Overview focus for today. Workspace context: ${compact(body.workspace)}. Current user: ${compact(body.user)}. Recent searches and work areas: ${compact(body.recentSearches)}. Pending and current tasks: ${compact(body.tasks)}. CRM metrics: ${compact(body.metrics)}.`,
     })
     const parsed = JSON.parse(text.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim())
-    return NextResponse.json({ focus: { eyebrow: String(parsed.eyebrow ?? 'Today\'s focus'), title: String(parsed.title ?? 'Make the next move count'), summary: String(parsed.summary ?? 'Prioritize the work closest to a meaningful conversation.'), actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 3) : [] }, model: 'gemini-3.6-flash' })
+    return NextResponse.json({ focus: { eyebrow: String(parsed.eyebrow ?? 'Workspace intelligence'), title: String(parsed.title ?? 'Review the work closest to conversion'), summary: String(parsed.summary ?? 'Use the current workspace activity and task queue to choose your next action.'), actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 3) : [] }, model: 'gemini-3.6-flash' })
   } catch (error) {
     console.error('[v0] focus generation failed', error)
     return NextResponse.json({ error: 'Personalized focus is temporarily unavailable.' }, { status: 502 })
