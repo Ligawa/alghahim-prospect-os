@@ -17,7 +17,7 @@ export async function GET() {
     const savedRows = saved.data ?? []
     return NextResponse.json({
       leads: leads.data ?? [], savedLeads: savedRows, tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [], members: members.data ?? [],
-      metrics: { businesses: leads.data?.length ?? 0, saved: savedRows.length, openTasks: (tasks.data ?? []).filter((task) => task.status !== 'done').length, drafts: (drafts.data ?? []).filter((draft) => draft.status === 'draft').length },
+      metrics: { businesses: leads.data?.length ?? 0, saved: savedRows.length, openTasks: (tasks.data ?? []).filter((task) => !['done', 'completed'].includes(task.status)).length, overdueTasks: (tasks.data ?? []).filter((task) => task.due_at && new Date(task.due_at) < new Date() && !['done', 'completed'].includes(task.status)).length, unassignedTasks: (tasks.data ?? []).filter((task) => !task.assigned_to && !['done', 'completed'].includes(task.status)).length, prospectsWithoutNextStep: savedRows.filter((row) => !(tasks.data ?? []).some((task) => task.lead_id === row.lead_id && !['done', 'completed'].includes(task.status))).length, drafts: (drafts.data ?? []).filter((draft) => draft.status === 'draft').length },
     })
   } catch (error) {
     console.error('[v0] dashboard data failed', error)

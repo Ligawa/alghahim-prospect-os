@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     if (!title) return NextResponse.json({ error: 'Task title is required.' }, { status: 400 })
     const role = String(user.app_metadata?.role ?? '')
     if (!['admin', 'manager'].includes(role)) return NextResponse.json({ error: 'Only admins and managers can create operational tasks.' }, { status: 403 })
-    if (leadId) { const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle(); if (!saved) return NextResponse.json({ error: 'Save this prospect before linking a task.' }, { status: 403 }) }
+    if (leadId) { const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle(); if (!saved) return NextResponse.json({ error: 'Save this prospect before linking a task.' }, { status: 403 }); const { data: duplicate } = await supabase.from('tasks').select('id').eq('lead_id', leadId).eq('task_type', taskType).not('status', 'in', '(done,completed)').limit(1).maybeSingle(); if (duplicate) return NextResponse.json({ error: 'An open task of this type already exists for this prospect.' }, { status: 409 }) }
     const { data, error } = await supabase.from('tasks').insert({ lead_id: leadId, title, description: description || null, due_at: dueAt || null, priority, status: 'todo', task_type: taskType, workspace_id: workspaceId, metadata, created_by: user.id, assigned_to: assignedTo || user.id }).select('id, title, description, status, priority, due_at, lead_id, workspace_id, task_type, metadata').single()
     if (error) throw error
     return NextResponse.json({ task: data })
