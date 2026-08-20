@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { recordAuditEvent } from '@/lib/audit'
 
 export async function GET() {
   const supabase = await createServerClient()
@@ -23,5 +24,6 @@ export async function POST(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const { error: memberError } = await supabase.from('workspace_members').insert({ workspace_id: data.id, user_id: user.id, role: 'admin' })
   if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
+  await recordAuditEvent(createServiceClient(), { actorId: user.id, workspaceId: data.id, eventType: 'workspace_created', metadata: { workspaceName: data.name, companyName: data.company_name } })
   return NextResponse.json({ workspace: data }, { status: 201 })
 }

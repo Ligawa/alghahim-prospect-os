@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword, encryptSmtpPassword } from '@/lib/smtp-crypto'
+import { recordAuditEvent } from '@/lib/audit'
 
 async function authorize(workspaceId: string) {
   const supabase = await createServerClient()
@@ -30,7 +31,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   if (!host || !username || !password || !fromName || !fromEmail || !Number.isInteger(port) || port < 1 || port > 65535 || !['starttls', 'ssl', 'none'].includes(encryption)) return NextResponse.json({ error: 'Complete all SMTP fields with a valid port and encryption mode.' }, { status: 400 })
   const { error } = await auth.service.from('workspace_smtp_settings').upsert({ workspace_id: id, host, port, username, password_encrypted: encryptSmtpPassword(password), encryption, from_name: fromName, from_email: fromEmail, updated_by: auth.user.id, updated_at: new Date().toISOString() }, { onConflict: 'workspace_id' })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await auth.service.from('workspace_audit_events').insert({ workspace_id: id, actor_id: auth.user.id, event_type: 'smtp_settings_updated', metadata: { host, port, username, encryption, fromEmail } })
+  await recordAuditEvent(auth.service, { workspaceId: id, actorId: auth.user.id, eventType: 'smtp_settings_updated', metadata: { host, port, username, encryption, fromEmail } })
   return NextResponse.json({ ok: true })
 }
 
@@ -45,7 +46,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const transporter = nodemailer.createTransport({ host: settings.host, port: settings.port, secure: settings.encryption === 'ssl', requireTLS: settings.encryption === 'starttls', auth: { user: settings.username, pass: decryptSmtpPassword(settings.password_encrypted) } })
     await transporter.sendMail({ from: `${settings.from_name} <${settings.from_email}>`, to: recipient, subject: 'Prospect OS SMTP test', text: `This test confirms internal email sending is configured for workspace ${id}.` })
-    await auth.service.from('workspace_audit_events').insert({ workspace_id: id, actor_id: auth.user.id, event_type: 'smtp_test_sent', metadata: { recipient } })
+    await recordAuditEvent(auth.service, { workspaceId: id, actorId: auth.user.id, eventType: 'smtp_test_sent', metadata: { recipient } })
     return NextResponse.json({ ok: true })
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'SMTP test failed.' }, { status: 502 }) }
 }

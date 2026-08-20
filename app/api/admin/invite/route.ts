@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { recordAuditEvent } from '@/lib/audit'
 
 export async function POST(request: Request) {
   try {
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
     if (createError) return NextResponse.json({ error: createError.message }, { status: 400 })
     const { error: memberError } = await service.from('workspace_members').upsert({ workspace_id: workspaceId, user_id: created.user.id, role }, { onConflict: 'workspace_id,user_id' })
     if (memberError) throw memberError
+    await recordAuditEvent(service, { actorId: user.id, workspaceId, eventType: 'member_invited', metadata: { invitedUserId: created.user.id, role, displayName, email: String(email).trim().toLowerCase() } })
     return NextResponse.json({ member: { user_id: created.user.id, role, display_name: displayName } })
   } catch (error) {
     console.error('[v0] invite user failed', error)

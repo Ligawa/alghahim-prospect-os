@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { recordAuditEvent } from '@/lib/audit'
 
 async function requireSuperAdmin() {
   const supabase = await createServerClient()
@@ -40,5 +41,6 @@ export async function POST(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const { error: memberError } = await service.from('workspace_members').insert({ workspace_id: workspace.id, user_id: owner.user.id, role: 'workspace_admin' })
   if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
+  await recordAuditEvent(service, { actorId: user.id, workspaceId: workspace.id, eventType: 'workspace_created', metadata: { workspaceName: name, companyName, ownerUserId: owner.user.id, ownerEmail } })
   return NextResponse.json({ workspace }, { status: 201 })
 }
