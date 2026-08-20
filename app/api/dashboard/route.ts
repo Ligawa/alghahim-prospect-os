@@ -4,10 +4,18 @@ import { createServerClient } from '@/lib/supabase/server'
 export async function GET() {
   try {
     const supabase = await createServerClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in to load dashboard data.' }, { status: 401 })
+    const { data: membership } = await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle()
+    const workspaceId = membership?.workspace_id
+    if (!workspaceId) return NextResponse.json({ error: 'Join a workspace to load dashboard data.' }, { status: 403 })
+    const { data: discoveries, error: discoveryError } = await supabase.from('prospect_discoveries').select('lead_id').eq('user_id', user.id).eq('workspace_id', workspaceId)
+    if (discoveryError) throw discoveryError
+    const discoveredLeadIds = [...new Set((discoveries ?? []).map((row) => row.lead_id))]
     const [leads, saved, tasks, drafts, activity, members] = await Promise.all([
-      supabase.from('leads').select('id, place_id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').order('updated_at', { ascending: false }).limit(100),
-      supabase.from('saved_leads').select('id, lead_id, place_id, status, notes, updated_at').order('updated_at', { ascending: false }).limit(100),
-      supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').order('due_at', { ascending: true }).limit(50),
+      supabase.from('leads').select('id, place_id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').in('id', discoveredLeadIds.length ? discoveredLeadIds : ['00000000-0000-0000-0000-000000000000']).order('updated_at', { ascending: false }).limit(100),
+      supabase.from('saved_leads').select('id, lead_id, place_id, status, notes, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(100),
+      supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').eq('workspace_id', workspaceId).order('due_at', { ascending: true }).limit(50),
       supabase.from('outreach_drafts').select('id, subject, body, status, lead_id, created_at, updated_at').order('updated_at', { ascending: false }).limit(50),
       supabase.from('activity_events').select('id, event_type, details, created_at').order('created_at', { ascending: false }).limit(12),
       supabase.from('team_members').select('user_id, role, display_name, created_at').order('created_at', { ascending: true }),
