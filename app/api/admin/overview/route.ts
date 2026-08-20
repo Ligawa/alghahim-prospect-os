@@ -1,0 +1,39 @@
+import { NextResponse } from 'next/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+
+async function requireSuperAdmin() {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { supabase, user: null }
+  const { data: admin } = await supabase.from('app_admin_roles').select('role').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle()
+  return { supabase, user: admin ? user : null }
+}
+
+export async function GET() {
+  const { user } = await requireSuperAdmin()
+  if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
+  const service = createServiceClient()
+  const [{ data: workspaces, error: workspaceError }, { data: members, error: memberError }] = await Promise.all([
+    service.from('workspaces').select('id, name, company_name, created_at, created_by').order('created_at', { ascending: false }),
+    service.from('workspace_members').select('workspace_id, user_id, role, created_at').order('created_at', { ascending: false }),
+  ])
+  if (workspaceError || memberError) return NextResponse.json({ error: workspaceError?.message ?? memberError?.message }, { status: 500 })
+  const memberIds = [...new Set((members ?? []).map((member) => member.user_id))]
+  const profiles = memberIds.length ? await service.from('profiles').select('id, full_name, company_name').in('id', memberIds) : { data: [] }
+  return NextResponse.json({ workspaces: workspaces ?? [], members: members ?? [], profiles: profiles.data ?? [] })
+}
+
+export async function POST(request: Request) {
+  const { user } = await requireSuperAdmin()
+  if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
+  const body = await request.json()
+  const name = String(body.name ?? '').trim()
+  const companyName = String(body.companyName ?? '').trim()
+  if (!name || !companyName) return NextResponse.json({ error: 'Workspace and company names are required.' }, { status: 400 })
+  const service = createServiceClient()
+  const { data: workspace, error } = await service.from('workspaces').insert({ name, company_name: companyName, description: String(body.description ?? '').trim(), created_by: user.id }).select().single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const { error: memberError } = await service.from('workspace_members').insert({ workspace_id: workspace.id, user_id: user.id, role: 'workspace_admin' })
+  if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
+  return NextResponse.json({ workspace }, { status: 201 })
+}

@@ -5,14 +5,16 @@ export async function POST(request: Request) {
   try {
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user || user.app_metadata?.role !== 'admin') return NextResponse.json({ error: 'Only administrators can invite users.' }, { status: 403 })
-    const { email, password, displayName, role = 'sdr' } = await request.json()
-    if (!email || !password || !displayName) return NextResponse.json({ error: 'Name, email, and temporary password are required.' }, { status: 400 })
-    if (!['admin', 'manager', 'sdr'].includes(role)) return NextResponse.json({ error: 'Choose a valid role.' }, { status: 400 })
+    if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+    const { data: platformAdmin } = await supabase.from('app_admin_roles').select('role').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle()
+    if (!platformAdmin) return NextResponse.json({ error: 'Only Super Admins can invite platform users.' }, { status: 403 })
+    const { email, password, displayName, role = 'sdr', workspaceId } = await request.json()
+    if (!email || !password || !displayName || !workspaceId) return NextResponse.json({ error: 'Workspace, name, email, and temporary password are required.' }, { status: 400 })
+    if (!['workspace_admin', 'manager', 'sdr'].includes(role)) return NextResponse.json({ error: 'Choose a valid workspace role.' }, { status: 400 })
     const service = createServiceClient()
     const { data: created, error: createError } = await service.auth.admin.createUser({ email: String(email).trim().toLowerCase(), password, email_confirm: true, app_metadata: { role }, user_metadata: { full_name: displayName } })
     if (createError) return NextResponse.json({ error: createError.message }, { status: 400 })
-    const { error: memberError } = await service.from('team_members').upsert({ user_id: created.user.id, role, display_name: displayName }, { onConflict: 'user_id' })
+    const { error: memberError } = await service.from('workspace_members').upsert({ workspace_id: workspaceId, user_id: created.user.id, role }, { onConflict: 'workspace_id,user_id' })
     if (memberError) throw memberError
     return NextResponse.json({ member: { user_id: created.user.id, role, display_name: displayName } })
   } catch (error) {
