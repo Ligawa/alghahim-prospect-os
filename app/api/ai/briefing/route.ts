@@ -3,6 +3,8 @@ import { generateText } from 'ai'
 import { NextResponse } from 'next/server'
 
 export async function POST(request: Request) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 25000)
   try {
     const body = await request.json()
     const workspace = body.workspace && typeof body.workspace === 'object' ? body.workspace : {}
@@ -10,8 +12,6 @@ export async function POST(request: Request) {
     const leads = Array.isArray(body.leads) ? body.leads.slice(0, 15) : []
     const tasks = Array.isArray(body.tasks) ? body.tasks.slice(0, 15) : []
     const drafts = Array.isArray(body.drafts) ? body.drafts.slice(0, 10) : []
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 25000)
     const { text } = await generateText({
       model: google('gemini-2.5-flash'),
       temperature: 0.2,
