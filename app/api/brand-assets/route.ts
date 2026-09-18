@@ -12,7 +12,7 @@ function jsonError(message: string, status = 400) {
 }
 
 export async function GET() {
-  const { data, error } = await createServerClient().from('brand_assets').select('*').order('created_at', { ascending: false })
+  const { data, error } = await (await createServerClient()).from('brand_assets').select('*').order('created_at', { ascending: false })
   if (error) { console.error('[v0] asset list failed', error); return jsonError('Unable to load assets.', 500) }
   return NextResponse.json({ assets: data ?? [] })
 }
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     if (!TYPES.has(file.type) || file.size > MAX_BYTES) return jsonError('Use a PNG, JPG, WebP, SVG, or ICO file under 5 MB.')
     const pathname = `brand-assets/${kind}/${randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '-')}`
     const blob = await put(pathname, file, { access: 'public', addRandomSuffix: false })
-    const supabase = createServerClient()
+    const supabase = await createServerClient()
     const { data, error } = await supabase.from('brand_assets').insert({ kind, name: name || file.name, pathname: blob.pathname, url: blob.url, content_type: file.type, size_bytes: file.size, is_active: false }).select().single()
     if (error) { await del(blob.url); console.error('[v0] asset metadata insert failed', error); return jsonError('Unable to save asset.', 500) }
     return NextResponse.json({ asset: data }, { status: 201 })
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const { id } = await request.json()
   if (!id) return jsonError('Missing asset id.')
-  const supabase = createServerClient()
+  const supabase = await createServerClient()
   const { data: asset, error: findError } = await supabase.from('brand_assets').select('kind').eq('id', id).single()
   if (findError || !asset) return jsonError('Asset not found.', 404)
   const { error } = await supabase.from('brand_assets').update({ is_active: true, updated_at: new Date().toISOString() }).eq('kind', asset.kind).neq('id', id)
@@ -49,7 +49,7 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   const { id } = await request.json()
-  const supabase = createServerClient()
+  const supabase = await createServerClient()
   const { data: asset, error: findError } = await supabase.from('brand_assets').select('url').eq('id', id).single()
   if (findError || !asset) return jsonError('Asset not found.', 404)
   const { error } = await supabase.from('brand_assets').delete().eq('id', id)

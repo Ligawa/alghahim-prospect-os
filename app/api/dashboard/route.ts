@@ -20,7 +20,7 @@ export async function GET() {
       supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, created_by, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').or(`workspace_id.eq.${workspaceId},assigned_to.eq.${user.id},created_by.eq.${user.id}`).order('due_at', { ascending: true }).limit(100),
       supabase.from('outreach_drafts').select('id, subject, body, status, lead_id, created_at, updated_at').order('updated_at', { ascending: false }).limit(50),
       supabase.from('activity_events').select('id, event_type, details, created_at').order('created_at', { ascending: false }).limit(12),
-      supabase.from('team_members').select('user_id, role, display_name, created_at').order('created_at', { ascending: true }),
+      supabase.from('workspace_members').select('user_id, role, created_at').eq('workspace_id', workspaceId).order('created_at', { ascending: true }),
     ])
     const error = [leads, saved, tasks, drafts, activity, members].find((result) => result.error)?.error
     if (error) throw error

@@ -10,7 +10,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
   const { id } = await params
   const { data: membership } = await supabase.from('workspace_members').select('role').eq('workspace_id', id).eq('user_id', user.id).maybeSingle()
-  if (!membership || !['admin', 'manager'].includes(membership.role)) return NextResponse.json({ error: 'Only workspace admins and managers can edit company settings.' }, { status: 403 })
+  if (!membership || !['workspace_admin', 'admin', 'manager'].includes(membership.role)) return NextResponse.json({ error: 'Only workspace admins and managers can edit company settings.' }, { status: 403 })
   const body = await request.json()
   const patch = { name: String(body.name ?? '').trim(), company_name: String(body.companyName ?? '').trim(), description: String(body.description ?? '').trim(), offer: String(body.offer ?? '').trim(), audience: String(body.audience ?? '').trim(), geography: String(body.geography ?? '').trim(), tone: String(body.tone ?? 'professional').trim(), goals: Array.isArray(body.goals) ? body.goals.map(String) : [], outreach_rules: String(body.outreachRules ?? '').trim(), updated_at: new Date().toISOString() }
   if (!patch.name || !patch.company_name) return NextResponse.json({ error: 'Workspace and company names are required.' }, { status: 400 })
