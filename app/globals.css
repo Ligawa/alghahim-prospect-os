@@ -152,6 +152,12 @@
   }
 }
 
+@layer components {
+  aside > div.flex.min-h-0.flex-1 > div[class*="bg-primary"] {
+    display: none;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
