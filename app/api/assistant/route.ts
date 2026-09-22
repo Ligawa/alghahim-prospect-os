@@ -1,0 +1,26 @@
+import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from 'ai'
+import { createServerClient } from '@/lib/supabase/server'
+
+export const maxDuration = 30
+
+export async function POST(request: Request) {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return new Response('Unauthorized', { status: 401 })
+
+  const { messages }: { messages: UIMessage[] } = await request.json()
+  const [tasks, leads, outcomes, campaigns] = await Promise.all([
+    supabase.from('tasks').select('title, status, priority, due_at').eq('user_id', user.id).neq('status', 'completed').limit(20),
+    supabase.from('saved_leads').select('company, industry, location, status').eq('user_id', user.id).limit(100),
+    supabase.from('lead_outcomes').select('stage, deal_value, next_action, next_action_at').eq('user_id', user.id).limit(100),
+    supabase.from('campaigns').select('name, status').eq('user_id', user.id).limit(20),
+  ])
+
+  const context = JSON.stringify({ tasks: tasks.data ?? [], leads: leads.data ?? [], outcomes: outcomes.data ?? [], campaigns: campaigns.data ?? [] })
+  const result = streamText({
+    model: 'google/gemini-3.5-flash',
+    system: `You are the Prospect OS revenue operations assistant. Answer from the workspace snapshot below. Be concise, specific, and action-oriented. Never invent records, metrics, people, or events. If information is missing, say so. When recommending work, prioritize overdue tasks, qualified opportunities, replies, and consent-safe outreach. Workspace snapshot: ${context}`,
+    messages: await convertToModelMessages(messages),
+  })
+  return createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }) })
+}
