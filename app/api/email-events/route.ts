@@ -1,0 +1,23 @@
+import { NextResponse } from 'next/server'
+import { createServerClient } from '@/lib/supabase/server'
+
+export async function POST(request: Request) {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const body = await request.json()
+  if (!body.eventType || !['sent', 'delivered', 'opened', 'clicked', 'replied', 'bounced', 'unsubscribed'].includes(body.eventType)) return NextResponse.json({ error: 'Valid event type is required.' }, { status: 400 })
+  const { data, error } = await supabase.from('email_events').insert({ user_id: user.id, lead_id: body.leadId ?? null, campaign_id: body.campaignId ?? null, enrollment_id: body.enrollmentId ?? null, event_type: body.eventType, recipient: body.recipient ?? null, metadata: body.metadata ?? {} }).select('id, event_type, created_at').single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (body.eventType === 'bounced' || body.eventType === 'unsubscribed') await supabase.from('contact_preferences').upsert({ lead_id: body.leadId, user_id: user.id, email_status: body.eventType === 'bounced' ? 'bounced' : 'unsubscribed', unsubscribed_at: body.eventType === 'unsubscribed' ? new Date().toISOString() : null, updated_at: new Date().toISOString() }, { onConflict: 'lead_id' })
+  return NextResponse.json({ event: data }, { status: 201 })
+}
+
+export async function GET() {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const { data, error } = await supabase.from('email_events').select('event_type, campaign_id, lead_id, created_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(200)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ events: data ?? [] })
+}
