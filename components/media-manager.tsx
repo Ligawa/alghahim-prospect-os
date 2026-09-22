@@ -1,6 +1,7 @@
 'use client'
 
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { ArrowUpRight, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, Loader2, LogOut, Mail, MapPin, Menu, Search, Settings, ShieldCheck, Sparkles, Target, Users, X, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LeadNextSteps } from '@/components/lead-next-steps'
@@ -22,6 +23,7 @@ type View = 'Overview' | 'Briefings' | 'Prospects' | 'Outreach' | 'Tasks' | 'Tea
 const nav: { label: View; icon: typeof Zap }[] = [{ label: 'Overview', icon: Zap }, { label: 'Briefings', icon: CalendarClock }, { label: 'Prospects', icon: Users }, { label: 'Outreach', icon: Mail }, { label: 'Tasks', icon: ClipboardCheck }, { label: 'Team', icon: CircleUserRound }, { label: 'Reports', icon: Target }]
 
 export function MediaManager() {
+  const router = useRouter()
   const [active, setActive] = useState<View>('Overview')
   const [data, setData] = useState<DashboardData | null>(null)
   const [query, setQuery] = useState('')

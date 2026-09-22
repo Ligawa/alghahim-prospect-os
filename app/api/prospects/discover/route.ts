@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     if (!workspaceId || !query || !location || !leadIds.length) return NextResponse.json({ error: 'Workspace, search, location, and results are required.' }, { status: 400 })
     const { data: membership } = await supabase.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', user.id).maybeSingle()
     if (!membership) return NextResponse.json({ error: 'You do not have access to this workspace.' }, { status: 403 })
-    const { error } = await supabase.from('prospect_discoveries').upsert(leadIds.map((leadId: string) => ({ user_id: user.id, workspace_id: workspaceId, lead_id: leadId, search_query: query, search_location: location })), { onConflict: 'user_id,workspace_id,lead_id' })
+    const { error } = await supabase.from('prospect_discoveries').upsert(leadIds.map((leadId: string) => ({ user_id: user.id, workspace_id: workspaceId, lead_id: leadId, search_query: query, search_location: location })), { onConflict: 'user_id,workspace_id,lead_id', ignoreDuplicates: true })
     if (error) throw error
     return NextResponse.json({ recorded: leadIds.length })
   } catch (error) {
