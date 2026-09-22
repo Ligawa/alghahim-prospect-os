@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import nodemailer from 'nodemailer'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 
 export async function POST(request: Request) {
   try {
@@ -9,13 +11,27 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ error: 'Sign in to create outreach drafts.' }, { status: 401 })
     const { leadId, subject, draftBody, model } = body
     if (!leadId || !subject || !draftBody) return NextResponse.json({ error: 'Lead, subject, and message are required.' }, { status: 400 })
-    const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+    const { data: saved } = await supabase.from('saved_leads').select('lead_id, workspace_id, emails, company').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
     if (!saved) return NextResponse.json({ error: 'Save this prospect before creating a draft.' }, { status: 403 })
+    const recipient = Array.isArray(saved.emails) ? saved.emails.find((email: unknown) => typeof email === 'string' && email.includes('@')) : null
+    if (!recipient) return NextResponse.json({ error: 'No prospect email address was found. Add a verified email before drafting an automated message.' }, { status: 400 })
     const { data, error } = await supabase.from('outreach_drafts').insert({ user_id: user.id, lead_id: leadId, subject, body: draftBody, ai_model: model ?? null, status: 'draft' }).select('id, subject, body, status, lead_id').single()
     if (error) throw error
     const { error: activityError } = await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_draft_created', details: { summary: `Created outreach draft: ${subject}`, actor_id: user.id } })
-  if (activityError) console.error('[v0] outreach activity recording failed', activityError)
-    return NextResponse.json({ draft: data })
+    if (activityError) console.error('[v0] outreach activity recording failed', activityError)
+    const service = createServiceClient()
+    const { data: smtp } = await service.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', saved.workspace_id).maybeSingle()
+    if (!smtp) return NextResponse.json({ draft: data, email: { status: 'queued', message: 'Draft saved. Configure workspace SMTP to send automatically.' } })
+    try {
+      const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
+      await transporter.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: recipient, subject, text: draftBody })
+      await supabase.from('outreach_drafts').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('id', data.id)
+      await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_sent', details: { summary: `Automated outreach sent to ${recipient}`, subject, actor_id: user.id } })
+      return NextResponse.json({ draft: { ...data, status: 'sent' }, email: { status: 'sent', recipient } })
+    } catch (sendError) {
+      console.error('[v0] automated outreach send failed', sendError)
+      return NextResponse.json({ draft: data, email: { status: 'failed', message: sendError instanceof Error ? sendError.message : 'Email delivery failed.' } })
+    }
   } catch (error) {
     console.error('[v0] draft persistence failed', error)
     return NextResponse.json({ error: 'Unable to save this outreach draft.' }, { status: 500 })
