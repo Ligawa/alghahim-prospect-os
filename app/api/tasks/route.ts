@@ -24,6 +24,10 @@ export async function POST(request: Request) {
     if (leadId) { const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle(); if (!saved) return NextResponse.json({ error: 'Save this prospect before linking a task.' }, { status: 403 }); const { data: duplicate } = await supabase.from('tasks').select('id').eq('lead_id', leadId).eq('task_type', taskType).not('status', 'in', '(done,completed)').limit(1).maybeSingle(); if (duplicate) return NextResponse.json({ error: 'An open task of this type already exists for this prospect.' }, { status: 409 }) }
     const { data, error } = await supabase.from('tasks').insert({ lead_id: leadId, title, description: description || null, due_at: dueAt || null, priority, status: 'todo', task_type: taskType, workspace_id: resolvedWorkspaceId, metadata, created_by: user.id, assigned_to: assignedTo || user.id }).select('id, title, description, status, priority, due_at, lead_id, workspace_id, task_type, metadata').single()
     if (error) throw error
+    if (leadId) {
+      const { error: activityError } = await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'task_created', details: { summary: `Created task: ${title}`, due_at: dueAt ?? null, task_type: taskType, actor_id: user.id } })
+      if (activityError) console.error('[v0] task activity recording failed', activityError)
+    }
     return NextResponse.json({ task: data })
   } catch (error) {
     console.error('[v0] follow-up task failed', error)

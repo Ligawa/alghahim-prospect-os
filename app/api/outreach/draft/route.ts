@@ -13,7 +13,8 @@ export async function POST(request: Request) {
     if (!saved) return NextResponse.json({ error: 'Save this prospect before creating a draft.' }, { status: 403 })
     const { data, error } = await supabase.from('outreach_drafts').insert({ user_id: user.id, lead_id: leadId, subject, body: draftBody, ai_model: model ?? null, status: 'draft' }).select('id, subject, body, status, lead_id').single()
     if (error) throw error
-    await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_draft_created', details: { summary: `Created outreach draft: ${subject}` } })
+    const { error: activityError } = await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_draft_created', details: { summary: `Created outreach draft: ${subject}`, actor_id: user.id } })
+  if (activityError) console.error('[v0] outreach activity recording failed', activityError)
     return NextResponse.json({ draft: data })
   } catch (error) {
     console.error('[v0] draft persistence failed', error)
