@@ -11,7 +11,8 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ error: 'Sign in to create outreach drafts.' }, { status: 401 })
     const { leadId, subject, draftBody, model } = body
     if (!leadId || !subject || !draftBody) return NextResponse.json({ error: 'Lead, subject, and message are required.' }, { status: 400 })
-    const { data: saved } = await supabase.from('saved_leads').select('lead_id, workspace_id, emails, company').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+    const { data: saved } = await supabase.from('saved_leads').select('lead_id, emails, company').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+    const { data: membership } = await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle()
     if (!saved) return NextResponse.json({ error: 'Save this prospect before creating a draft.' }, { status: 403 })
     const recipient = Array.isArray(saved.emails) ? saved.emails.find((email: unknown) => typeof email === 'string' && email.includes('@')) : null
     if (!recipient) return NextResponse.json({ error: 'No prospect email address was found. Add a verified email before drafting an automated message.' }, { status: 400 })
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     const { error: activityError } = await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_draft_created', details: { summary: `Created outreach draft: ${subject}`, actor_id: user.id } })
     if (activityError) console.error('[v0] outreach activity recording failed', activityError)
     const service = createServiceClient()
-    const { data: smtp } = await service.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', saved.workspace_id).maybeSingle()
+    const { data: smtp } = await service.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', membership?.workspace_id ?? '').maybeSingle()
     if (!smtp) return NextResponse.json({ draft: data, email: { status: 'queued', message: 'Draft saved. Configure workspace SMTP to send automatically.' } })
     try {
       const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
