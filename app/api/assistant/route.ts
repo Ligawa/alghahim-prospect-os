@@ -11,7 +11,7 @@ export async function POST(request: Request) {
 
   const { messages }: { messages: UIMessage[] } = await request.json()
   const [tasks, leads, outcomes, campaigns] = await Promise.all([
-    supabase.from('tasks').select('title, status, priority, due_at').eq('user_id', user.id).neq('status', 'completed').limit(20),
+    supabase.from('tasks').select('title, status, priority, due_at').or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`).not('status', 'in', '(done,completed)').limit(20),
     supabase.from('saved_leads').select('company, industry, location, status').eq('user_id', user.id).limit(100),
     supabase.from('lead_outcomes').select('stage, deal_value, next_action, next_action_at').eq('user_id', user.id).limit(100),
     supabase.from('campaigns').select('name, status').eq('user_id', user.id).limit(20),

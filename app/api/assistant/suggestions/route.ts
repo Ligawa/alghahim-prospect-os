@@ -6,10 +6,10 @@ export async function GET() {
   if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 })
 
   const [tasks, leads, campaigns, outcomes] = await Promise.all([
-    supabase.from('tasks').select('id, due_at, status').eq('user_id', user.id).neq('status', 'completed').limit(100),
+    supabase.from('tasks').select('id, due_at, status').or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`).not('status', 'in', '(done,completed)').limit(100),
     supabase.from('saved_leads').select('id, status').eq('user_id', user.id).limit(100),
     supabase.from('campaigns').select('id, status').eq('user_id', user.id).limit(100),
-    supabase.from('lead_outcomes').select('id, stage').eq('user_id', user.id).limit(100),
+    supabase.from('lead_outcomes').select('stage').eq('user_id', user.id).limit(100),
   ])
   const error = [tasks, leads, campaigns, outcomes].find(result => result.error)?.error
   if (error) return Response.json({ error: 'Unable to load assistant suggestions.' }, { status: 500 })
