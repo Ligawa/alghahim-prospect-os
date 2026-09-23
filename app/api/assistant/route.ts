@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   try {
     const result = streamText({
       model: google(process.env.GEMINI_MODEL ?? 'gemini-3.8-flash'),
-      system: `You are the Prospect OS revenue operations assistant. Answer from the workspace snapshot below. Be concise, specific, and action-oriented. Never invent records, metrics, people, or events. If information is missing, say so. When recommending work, prioritize overdue tasks, qualified opportunities, replies, and consent-safe outreach. Workspace snapshot: ${context}`,
+      system: `You are the Prospect OS revenue operations assistant. Answer from the workspace snapshot below. Be concise, specific, and action-oriented. Format replies as readable Markdown: use short paragraphs, headings, and bullet lists when useful; use **bold** only for important labels. Never return raw JSON, markdown tables, or excessive symbols. Never invent records, metrics, people, or events. If information is missing, say so. When recommending work, prioritize overdue tasks, qualified opportunities, replies, and consent-safe outreach. Workspace snapshot: ${context}`,
       messages: await convertToModelMessages(messages),
     })
     return result.toUIMessageStreamResponse({ originalMessages: messages })
