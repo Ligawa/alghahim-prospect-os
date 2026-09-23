@@ -6,15 +6,19 @@ import { FormEvent, useState } from 'react'
 import { Bot, Send, X } from 'lucide-react'
 
 function formatAssistantText(text: string) {
-  const blocks = text.replace(/\\r/g, '').split(/\\n{2,}/).map(block => block.trim()).filter(Boolean)
+  const normalized = text
+    .replace(/\r/g, '')
+    .replace(/\s+(?=#{1,3}\s)/g, '\n\n')
+    .replace(/\s+(?=(?:[-*]|\d+[.)])\s)/g, '\n')
+  const blocks = normalized.split(/\n{2,}/).map(block => block.trim()).filter(Boolean)
 
   return blocks.map((block, blockIndex) => {
-    const lines = block.split('\\n').map(line => line.trim()).filter(Boolean)
-    const isList = lines.every(line => /^[-*]\\s+/.test(line) || /^\\d+[.)]\\s+/.test(line))
-    const inline = (value: string) => value.split(/(\\*\\*[^*]+\\*\\*)/g).map((part, index) => part.startsWith('**') && part.endsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : <span key={index}>{part}</span>)
+    const lines = block.split('\n').map(line => line.trim()).filter(Boolean)
+    const isList = lines.every(line => /^[-*]\s+/.test(line) || /^\d+[.)]\s+/.test(line))
+    const inline = (value: string) => value.split(/(\*\*[^*]+\*\*)/g).map((part, index) => part.startsWith('**') && part.endsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : <span key={index}>{part}</span>)
 
-    if (isList) return <ul key={blockIndex} className="list-disc space-y-1 pl-5">{lines.map((line, index) => <li key={index}>{inline(line.replace(/^(?:[-*]|\\d+[.)])\\s+/, ''))}</li>)}</ul>
-    if (/^#{1,3}\\s+/.test(lines[0])) return <p key={blockIndex} className="font-semibold">{inline(lines[0].replace(/^#{1,3}\\s+/, ''))}</p>
+    if (isList) return <ul key={blockIndex} className="list-disc space-y-1 pl-5">{lines.map((line, index) => <li key={index}>{inline(line.replace(/^(?:[-*]|\d+[.)])\s+/, ''))}</li>)}</ul>
+    if (/^#{1,3}\s+/.test(lines[0])) return <h3 key={blockIndex} className="font-semibold">{inline(lines[0].replace(/^#{1,3}\s+/, ''))}</h3>
     return <p key={blockIndex} className="leading-6">{lines.map((line, index) => <span key={index}>{index > 0 && <br />}{inline(line)}</span>)}</p>
   })
 }
