@@ -1,3 +1,4 @@
+import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from 'ai'
 import { createServerClient } from '@/lib/supabase/server'
 
@@ -17,8 +18,9 @@ export async function POST(request: Request) {
   ])
 
   const context = JSON.stringify({ tasks: tasks.data ?? [], leads: leads.data ?? [], outcomes: outcomes.data ?? [], campaigns: campaigns.data ?? [] })
+  const google = createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY })
   const result = streamText({
-    model: 'google/gemini-3.5-flash',
+    model: google('gemini-2.5-flash'),
     system: `You are the Prospect OS revenue operations assistant. Answer from the workspace snapshot below. Be concise, specific, and action-oriented. Never invent records, metrics, people, or events. If information is missing, say so. When recommending work, prioritize overdue tasks, qualified opportunities, replies, and consent-safe outreach. Workspace snapshot: ${context}`,
     messages: await convertToModelMessages(messages),
   })
