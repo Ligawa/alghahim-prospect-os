@@ -1,83 +1,11 @@
 import { NextResponse } from 'next/server'
-import nodemailer from 'nodemailer'
 import { createServiceClient } from '@/lib/supabase/server'
-import { decryptSmtpPassword } from '@/lib/smtp-crypto'
-import { BirdError, birdConfigured, sendBirdSms } from '@/lib/bird'
-import { normalizeKenyanMobile } from '@/lib/phone'
+import { processDueEnrollments } from '@/lib/campaign-sender'
 
-type Service = ReturnType<typeof createServiceClient>
-type Enrollment = { id: string; user_id: string; lead_id: string; campaign_id: string; current_step: number }
-type Step = { step_order: number; delay_days: number; subject: string; body: string }
-
-const OPT_OUT_NOTICE = 'Reply STOP to opt out.'
-
-async function advanceEnrollment(supabase: Service, enrollment: Enrollment, step: Step) {
-  const nextStep = enrollment.current_step + 1
-  const { count: remainingSteps } = await supabase.from('campaign_steps').select('id', { count: 'exact', head: true }).eq('campaign_id', enrollment.campaign_id).gte('step_order', nextStep)
-  await supabase.from('campaign_enrollments').update(remainingSteps ? { current_step: nextStep, next_send_at: new Date(Date.now() + Math.max(1, step.delay_days) * 86400000).toISOString() } : { current_step: nextStep, status: 'completed', next_send_at: null }).eq('id', enrollment.id)
-}
-
-async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string) {
-  const { data: preference } = await supabase.from('contact_preferences').select('email_status').eq('lead_id', enrollment.lead_id).maybeSingle()
-  const { data: contact } = await supabase.from('contact_enrichment').select('email, email_verified').eq('lead_id', enrollment.lead_id).maybeSingle()
-  if (!contact?.email || !contact.email_verified || ['bounced', 'unsubscribed'].includes(preference?.email_status ?? '')) { await supabase.from('campaign_enrollments').update({ status: preference?.email_status === 'unsubscribed' ? 'unsubscribed' : 'bounced' }).eq('id', enrollment.id); return false }
-  const { data: smtp } = await supabase.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', workspaceId).maybeSingle()
-  if (!smtp) return false
-  try {
-    const transport = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
-    await transport.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: contact.email, subject: step.subject, text: step.body })
-    await supabase.from('email_events').insert({ user_id: enrollment.user_id, lead_id: enrollment.lead_id, campaign_id: enrollment.campaign_id, enrollment_id: enrollment.id, event_type: 'sent', recipient: contact.email, metadata: { step: enrollment.current_step, channel: 'email' } })
-    await advanceEnrollment(supabase, enrollment, step)
-    return true
-  } catch (sendError) { console.error('[v0] campaign email failed', sendError); return false }
-}
-
-async function sendSmsStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string) {
-  const { data: preference } = await supabase.from('contact_preferences').select('sms_status').eq('lead_id', enrollment.lead_id).maybeSingle()
-  if (preference?.sms_status === 'opted_out') { await supabase.from('campaign_enrollments').update({ status: 'unsubscribed', next_send_at: null }).eq('id', enrollment.id); return false }
-  const { data: contact } = await supabase.from('contact_enrichment').select('phone').eq('lead_id', enrollment.lead_id).maybeSingle()
-  let rawPhone = contact?.phone ?? null
-  if (!rawPhone) { const { data: lead } = await supabase.from('leads').select('phone').eq('id', enrollment.lead_id).maybeSingle(); rawPhone = lead?.phone ?? null }
-  const phone = normalizeKenyanMobile(rawPhone)
-  if (!phone.ok) {
-    await supabase.from('contact_preferences').upsert({ lead_id: enrollment.lead_id, user_id: enrollment.user_id, sms_status: 'invalid', updated_at: new Date().toISOString() }, { onConflict: 'lead_id' })
-    await supabase.from('campaign_enrollments').update({ status: 'bounced', next_send_at: null }).eq('id', enrollment.id)
-    return false
-  }
-  if (!birdConfigured()) return false
-  const text = /\bSTOP\b/i.test(step.body) ? step.body : `${step.body}\n${OPT_OUT_NOTICE}`
-  const base = { workspace_id: workspaceId, user_id: enrollment.user_id, lead_id: enrollment.lead_id, campaign_id: enrollment.campaign_id, enrollment_id: enrollment.id, recipient: phone.e164, body: text }
-  try {
-    const result = await sendBirdSms(phone.e164, text)
-    await supabase.from('sms_messages').insert({ ...base, provider_message_id: result.id, status: result.status })
-    await supabase.from('email_events').insert({ user_id: enrollment.user_id, lead_id: enrollment.lead_id, campaign_id: enrollment.campaign_id, enrollment_id: enrollment.id, event_type: 'sent', recipient: phone.e164, metadata: { step: enrollment.current_step, channel: 'sms', providerMessageId: result.id } })
-    await advanceEnrollment(supabase, enrollment, step)
-    return true
-  } catch (sendError) {
-    const message = sendError instanceof Error ? sendError.message : 'SMS send failed.'
-    console.error('[v0] campaign sms failed', message)
-    if (sendError instanceof BirdError && sendError.retryable) return false
-    await supabase.from('sms_messages').insert({ ...base, status: 'sending_failed', error: message })
-    await supabase.from('campaign_enrollments').update({ status: 'bounced', next_send_at: null }).eq('id', enrollment.id)
-    return false
-  }
-}
-
+// Not scheduled in vercel.json. Campaigns are sent manually from the Campaigns page;
+// this endpoint stays available for an external scheduler that sends the CRON_SECRET bearer token.
 export async function GET(request: Request) {
   const secret = request.headers.get('authorization')
   if (!process.env.CRON_SECRET || secret !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
-  const supabase = createServiceClient()
-  const now = new Date().toISOString()
-  const { data: enrollments, error } = await supabase.from('campaign_enrollments').select('id, user_id, lead_id, campaign_id, current_step, next_send_at, campaigns!inner(status, workspace_id, channel)').eq('status', 'active').lte('next_send_at', now).eq('campaigns.status', 'active').limit(100)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  let sent = 0
-  let smsSent = 0
-  for (const enrollment of enrollments ?? []) {
-    const campaign = Array.isArray(enrollment.campaigns) ? enrollment.campaigns[0] : enrollment.campaigns
-    const { data: step } = await supabase.from('campaign_steps').select('step_order, delay_days, subject, body').eq('campaign_id', enrollment.campaign_id).eq('step_order', enrollment.current_step).maybeSingle()
-    if (!step) { await supabase.from('campaign_enrollments').update({ status: 'completed', next_send_at: null }).eq('id', enrollment.id); continue }
-    if (campaign.channel === 'sms') { if (await sendSmsStep(supabase, enrollment, step, campaign.workspace_id)) { sent++; smsSent++ } }
-    else if (await sendEmailStep(supabase, enrollment, step, campaign.workspace_id)) sent++
-  }
-  return NextResponse.json({ processed: enrollments?.length ?? 0, sent, smsSent })
+  try { return NextResponse.json(await processDueEnrollments(createServiceClient())) } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Unable to process campaigns.' }, { status: 500 }) }
 }
