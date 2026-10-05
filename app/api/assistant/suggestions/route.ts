@@ -18,7 +18,7 @@ export async function GET() {
   const overdue = (tasks.data ?? []).filter(task => task.due_at && new Date(task.due_at).getTime() < now).length
   const openTasks = tasks.data?.length ?? 0
   const activeLeads = (leads.data ?? []).filter(lead => lead.status !== 'archived').length
-  const activeCampaigns = (campaigns.data ?? []).filter(campaign => c.status === 'active').length
+  const activeCampaigns = (campaigns.data ?? []).filter(campaign => campaign.status === 'active').length
   const qualified = (outcomes.data ?? []).filter(outcome => ['qualified', 'proposal', 'won'].includes(outcome.stage)).length
   const suggestions = [
     overdue > 0 ? `Show my ${overdue} overdue task${overdue === 1 ? '' : 's'} and recommend what to do first.` : null,
