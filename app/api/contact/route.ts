@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import nodemailer from 'nodemailer'
 import { NextResponse } from 'next/server'
+import { isResendConfigured, sendResendEmail } from '@/lib/resend'
 import { createServiceClient } from '@/lib/supabase/server'
 
 const SALES_INBOX = 'info@alghahim.co.ke'
-const SALES_SENDER = { name: 'Alghahim Africa', address: 'prospects@alghahim.co.ke' }
+const SALES_SENDER = 'Alghahim Africa <prospects@alghahim.co.ke>'
 const MAX_SUBMISSIONS_PER_HOUR = 5
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -15,13 +15,6 @@ function field(body: Record<string, unknown>, key: string, max: number) {
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
-}
-
-function salesTransport() {
-  const { SALES_SMTP_HOST, SALES_SMTP_PORT, SALES_SMTP_USER, SALES_SMTP_PASSWORD } = process.env
-  if (!SALES_SMTP_HOST || !SALES_SMTP_USER || !SALES_SMTP_PASSWORD) return null
-  const port = Number(SALES_SMTP_PORT ?? 465)
-  return nodemailer.createTransport({ host: SALES_SMTP_HOST, port, secure: port === 465, auth: { user: SALES_SMTP_USER, pass: SALES_SMTP_PASSWORD } })
 }
 
 export async function POST(request: Request) {
@@ -59,10 +52,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'We could not send your message. Please email info@alghahim.co.ke.' }, { status: 500 })
   }
 
-  const mailer = salesTransport()
-  if (!mailer) {
+  if (!isResendConfigured()) {
     await service.from('sales_inquiries').update({ email_status: 'not_configured' }).eq('id', saved.id)
-    console.error('[contact] SALES_SMTP_* variables are missing; inquiry saved without email', saved.id)
+    console.error('[contact] RESEND_API_KEY is missing; inquiry saved without email', saved.id)
     return NextResponse.json({ ok: true })
   }
 
@@ -77,19 +69,22 @@ export async function POST(request: Request) {
   const text = `${rows.map(([label, value]) => `${label}: ${value ?? '-'}`).join('\n')}\n\nMessage:\n${inquiry.message}`
   const html = `<h2>New sales enquiry</h2><table cellpadding="6">${rows.map(([label, value]) => `<tr><td><strong>${label}</strong></td><td>${escapeHtml(value ?? '-')}</td></tr>`).join('')}</table><p><strong>Message</strong></p><p style="white-space:pre-wrap">${escapeHtml(inquiry.message)}</p>`
 
-  try {
-    await mailer.sendMail({
+  const result = await sendResendEmail(
+    {
       from: SALES_SENDER,
-      to: SALES_INBOX,
-      replyTo: `"${inquiry.name.replace(/"/g, '')}" <${inquiry.email}>`,
+      to: [SALES_INBOX],
+      replyTo: `${inquiry.name.replace(/[<>"]/g, '')} <${inquiry.email}>`,
       subject: `Sales enquiry: ${inquiry.company}`,
       text,
       html,
-    })
+    },
+    `sales-inquiry/${saved.id}`,
+  )
+  if (result.ok) {
     await service.from('sales_inquiries').update({ email_status: 'sent' }).eq('id', saved.id)
-  } catch (error) {
-    console.error('[contact] failed to email inquiry', error)
-    await service.from('sales_inquiries').update({ email_status: 'failed', email_error: error instanceof Error ? error.message.slice(0, 500) : 'unknown' }).eq('id', saved.id)
+  } else {
+    console.error('[contact] failed to email inquiry', result.error)
+    await service.from('sales_inquiries').update({ email_status: 'failed', email_error: result.error.slice(0, 500) }).eq('id', saved.id)
   }
 
   return NextResponse.json({ ok: true })
