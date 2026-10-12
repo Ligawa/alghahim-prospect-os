@@ -21,6 +21,8 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     configured: paystackConfigured(),
+    webhookUrl: process.env.PAYSTACK_WEBHOOK_URL ?? `${new URL(request.url).origin}/api/billing/webhook`,
+    webhookFromEnv: Boolean(process.env.PAYSTACK_WEBHOOK_URL),
     currency: BILLING_CURRENCY,
     canManage: membership.role === 'workspace_admin',
     plans: Object.values(PLANS),

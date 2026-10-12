@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[] }
 type Subscription = { plan: string; status: string; currentPeriodEnd: string | null; manageable: boolean }
 type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string }
-type BillingData = { configured: boolean; currency: string; canManage: boolean; plans: Plan[]; subscription: Subscription; transactions: Transaction[] }
+type BillingData = { configured: boolean; webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean; plans: Plan[]; subscription: Subscription; transactions: Transaction[] }
 
 const fetcher = async (url: string) => {
   const response = await fetch(url)
@@ -152,6 +152,16 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         })}
       </section>
       {!data.canManage && <p className="text-sm text-muted-foreground">Only the Workspace Owner/Admin can change the plan.</p>}
+
+      {data.canManage && (
+        <section aria-labelledby="paystack-webhook" className="rounded-2xl border border-border bg-card p-6">
+          <h3 id="paystack-webhook" className="text-lg font-semibold">Paystack webhook</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {data.webhookFromEnv ? 'Paystack sends renewal and cancellation events to this URL, set by PAYSTACK_WEBHOOK_URL.' : 'Add PAYSTACK_WEBHOOK_URL in project variables if your Paystack webhook points to a different domain.'}
+          </p>
+          <code className="mt-3 block overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-sm">{data.webhookUrl}</code>
+        </section>
+      )}
 
       {data.transactions.length > 0 && (
         <section aria-labelledby="payment-history" className="rounded-2xl border border-border bg-card p-6">
