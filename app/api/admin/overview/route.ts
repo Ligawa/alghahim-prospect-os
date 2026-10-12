@@ -24,7 +24,10 @@ export async function GET() {
   const memberIds = [...new Set((members ?? []).map((member) => member.user_id))]
   const profiles = memberIds.length ? await service.from('profiles').select('id, full_name, company_name').in('id', memberIds) : { data: [] }
   const emails = Object.fromEntries((usersResult.data?.users ?? []).filter((candidate) => memberIds.includes(candidate.id)).map((candidate) => [candidate.id, candidate.email ?? '']))
-  return NextResponse.json({ workspaces: workspaces ?? [], members: members ?? [], profiles: profiles.data ?? [], subscriptions: subscriptions ?? [], emails })
+  const { data: inviteRows } = await service.from('onboarding_invites').select('id, workspace_id, owner_email, owner_name, plan, status, expires_at, created_at').in('status', ['pending', 'password_set']).order('created_at', { ascending: false })
+  const activeWorkspaces = new Set((subscriptions ?? []).filter((item) => item.status === 'active').map((item) => item.workspace_id))
+  const invites = (inviteRows ?? []).filter((invite) => !activeWorkspaces.has(invite.workspace_id)).map((invite) => ({ ...invite, expired: new Date(invite.expires_at) < new Date() }))
+  return NextResponse.json({ workspaces: workspaces ?? [], members: members ?? [], profiles: profiles.data ?? [], subscriptions: subscriptions ?? [], emails, invites })
 }
 
 export async function POST(request: Request) {

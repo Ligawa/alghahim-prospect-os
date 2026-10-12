@@ -2,11 +2,12 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 const PUBLIC_PAGES = new Set(['/', '/login', '/pricing', '/contact', '/directory', '/directory/join'])
-const PUBLIC_API_PREFIXES = ['/api/contact', '/api/directory', '/api/billing/webhook', '/api/cron/', '/api/email-events']
+const PUBLIC_PAGE_PREFIXES = ['/subscribe/']
+const PUBLIC_API_PREFIXES = ['/api/contact', '/api/directory', '/api/subscribe/', '/api/billing/webhook', '/api/cron/', '/api/email-events']
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml)$/
 
 function isPublicPath(pathname: string) {
-  return PUBLIC_PAGES.has(pathname) || PUBLIC_FILE.test(pathname) || PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+  return PUBLIC_PAGES.has(pathname) || PUBLIC_FILE.test(pathname) || [...PUBLIC_PAGE_PREFIXES, ...PUBLIC_API_PREFIXES].some((prefix) => pathname.startsWith(prefix))
 }
 
 export async function proxy(request: NextRequest) {

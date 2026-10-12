@@ -3,7 +3,8 @@ import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { ENTITLEMENTS, getWorkspaceEntitlements, upgradeRequired, type Tier } from '@/lib/entitlements'
 import { DIRECTORY_CATEGORIES, DIRECTORY_COUNTRIES, leadRowFromListing, normalizeWebsite, type BusinessListing } from '@/lib/directory'
-import { EMAIL_PATTERN, generateTemporaryPassword, sendWelcomeEmail } from '@/lib/onboarding'
+import { EMAIL_PATTERN, createSubscriptionInvite, generateTemporaryPassword, requestOrigin, sendSubscriptionEmail, sendWelcomeEmail, subscriptionLinkFor } from '@/lib/onboarding'
+import { isPlanKey } from '@/lib/paystack'
 import { isResendConfigured } from '@/lib/resend'
 
 const PLANS = Object.keys(ENTITLEMENTS) as Tier[]
@@ -26,21 +27,23 @@ export async function POST(request: Request) {
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
 
   const loginUrl = `${new URL(request.url).origin}/login`
-  return body.type === 'user' ? onboardUser(admin.id, body, loginUrl) : onboardBusiness(admin.id, body, loginUrl)
+  return body.type === 'user' ? onboardUser(admin.id, body, loginUrl) : onboardBusiness(admin.id, body, loginUrl, requestOrigin(request))
 }
 
-async function onboardBusiness(adminId: string, body: Record<string, unknown>, loginUrl: string) {
+async function onboardBusiness(adminId: string, body: Record<string, unknown>, loginUrl: string, origin: string) {
   const companyName = clean(body.companyName)
   const workspaceName = clean(body.workspaceName) || companyName
   const ownerName = clean(body.ownerName)
   const ownerEmail = clean(body.ownerEmail).toLowerCase()
   const plan = clean(body.plan) as Tier
+  const useLink = body.accountSetup === 'subscription_link'
   const sendWelcome = body.sendWelcome !== false
   if (!companyName || !ownerName) return NextResponse.json({ error: 'Company name and the owner name are required.' }, { status: 400 })
   if (!EMAIL_PATTERN.test(ownerEmail)) return NextResponse.json({ error: 'Enter a valid owner email.' }, { status: 400 })
   if (!PLANS.includes(plan)) return NextResponse.json({ error: 'Choose a valid plan.' }, { status: 400 })
+  if (useLink && !isPlanKey(plan)) return NextResponse.json({ error: 'A subscription link needs a paid plan. Choose Starter, Growth or Professional.' }, { status: 400 })
 
-  const providedPassword = String(body.password ?? '')
+  const providedPassword = useLink ? '' : String(body.password ?? '')
   if (providedPassword && providedPassword.length < 8) return NextResponse.json({ error: 'A custom password needs at least 8 characters.' }, { status: 400 })
   const password = providedPassword || generateTemporaryPassword()
 
@@ -79,7 +82,8 @@ async function onboardBusiness(adminId: string, body: Record<string, unknown>, l
 
   await service.from('profiles').upsert({ id: ownerId, full_name: ownerName, company_name: companyName })
 
-  const { error: subscriptionError } = await service.from('workspace_subscriptions').upsert({ workspace_id: workspace.id, plan, status: plan === 'free' ? 'inactive' : 'active', updated_at: new Date().toISOString() })
+  const grantNow = !useLink && plan !== 'free'
+  const { error: subscriptionError } = await service.from('workspace_subscriptions').upsert({ workspace_id: workspace.id, plan: useLink ? 'free' : plan, status: grantNow ? 'active' : 'inactive', updated_at: new Date().toISOString() })
   if (subscriptionError) console.error('[v0] onboard subscription failed', subscriptionError)
 
   const warnings: string[] = []
@@ -114,7 +118,26 @@ async function onboardBusiness(adminId: string, body: Record<string, unknown>, l
   }
 
   let emailed = false
-  if (sendWelcome) {
+  let subscriptionLink: string | undefined
+  if (useLink && isPlanKey(plan)) {
+    const invite = await createSubscriptionInvite(service, { workspaceId: workspace.id, ownerUserId: ownerId, ownerEmail, ownerName, plan, createdBy: adminId })
+    if (!invite.ok) {
+      console.error('[v0] onboard invite failed', invite.error)
+      await service.from('workspaces').delete().eq('id', workspace.id)
+      await rollback()
+      return NextResponse.json({ error: 'Unable to create the subscription link.' }, { status: 500 })
+    }
+    subscriptionLink = subscriptionLinkFor(origin, invite.token)
+    if (!isResendConfigured()) warnings.push('The subscription email was not sent because Resend is not configured. Copy the link and send it to the owner.')
+    else {
+      const result = await sendSubscriptionEmail({ to: ownerEmail, name: ownerName, companyName, plan, link: subscriptionLink, expiresAt: invite.expiresAt }, `subscription-invite/${invite.inviteId}/${invite.tokenHash.slice(0, 16)}`)
+      emailed = result.ok
+      if (!result.ok) {
+        console.error('[v0] onboard subscription email failed', result.error)
+        warnings.push('The subscription email could not be sent. Copy the link and send it to the owner directly.')
+      }
+    }
+  } else if (sendWelcome) {
     if (!isResendConfigured()) warnings.push('Welcome email was not sent because Resend is not configured.')
     else {
       const result = await sendWelcomeEmail({ to: ownerEmail, name: ownerName, workspaceName, role: 'workspace_admin', password, loginUrl, planLabel: ENTITLEMENTS[plan].label }, `onboard-business/${ownerId}`)
@@ -126,9 +149,9 @@ async function onboardBusiness(adminId: string, body: Record<string, unknown>, l
     }
   }
 
-  await recordAuditEvent(service, { actorId: adminId, workspaceId: workspace.id, eventType: 'business_onboarded', metadata: { companyName, workspaceName, ownerUserId: ownerId, ownerEmail, plan, listedInDirectory: listed, welcomeEmailSent: emailed } })
+  await recordAuditEvent(service, { actorId: adminId, workspaceId: workspace.id, eventType: 'business_onboarded', metadata: { companyName, workspaceName, ownerUserId: ownerId, ownerEmail, plan, accountSetup: useLink ? 'subscription_link' : 'temporary_password', listedInDirectory: listed, welcomeEmailSent: emailed } })
 
-  return NextResponse.json({ workspace, plan, listed, emailed, warnings, temporaryPassword: emailed ? undefined : password }, { status: 201 })
+  return NextResponse.json({ workspace, plan, listed, emailed, warnings, subscriptionLink, temporaryPassword: useLink || emailed ? undefined : password }, { status: 201 })
 }
 
 async function onboardUser(adminId: string, body: Record<string, unknown>, loginUrl: string) {
