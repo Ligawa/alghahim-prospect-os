@@ -14,14 +14,17 @@ export async function GET() {
   const { user } = await requireSuperAdmin()
   if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
   const service = createServiceClient()
-  const [{ data: workspaces, error: workspaceError }, { data: members, error: memberError }] = await Promise.all([
+  const [{ data: workspaces, error: workspaceError }, { data: members, error: memberError }, { data: subscriptions }, usersResult] = await Promise.all([
     service.from('workspaces').select('id, name, company_name, created_at, created_by').order('created_at', { ascending: false }),
     service.from('workspace_members').select('workspace_id, user_id, role, created_at').order('created_at', { ascending: false }),
+    service.from('workspace_subscriptions').select('workspace_id, plan, status'),
+    service.auth.admin.listUsers({ page: 1, perPage: 1000 }),
   ])
   if (workspaceError || memberError) return NextResponse.json({ error: workspaceError?.message ?? memberError?.message }, { status: 500 })
   const memberIds = [...new Set((members ?? []).map((member) => member.user_id))]
   const profiles = memberIds.length ? await service.from('profiles').select('id, full_name, company_name').in('id', memberIds) : { data: [] }
-  return NextResponse.json({ workspaces: workspaces ?? [], members: members ?? [], profiles: profiles.data ?? [] })
+  const emails = Object.fromEntries((usersResult.data?.users ?? []).filter((candidate) => memberIds.includes(candidate.id)).map((candidate) => [candidate.id, candidate.email ?? '']))
+  return NextResponse.json({ workspaces: workspaces ?? [], members: members ?? [], profiles: profiles.data ?? [], subscriptions: subscriptions ?? [], emails })
 }
 
 export async function POST(request: Request) {
