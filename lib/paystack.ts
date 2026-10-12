@@ -22,7 +22,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Starter Plan',
     monthlyPrice: 999,
     tagline: 'For a single founder testing outbound.',
-    features: ['Lead discovery and saved prospects', 'AI outreach drafts', 'Email campaigns through your SMTP', 'Workspace assistant'],
+    features: ['1 user seat', 'Up to 500 saved prospects', 'AI outreach drafts', 'Email campaigns through your SMTP', 'Workspace assistant'],
   },
   growth: {
     key: 'growth',
@@ -30,7 +30,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Growth Plan',
     monthlyPrice: 2999,
     tagline: 'For small sales teams running weekly campaigns.',
-    features: ['Everything in Starter', 'Bird SMS campaigns to Kenya', 'Team members and task assignment', 'Daily AI briefings and reports'],
+    features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', '2,000 SMS per month to Kenya', 'Team task assignment', 'Daily AI briefings'],
   },
   professional: {
     key: 'professional',
@@ -38,7 +38,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Professional',
     monthlyPrice: 7999,
     tagline: 'For agencies and multi-team organizations.',
-    features: ['Everything in Growth', 'Multiple workspaces', 'Audit logs and admin controls', 'Priority support'],
+    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', '10,000 SMS per month', 'Up to 5 workspaces', 'Priority support'],
   },
 }
 

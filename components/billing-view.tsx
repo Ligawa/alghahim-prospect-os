@@ -8,7 +8,25 @@ import { Button } from '@/components/ui/button'
 type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[] }
 type Subscription = { plan: string; status: string; currentPeriodEnd: string | null; manageable: boolean }
 type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string }
-type BillingData = { configured: boolean; webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean; plans: Plan[]; subscription: Subscription; transactions: Transaction[] }
+type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
+type Usage = { seats: number; smsThisMonth: number; savedLeads: number; workspaces: number }
+type BillingData = { configured: boolean; webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean; plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage }
+
+function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | null }) {
+  const percent = limit === null ? 0 : limit === 0 ? 100 : Math.min(100, Math.round((used / limit) * 100))
+  const atLimit = limit !== null && used >= limit
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <span className="font-medium">{label}</span>
+        <span className={atLimit ? 'text-destructive' : 'text-muted-foreground'}>{used.toLocaleString()} / {limit === null ? 'Unlimited' : limit.toLocaleString()}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <div className={`h-full rounded-full ${atLimit ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${limit === null ? 4 : percent}%` }} />
+      </div>
+    </div>
+  )
+}
 
 const fetcher = async (url: string) => {
   const response = await fetch(url)
@@ -124,6 +142,28 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
             Manage subscription
           </Button>
         )}
+      </section>
+
+      <section aria-labelledby="plan-usage" className="rounded-2xl border border-border bg-card p-6">
+        <h3 id="plan-usage" className="text-lg font-semibold">Usage this month</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Limits for the {data.entitlements.label} package. Usage resets on the 1st of each month (UTC).</p>
+        <div className="mt-5 grid gap-5 md:grid-cols-2">
+          <UsageMeter label="Team seats" used={data.usage.seats} limit={data.entitlements.seats} />
+          <UsageMeter label="Saved prospects" used={data.usage.savedLeads} limit={data.entitlements.savedLeads} />
+          <UsageMeter label="SMS sent" used={data.usage.smsThisMonth} limit={data.entitlements.monthlySms} />
+          <UsageMeter label="Workspaces you own" used={data.usage.workspaces} limit={data.entitlements.workspaces} />
+        </div>
+        <ul className="mt-5 flex flex-wrap gap-2 text-sm">
+          {[
+            ['SMS campaigns', data.entitlements.sms],
+            ['Daily AI briefings', data.entitlements.briefings],
+            ['Team task assignment', data.entitlements.teamTasks],
+          ].map(([label, included]) => (
+            <li key={String(label)} className={`rounded-full border px-3 py-1 ${included ? 'border-primary/30 bg-primary/5 text-primary' : 'border-border text-muted-foreground line-through'}`}>
+              {label}<span className="sr-only">{included ? ' included' : ' not included'}</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section aria-label="Available plans" className="grid gap-4 lg:grid-cols-3">

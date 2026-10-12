@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
 
 export async function GET() {
   const supabase = await createServerClient()
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
   const { data: membership } = await supabase.from('workspace_members').select('workspace_id').eq('workspace_id', body.workspaceId).eq('user_id', user.id).maybeSingle()
   if (!membership) return NextResponse.json({ error: 'You do not have access to this workspace.' }, { status: 403 })
   const channel = body.channel === 'sms' ? 'sms' : 'email'
+  if (channel === 'sms' && !(await getWorkspaceEntitlements(createServiceClient(), body.workspaceId)).sms) return upgradeRequired('SMS campaigns are available on Growth and Professional.')
   if (channel === 'sms') {
     const tooLong = body.steps.some((step: { body?: string }) => String(step.body ?? '').trim().length > 459)
     const empty = body.steps.some((step: { body?: string }) => !String(step.body ?? '').trim())

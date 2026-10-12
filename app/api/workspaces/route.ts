@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
+import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
 
 export async function GET() {
   const supabase = await createServerClient()
@@ -23,6 +24,10 @@ export async function POST(request: Request) {
   const body = await request.json()
   const { name, companyName, description, offer, audience, geography, tone, goals, outreachRules } = body
   if (!String(name ?? '').trim() || !String(companyName ?? '').trim()) return NextResponse.json({ error: 'Workspace and company names are required.' }, { status: 400 })
+  const service = createServiceClient()
+  const plan = await getUserEntitlements(service, user.id, ['workspace_admin'])
+  const { count: ownedWorkspaces } = await service.from('workspaces').select('id', { count: 'exact', head: true }).eq('created_by', user.id)
+  if ((ownedWorkspaces ?? 0) >= plan.workspaces) return upgradeRequired(`${plan.label} includes ${plan.workspaces} workspace${plan.workspaces === 1 ? '' : 's'}. Multiple workspaces are available on Professional.`)
   const { data, error } = await supabase.from('workspaces').insert({ created_by: user.id, name: String(name).trim(), company_name: String(companyName).trim(), description: String(description ?? '').trim(), offer: String(offer ?? '').trim(), audience: String(audience ?? '').trim(), geography: String(geography ?? '').trim(), tone: String(tone ?? 'professional').trim(), goals: Array.isArray(goals) ? goals.map(String) : [], outreach_rules: String(outreachRules ?? '').trim() }).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const { error: memberError } = await supabase.from('workspace_members').insert({ workspace_id: data.id, user_id: user.id, role: 'workspace_admin' })

@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 
 const SALES_INBOX = 'info@alghahim.co.ke'
+const SALES_SENDER = { name: 'Alghahim Africa', address: 'prospects@alghahim.co.ke' }
 const MAX_SUBMISSIONS_PER_HOUR = 5
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -20,7 +21,7 @@ function salesTransport() {
   const { SALES_SMTP_HOST, SALES_SMTP_PORT, SALES_SMTP_USER, SALES_SMTP_PASSWORD } = process.env
   if (!SALES_SMTP_HOST || !SALES_SMTP_USER || !SALES_SMTP_PASSWORD) return null
   const port = Number(SALES_SMTP_PORT ?? 465)
-  return { transport: nodemailer.createTransport({ host: SALES_SMTP_HOST, port, secure: port === 465, auth: { user: SALES_SMTP_USER, pass: SALES_SMTP_PASSWORD } }), from: SALES_SMTP_USER }
+  return nodemailer.createTransport({ host: SALES_SMTP_HOST, port, secure: port === 465, auth: { user: SALES_SMTP_USER, pass: SALES_SMTP_PASSWORD } })
 }
 
 export async function POST(request: Request) {
@@ -77,8 +78,8 @@ export async function POST(request: Request) {
   const html = `<h2>New sales enquiry</h2><table cellpadding="6">${rows.map(([label, value]) => `<tr><td><strong>${label}</strong></td><td>${escapeHtml(value ?? '-')}</td></tr>`).join('')}</table><p><strong>Message</strong></p><p style="white-space:pre-wrap">${escapeHtml(inquiry.message)}</p>`
 
   try {
-    await mailer.transport.sendMail({
-      from: `"Prospect OS Website" <${mailer.from}>`,
+    await mailer.sendMail({
+      from: SALES_SENDER,
       to: SALES_INBOX,
       replyTo: `"${inquiry.name.replace(/"/g, '')}" <${inquiry.email}>`,
       subject: `Sales enquiry: ${inquiry.company}`,

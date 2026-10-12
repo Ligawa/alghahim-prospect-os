@@ -1,6 +1,8 @@
 import { google } from '@ai-sdk/google'
 import { generateText } from 'ai'
 import { NextResponse } from 'next/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
 
 export async function POST(request: Request) {
   const controller = new AbortController()
@@ -8,6 +10,15 @@ export async function POST(request: Request) {
   try {
     const body = await request.json()
     const workspace = body.workspace && typeof body.workspace === 'object' ? body.workspace : {}
+    const workspaceId = typeof workspace.id === 'string' ? workspace.id : ''
+    const supabase = await createServerClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+    if (!workspaceId) return NextResponse.json({ error: 'Select a workspace first.' }, { status: 400 })
+    const service = createServiceClient()
+    const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', user.id).maybeSingle()
+    if (!membership) return NextResponse.json({ error: 'You are not a member of this workspace.' }, { status: 403 })
+    if (!(await getWorkspaceEntitlements(service, workspaceId)).briefings) return upgradeRequired('Daily AI briefings are available on Growth and Professional.')
     const compact = (value: unknown) => JSON.stringify(value).slice(0, 12000)
     const leads = Array.isArray(body.leads) ? body.leads.slice(0, 15) : []
     const tasks = Array.isArray(body.tasks) ? body.tasks.slice(0, 15) : []

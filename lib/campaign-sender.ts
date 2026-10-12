@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 import { BirdError, birdConfigured, sendBirdSms } from '@/lib/bird'
 import { normalizeKenyanMobile } from '@/lib/phone'
+import { countMonthlySms, getWorkspaceEntitlements } from '@/lib/entitlements'
 
 type Service = ReturnType<typeof createServiceClient>
 type Enrollment = { id: string; user_id: string; lead_id: string; campaign_id: string; current_step: number }
@@ -70,12 +71,22 @@ export async function processDueEnrollments(supabase: Service, scope: { userId?:
   if (error) throw new Error(error.message)
   let sent = 0
   let smsSent = 0
+  let smsBlocked = 0
+  const smsRemaining = new Map<string, number>()
   for (const enrollment of enrollments ?? []) {
     const campaign = Array.isArray(enrollment.campaigns) ? enrollment.campaigns[0] : enrollment.campaigns
     const { data: step } = await supabase.from('campaign_steps').select('step_order, delay_days, subject, body').eq('campaign_id', enrollment.campaign_id).eq('step_order', enrollment.current_step).maybeSingle()
     if (!step) { await supabase.from('campaign_enrollments').update({ status: 'completed', next_send_at: null }).eq('id', enrollment.id); continue }
-    if (campaign.channel === 'sms') { if (await sendSmsStep(supabase, enrollment, step, campaign.workspace_id)) { sent++; smsSent++ } }
+    if (campaign.channel === 'sms') {
+      if (!smsRemaining.has(campaign.workspace_id)) {
+        const plan = await getWorkspaceEntitlements(supabase, campaign.workspace_id)
+        smsRemaining.set(campaign.workspace_id, plan.sms ? plan.monthlySms - (await countMonthlySms(supabase, campaign.workspace_id)) : 0)
+      }
+      const remaining = smsRemaining.get(campaign.workspace_id) ?? 0
+      if (remaining <= 0) { smsBlocked++; continue }
+      if (await sendSmsStep(supabase, enrollment, step, campaign.workspace_id)) { sent++; smsSent++; smsRemaining.set(campaign.workspace_id, remaining - 1) }
+    }
     else if (await sendEmailStep(supabase, enrollment, step, campaign.workspace_id)) sent++
   }
-  return { processed: enrollments?.length ?? 0, sent, smsSent }
+  return { processed: enrollments?.length ?? 0, sent, smsSent, smsBlocked }
 }
