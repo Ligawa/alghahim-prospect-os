@@ -4,11 +4,12 @@ const PAYSTACK_API = 'https://api.paystack.co'
 
 export const BILLING_CURRENCY = 'KES'
 
-export type PlanKey = 'starter' | 'growth' | 'scale'
+export type PlanKey = 'starter' | 'growth' | 'professional'
 
 export type PlanDefinition = {
   key: PlanKey
   name: string
+  paystackName: string
   monthlyPrice: number
   tagline: string
   features: string[]
@@ -18,21 +19,24 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
   starter: {
     key: 'starter',
     name: 'Starter',
-    monthlyPrice: 2500,
+    paystackName: 'Starter Plan',
+    monthlyPrice: 999,
     tagline: 'For a single founder testing outbound.',
     features: ['Lead discovery and saved prospects', 'AI outreach drafts', 'Email campaigns through your SMTP', 'Workspace assistant'],
   },
   growth: {
     key: 'growth',
     name: 'Growth',
-    monthlyPrice: 7500,
+    paystackName: 'Growth Plan',
+    monthlyPrice: 2999,
     tagline: 'For small sales teams running weekly campaigns.',
     features: ['Everything in Starter', 'Bird SMS campaigns to Kenya', 'Team members and task assignment', 'Daily AI briefings and reports'],
   },
-  scale: {
-    key: 'scale',
-    name: 'Scale',
-    monthlyPrice: 20000,
+  professional: {
+    key: 'professional',
+    name: 'Professional',
+    paystackName: 'Professional',
+    monthlyPrice: 7999,
     tagline: 'For agencies and multi-team organizations.',
     features: ['Everything in Growth', 'Multiple workspaces', 'Audit logs and admin controls', 'Priority support'],
   },
@@ -79,20 +83,16 @@ type PaystackPlan = { id: number; name: string; plan_code: string; amount: numbe
 
 const planCodeCache = new Map<PlanKey, { id: number; code: string }>()
 
-function planName(plan: PlanDefinition) {
-  return `Prospect OS ${plan.name} (Monthly)`
-}
-
 export async function ensurePlan(key: PlanKey) {
   const cached = planCodeCache.get(key)
   if (cached) return cached
   const plan = PLANS[key]
   const amount = toSubunit(plan.monthlyPrice)
   const existing = await paystack<PaystackPlan[]>('/plan?perPage=100')
-  const match = existing.find((item) => item.name === planName(plan) && item.amount === amount && item.currency === BILLING_CURRENCY && item.interval === 'monthly')
+  const match = existing.find((item) => item.name.trim().toLowerCase() === plan.paystackName.toLowerCase() && item.amount === amount && item.currency === BILLING_CURRENCY && item.interval === 'monthly')
   const resolved = match ?? (await paystack<PaystackPlan>('/plan', {
     method: 'POST',
-    body: JSON.stringify({ name: planName(plan), interval: 'monthly', amount, currency: BILLING_CURRENCY }),
+    body: JSON.stringify({ name: plan.paystackName, interval: 'monthly', amount, currency: BILLING_CURRENCY }),
   }))
   const entry = { id: resolved.id, code: resolved.plan_code }
   planCodeCache.set(key, entry)
