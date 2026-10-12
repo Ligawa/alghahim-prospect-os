@@ -1,0 +1,52 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { SiteHeader } from '@/components/marketing/site-header'
+import { SiteFooter } from '@/components/marketing/site-footer'
+import { PricingPlans } from '@/components/marketing/pricing-plans'
+
+export const metadata: Metadata = {
+  title: 'Pricing | Alghahim Prospect OS',
+  description: 'Monthly plans in Kenyan shillings for lead discovery, AI outreach and email and SMS campaigns. Pay with M-Pesa or card.',
+}
+
+const faqs = [
+  { q: 'How do I pay?', a: 'Plans are billed monthly in KES through Paystack. You can pay with M-Pesa, card or bank transfer.' },
+  { q: 'Can I change plans later?', a: 'Yes. Workspace admins can upgrade, downgrade or cancel from the Billing page at any time.' },
+  { q: 'Do you help with setup?', a: 'Every plan includes onboarding. Our team helps you import leads and connect your email and SMS sender.' },
+  { q: 'Is SMS included?', a: 'SMS campaigns to Kenyan numbers are included from the Growth plan. Message delivery costs are billed by your Bird account.' },
+]
+
+export default function PricingPage() {
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <SiteHeader />
+      <main className="flex-1">
+        <section className="mx-auto max-w-6xl px-4 pb-16 pt-16 sm:px-6 lg:pt-20">
+          <div className="mx-auto max-w-2xl text-center">
+            <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Pricing that grows with your team</h1>
+            <p className="mt-4 text-pretty text-lg text-muted-foreground">Monthly plans in Kenyan shillings. Pay with M-Pesa or card, and cancel any time.</p>
+          </div>
+          <div className="mt-14">
+            <PricingPlans />
+          </div>
+        </section>
+        <section className="mx-auto max-w-3xl px-4 pb-20 sm:px-6">
+          <h2 className="text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
+          <dl className="mt-8 divide-y divide-border border-y border-border">
+            {faqs.map((faq) => (
+              <div key={faq.q} className="py-5">
+                <dt className="font-medium">{faq.q}</dt>
+                <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">{faq.a}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-8 text-sm text-muted-foreground">
+            Have another question?{' '}
+            <Link href="/contact" className="font-medium text-primary hover:underline">Contact our sales team</Link>
+          </p>
+        </section>
+      </main>
+      <SiteFooter />
+    </div>
+  )
+}
