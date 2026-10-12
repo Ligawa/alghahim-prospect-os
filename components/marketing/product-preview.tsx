@@ -1,45 +1,51 @@
-const pipeline = [
-  { name: 'Oasis Health', meta: 'Hospital · Kampala', stage: 'Contacted', tone: 'bg-secondary text-secondary-foreground' },
-  { name: 'Smile Dental Studio', meta: 'Dental clinic · Nairobi', stage: 'Qualified', tone: 'bg-primary/10 text-primary' },
-  { name: 'Lakeview Academy', meta: 'School · Homa Bay', stage: 'New', tone: 'bg-muted text-muted-foreground' },
-  { name: 'Meru Medical Centre', meta: 'Hospital · Meru', stage: 'Proposal', tone: 'bg-accent/20 text-accent-foreground' },
+import { ArrowDown, Bot, MapPin, Send, Store } from 'lucide-react'
+
+const sources = [
+  { icon: MapPin, title: 'Google Maps', body: 'Public business profiles' },
+  { icon: Store, title: 'Business directory', body: 'Businesses that list themselves' },
+]
+
+const workflow = [
+  { icon: Bot, title: 'AI drafts the first message', body: 'Personalised from each business profile' },
+  { icon: Send, title: 'Your team reviews and sends', body: 'Email and SMS, with consent checks' },
 ]
 
 export function ProductPreview() {
   return (
-    <div aria-hidden="true" className="relative">
-      <div className="absolute -inset-4 -z-10 rounded-[2rem] bg-secondary/70" />
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-2xl shadow-foreground/10">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <p className="text-sm font-semibold">Pipeline</p>
-          <p className="text-xs text-muted-foreground">This week</p>
-        </div>
-        <div className="grid grid-cols-3 gap-px bg-border">
-          {[
-            ['Leads', '128'],
-            ['Replies', '23'],
-            ['Won', '6'],
-          ].map(([label, value]) => (
-            <div key={label} className="bg-card px-5 py-4">
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="mt-1 text-xl font-semibold">{value}</p>
-            </div>
-          ))}
-        </div>
-        <ul className="divide-y divide-border">
-          {pipeline.map((lead) => (
-            <li key={lead.name} className="flex items-center justify-between gap-3 px-5 py-3.5">
+    <div className="relative" aria-label="How leads flow into your workspace">
+      <div aria-hidden="true" className="absolute -inset-4 -z-10 rounded-[2rem] bg-secondary/70" />
+      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-2xl shadow-foreground/10 sm:p-6">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Lead sources</p>
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {sources.map(({ icon: Icon, title, body }) => (
+            <li key={title} className="flex items-center gap-3 rounded-xl border border-border bg-background p-4">
+              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                <Icon aria-hidden="true" className="size-4" />
+              </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{lead.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{lead.meta}</p>
+                <p className="text-sm font-semibold">{title}</p>
+                <p className="text-xs text-muted-foreground">{body}</p>
               </div>
-              <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${lead.tone}`}>{lead.stage}</span>
             </li>
           ))}
         </ul>
-        <div className="m-4 rounded-xl bg-muted p-4">
-          <p className="text-xs font-medium text-primary">Assistant</p>
-          <p className="mt-1 text-sm leading-relaxed">Follow up with Oasis Health today. They opened your email twice and haven&apos;t replied yet.</p>
+
+        <ArrowDown aria-hidden="true" className="mx-auto size-5 text-muted-foreground" />
+
+        <div className="rounded-xl bg-primary p-5 text-primary-foreground">
+          <p className="text-sm font-semibold">Your shared workspace</p>
+          <p className="mt-1 text-sm text-primary-foreground/80">One pipeline for every lead, task and follow-up.</p>
+          <ul className="mt-4 flex flex-col gap-3">
+            {workflow.map(({ icon: Icon, title, body }) => (
+              <li key={title} className="flex items-start gap-3 rounded-lg bg-primary-foreground/10 p-3">
+                <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <div>
+                  <p className="text-sm font-medium">{title}</p>
+                  <p className="text-xs text-primary-foreground/75">{body}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </div>

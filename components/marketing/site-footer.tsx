@@ -21,6 +21,11 @@ export function SiteFooter() {
             <Link href="/login" className="text-muted-foreground hover:text-foreground">Sign in</Link>
           </div>
           <div className="flex flex-col gap-2">
+            <p className="font-medium text-foreground">Directory</p>
+            <Link href="/directory" className="text-muted-foreground hover:text-foreground">Browse businesses</Link>
+            <Link href="/directory/join" className="text-muted-foreground hover:text-foreground">List your business</Link>
+          </div>
+          <div className="flex flex-col gap-2">
             <p className="font-medium text-foreground">Company</p>
             <Link href="/contact" className="text-muted-foreground hover:text-foreground">Contact sales</Link>
             <a href="mailto:info@alghahim.co.ke" className="text-muted-foreground hover:text-foreground">info@alghahim.co.ke</a>

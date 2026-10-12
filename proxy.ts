@@ -1,8 +1,8 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC_PAGES = new Set(['/', '/login', '/pricing', '/contact'])
-const PUBLIC_API_PREFIXES = ['/api/contact', '/api/billing/webhook', '/api/cron/', '/api/email-events']
+const PUBLIC_PAGES = new Set(['/', '/login', '/pricing', '/contact', '/directory', '/directory/join'])
+const PUBLIC_API_PREFIXES = ['/api/contact', '/api/directory', '/api/billing/webhook', '/api/cron/', '/api/email-events']
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml)$/
 
 function isPublicPath(pathname: string) {

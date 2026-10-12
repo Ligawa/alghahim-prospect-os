@@ -1,12 +1,12 @@
 import Link from 'next/link'
-import { ArrowRight, BarChart3, Bot, MapPin, MessageSquareText, Send, Users } from 'lucide-react'
+import { ArrowRight, BarChart3, Bot, MapPin, MessageSquareText, Send, Store, Users } from 'lucide-react'
 import { SiteHeader } from './site-header'
 import { SiteFooter } from './site-footer'
 import { PricingPlans } from './pricing-plans'
 import { ProductPreview } from './product-preview'
 
 const features = [
-  { icon: MapPin, title: 'Lead discovery', body: 'Search businesses by industry and town, from dental clinics in Nairobi to schools in Homa Bay, and save them straight into your pipeline.' },
+  { icon: MapPin, title: 'Lead discovery', body: 'Search Google Maps and our own business directory together, from dental clinics in Nairobi to schools in Homa Bay, and save them straight into your pipeline.' },
   { icon: Bot, title: 'AI outreach drafts', body: 'Gemini writes personalised first messages from each lead’s profile, so your team reviews and sends instead of starting from a blank page.' },
   { icon: Send, title: 'Email and SMS campaigns', body: 'Send through your own SMTP and Bird SMS to Kenyan numbers, with consent checks and delivery tracking built in.' },
   { icon: MessageSquareText, title: 'Workspace assistant', body: 'Ask “what should I work on today?” and get answers drawn from your real tasks, leads and campaigns.' },
@@ -98,6 +98,29 @@ export function LandingPage() {
                 </li>
               ))}
             </ol>
+          </div>
+        </section>
+
+        <section aria-labelledby="directory-heading" className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
+          <div className="flex flex-col gap-6 rounded-3xl border border-border bg-card p-8 md:flex-row md:items-center md:justify-between md:p-10">
+            <div className="flex max-w-2xl gap-4">
+              <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                <Store aria-hidden="true" className="size-5" />
+              </span>
+              <div>
+                <h2 id="directory-heading" className="text-balance text-2xl font-semibold tracking-tight">Run a business? Get found by buyers.</h2>
+                <p className="mt-2 leading-relaxed text-muted-foreground">Add your profile to the free Alghahim business directory. Approved listings appear next to Google Maps results when sales teams search for businesses like yours.</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-3">
+              <Link href="/directory/join" className="inline-flex h-11 items-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground shadow-sm hover:opacity-90">
+                List your business
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+              <Link href="/directory" className="inline-flex h-11 items-center rounded-md border border-border bg-background px-5 text-sm font-medium hover:bg-muted">
+                Browse directory
+              </Link>
+            </div>
           </div>
         </section>
 
