@@ -1,0 +1,94 @@
+'use client'
+
+import { useState } from 'react'
+import useSWR from 'swr'
+import { Mail, Phone } from 'lucide-react'
+import { Badge, EmptyState, Notice, PageHeader, Skeleton, fetcher, fmtDate, postJson, statusTone } from '@/components/admin/ui'
+
+type Meeting = { id: string; starts_at: string; duration_minutes: number; meeting_type: string; name: string; email: string; phone: string | null; company: string | null; notes: string | null; caller_timezone: string | null; status: string; source: string | null; email_status: string | null }
+type Inquiry = { id: string; name: string; email: string; company: string | null; phone: string | null; team_size: string | null; plan_interest: string | null; message: string | null; email_status: string | null; email_error: string | null; created_at: string }
+
+const TYPE_LABELS: Record<string, string> = { product_demo: 'Product demo', phone_call: 'Phone call', onboarding_session: 'Onboarding session', support_session: 'Support session' }
+
+export function RequestsView() {
+  const { data, error, isLoading, mutate } = useSWR<{ meetings: Meeting[]; inquiries: Inquiry[] }>('/api/admin/requests', fetcher)
+  const [tab, setTab] = useState<'meetings' | 'inquiries'>('meetings')
+  const [scope, setScope] = useState<'upcoming' | 'past'>('upcoming')
+  const [message, setMessage] = useState<string | null>(null)
+
+  async function setStatus(id: string, status: string) {
+    setMessage(null)
+    try {
+      await postJson('/api/admin/requests', { id, status }, 'PATCH')
+      await mutate()
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : 'Could not update meeting.')
+    }
+  }
+
+  const now = Date.now()
+  const meetings = (data?.meetings ?? []).filter((meeting) => (scope === 'upcoming' ? new Date(meeting.starts_at).getTime() >= now && meeting.status === 'confirmed' : new Date(meeting.starts_at).getTime() < now || meeting.status !== 'confirmed'))
+  const upcomingCount = (data?.meetings ?? []).filter((meeting) => new Date(meeting.starts_at).getTime() >= now && meeting.status === 'confirmed').length
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader eyebrow="Operations" title="Requests" description="Meetings booked and sales inquiries submitted from the public website and the support assistant." />
+      {error && <Notice tone="danger">{error.message}</Notice>}
+      {message && <Notice tone="danger">{message}</Notice>}
+
+      <div role="tablist" aria-label="Request types" className="flex gap-1 border-b border-border">
+        {([['meetings', `Meetings${upcomingCount ? ` (${upcomingCount} upcoming)` : ''}`], ['inquiries', `Sales inquiries${data ? ` (${data.inquiries.length})` : ''}`]] as const).map(([value, label]) => (
+          <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${tab === value ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>
+        ))}
+      </div>
+
+      {isLoading || !data ? <Skeleton className="h-48" /> : tab === 'meetings' ? (
+        <>
+          <div className="flex gap-1.5" role="group" aria-label="Meeting range">
+            {(['upcoming', 'past'] as const).map((value) => (
+              <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)} className={`rounded-full border px-3 py-1.5 text-xs font-medium capitalize ${scope === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:bg-muted'}`}>{value === 'past' ? 'Past and closed' : 'Upcoming'}</button>
+            ))}
+          </div>
+          {meetings.length === 0 ? <EmptyState>{scope === 'upcoming' ? 'No upcoming meetings.' : 'No past meetings.'}</EmptyState> : (
+            <ul className="flex flex-col gap-3">
+              {meetings.map((meeting) => (
+                <li key={meeting.id} className="rounded-2xl border border-border bg-card p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{meeting.name}</p><Badge tone="primary">{TYPE_LABELS[meeting.meeting_type] ?? meeting.meeting_type}</Badge><Badge tone={statusTone(meeting.status)}>{meeting.status}</Badge></div>
+                      <p className="mt-1 text-sm">{fmtDate(meeting.starts_at, true)} · {meeting.duration_minutes} min{meeting.caller_timezone ? ` · caller timezone ${meeting.caller_timezone}` : ''}</p>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                        <a href={`mailto:${meeting.email}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Mail className="size-3.5" />{meeting.email}</a>
+                        {meeting.phone && <a href={`tel:${meeting.phone}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Phone className="size-3.5" />{meeting.phone}</a>}
+                        {meeting.company && <span>{meeting.company}</span>}
+                      </p>
+                      {meeting.notes && <p className="mt-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">{meeting.notes}</p>}
+                    </div>
+                    <select aria-label={`Status for ${meeting.name}`} className="h-9 rounded-lg border border-input bg-background px-2 text-sm" value={meeting.status} onChange={(event) => void setStatus(meeting.id, event.target.value)}>
+                      <option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+                    </select>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : data.inquiries.length === 0 ? <EmptyState>No sales inquiries yet.</EmptyState> : (
+        <ul className="flex flex-col gap-3">
+          {data.inquiries.map((inquiry) => (
+            <li key={inquiry.id} className="rounded-2xl border border-border bg-card p-4">
+              <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{inquiry.name}</p>{inquiry.company && <span className="text-sm text-muted-foreground">{inquiry.company}</span>}{inquiry.plan_interest && <Badge tone="primary">{inquiry.plan_interest}</Badge>}{inquiry.team_size && <Badge>Team: {inquiry.team_size}</Badge>}</div>
+              <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                <a href={`mailto:${inquiry.email}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Mail className="size-3.5" />{inquiry.email}</a>
+                {inquiry.phone && <a href={`tel:${inquiry.phone}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Phone className="size-3.5" />{inquiry.phone}</a>}
+                <span>{fmtDate(inquiry.created_at, true)}</span>
+              </p>
+              {inquiry.message && <p className="mt-2 whitespace-pre-line rounded-xl bg-muted/60 px-3 py-2 text-sm">{inquiry.message}</p>}
+              {inquiry.email_error && <p className="mt-2 text-xs text-destructive">Notification email failed: {inquiry.email_error}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

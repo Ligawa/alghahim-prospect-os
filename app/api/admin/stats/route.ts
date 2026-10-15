@@ -1,0 +1,79 @@
+import { NextResponse } from 'next/server'
+import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
+import { PLANS } from '@/lib/paystack'
+
+const DAY = 86_400_000
+
+export async function GET() {
+  const auth = await requireAdminApi()
+  if ('error' in auth) return auth.error
+  const { service } = auth
+
+  const since30 = new Date(Date.now() - 30 * DAY).toISOString()
+  const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()
+  const count = async (table: string, filter?: (query: any) => any) => {
+    const base = service.from(table).select('*', { count: 'exact', head: true })
+    const { count: total } = await (filter ? filter(base) : base)
+    return total ?? 0
+  }
+
+  const [users, workspaces, subscriptions, admins, invites, audit, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, inquiries7d, pendingListings] = await Promise.all([
+    listAllAuthUsers(service),
+    service.from('workspaces').select('id, created_at'),
+    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end'),
+    count('app_admin_roles'),
+    service.from('onboarding_invites').select('workspace_id, status, expires_at').in('status', ['pending', 'password_set']),
+    service.from('workspace_audit_events').select('id, workspace_id, actor_id, event_type, metadata, created_at').order('created_at', { ascending: false }).limit(8),
+    count('leads'),
+    count('saved_leads'),
+    count('campaigns'),
+    count('email_events', (query) => query.gte('created_at', since30)),
+    count('sms_messages', (query) => query.gte('created_at', monthStart)),
+    count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed')),
+    count('meeting_requests', (query) => query.eq('status', 'confirmed').gte('starts_at', new Date().toISOString())),
+    count('sales_inquiries', (query) => query.gte('created_at', new Date(Date.now() - 7 * DAY).toISOString())),
+    count('business_listings', (query) => query.eq('status', 'pending')),
+  ])
+
+  const workspaceRows = workspaces.data ?? []
+  const subRows = subscriptions.data ?? []
+  const now = Date.now()
+  const live = subRows.filter((sub) => ['active', 'attention', 'non-renewing'].includes(sub.status) && !(sub.status === 'non-renewing' && sub.current_period_end && new Date(sub.current_period_end).getTime() < now))
+  const planBreakdown = { free: workspaceRows.length - live.length, starter: 0, growth: 0, professional: 0 } as Record<string, number>
+  let mrr = 0
+  for (const sub of live) {
+    if (sub.plan in planBreakdown) planBreakdown[sub.plan] += 1
+    if (sub.status !== 'non-renewing' && sub.plan in PLANS) mrr += PLANS[sub.plan as keyof typeof PLANS].monthlyPrice
+  }
+
+  const signups = Array.from({ length: 14 }, (_, index) => {
+    const start = new Date(); start.setUTCHours(0, 0, 0, 0); start.setTime(start.getTime() - (13 - index) * DAY)
+    const end = start.getTime() + DAY
+    const within = (value: string) => { const time = new Date(value).getTime(); return time >= start.getTime() && time < end }
+    return { date: start.toISOString(), users: users.filter((user) => within(user.created_at)).length, workspaces: workspaceRows.filter((workspace) => within(workspace.created_at)).length }
+  })
+
+  const emailById = new Map(users.map((user) => [user.id, user.email ?? 'Unknown']))
+  const events = audit.data ?? []
+  const workspaceIds = [...new Set(events.map((event) => event.workspace_id).filter(Boolean))] as string[]
+  const names = workspaceIds.length ? (await service.from('workspaces').select('id, name').in('id', workspaceIds)).data ?? [] : []
+  const nameById = new Map(names.map((workspace) => [workspace.id, workspace.name]))
+  const recentAudit = events.map((event) => ({ ...event, actor_email: emailById.get(event.actor_id) ?? null, workspace_name: event.workspace_id ? nameById.get(event.workspace_id) ?? null : null }))
+
+  const inviteRows = invites.data ?? []
+  const expiredInvites = inviteRows.filter((invite) => new Date(invite.expires_at).getTime() < now).length
+  const attention: { tone: 'warning' | 'danger' | 'primary'; label: string; href: string }[] = []
+  const pastDue = subRows.filter((sub) => sub.status === 'attention').length
+  const expiring = subRows.filter((sub) => sub.status === 'non-renewing' && sub.current_period_end && new Date(sub.current_period_end).getTime() > now && new Date(sub.current_period_end).getTime() < now + 7 * DAY).length
+  if (pastDue) attention.push({ tone: 'danger', label: `${pastDue} subscription${pastDue === 1 ? '' : 's'} need payment attention`, href: '/admin/billing' })
+  if (expiring) attention.push({ tone: 'warning', label: `${expiring} subscription${expiring === 1 ? '' : 's'} end within 7 days`, href: '/admin/billing' })
+  if (expiredInvites) attention.push({ tone: 'warning', label: `${expiredInvites} onboarding link${expiredInvites === 1 ? '' : 's'} expired unpaid`, href: '/admin/workspaces/new' })
+  if (pendingListings) attention.push({ tone: 'primary', label: `${pendingListings} directory listing${pendingListings === 1 ? '' : 's'} awaiting review`, href: '/admin/directory' })
+  if (inquiries7d) attention.push({ tone: 'primary', label: `${inquiries7d} new sales inquir${inquiries7d === 1 ? 'y' : 'ies'} this week`, href: '/admin/requests' })
+  if (upcomingMeetings) attention.push({ tone: 'primary', label: `${upcomingMeetings} upcoming meeting${upcomingMeetings === 1 ? '' : 's'} booked`, href: '/admin/requests' })
+
+  return NextResponse.json({
+    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces: live.length, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings },
+    planBreakdown, signups, recentAudit, attention,
+  })
+}

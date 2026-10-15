@@ -1,9 +1,8 @@
 'use client'
 
 import { FormEvent, ReactNode, useEffect, useState } from 'react'
-import { Building2, Mail, ShieldCheck, UserPlus, Users } from 'lucide-react'
+import { Mail, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { DirectoryReview } from '@/components/directory-review'
 import { DIRECTORY_CATEGORIES, DIRECTORY_COUNTRIES } from '@/lib/directory'
 
 type AdminData = {
@@ -134,7 +133,6 @@ export function AdminControlCenter() {
     return submit(event, { type: 'user', ...user }, user.email, `${user.displayName} was added to the workspace.`, () => setUser({ ...EMPTY_USER, workspaceId: user.workspaceId, role: user.role }))
   }
 
-  const profileName = (id: string) => data?.profiles.find((profile) => profile.id === id)?.full_name || 'Workspace member'
   const planFor = (workspaceId: string) => {
     const subscription = data?.subscriptions.find((item) => item.workspace_id === workspaceId)
     const active = subscription && ['active', 'attention', 'non-renewing'].includes(subscription.status)
@@ -143,12 +141,6 @@ export function AdminControlCenter() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Platform administration</p>
-        <h2 className="mt-2 text-3xl font-semibold tracking-tight">Control Center</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Onboard businesses and users, assign plans, and manage isolated SME workspaces from one secure platform view.</p>
-      </div>
-
       {status && <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-primary" role="status">{status}</div>}
       {credentials && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm" role="alert">
@@ -167,13 +159,7 @@ export function AdminControlCenter() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Stat icon={Building2} label="Workspaces" value={data?.workspaces.length ?? 0} />
-        <Stat icon={Users} label="Memberships" value={data?.members.length ?? 0} />
-        <Stat icon={ShieldCheck} label="Your role" value="Super Admin" />
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
+      <div className="grid gap-6">
         <section className="rounded-2xl border border-border bg-card p-6">
           <div className="mb-5 flex items-center gap-3">
             <UserPlus className="size-5 text-primary" />
@@ -272,42 +258,6 @@ export function AdminControlCenter() {
             </form>
           )}
         </section>
-
-        <section className="rounded-2xl border border-border bg-card p-6">
-          <div className="mb-5 flex items-center gap-3">
-            <Building2 className="size-5 text-primary" />
-            <div>
-              <h3 className="font-semibold">Workspace directory</h3>
-              <p className="text-sm text-muted-foreground">Every company stays isolated in its own workspace.</p>
-            </div>
-          </div>
-          <div className="flex flex-col gap-3">
-            {data?.workspaces.map((workspace) => {
-              const members = data.members.filter((member) => member.workspace_id === workspace.id)
-              return (
-                <div key={workspace.id} className="rounded-xl border border-border bg-muted/30 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{workspace.name}</p>
-                      <p className="truncate text-sm text-muted-foreground">{workspace.company_name}</p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{planFor(workspace.id)}</span>
-                  </div>
-                  <ul className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3">
-                    {members.map((member) => (
-                      <li key={member.user_id} className="flex items-center justify-between gap-3 text-sm">
-                        <span className="min-w-0 truncate">{profileName(member.user_id)}<span className="text-muted-foreground">{data.emails[member.user_id] ? ` · ${data.emails[member.user_id]}` : ''}</span></span>
-                        <span className="shrink-0 text-xs text-muted-foreground">{ROLE_LABELS[member.role] ?? member.role}</span>
-                      </li>
-                    ))}
-                    {!members.length && <li className="text-sm text-muted-foreground">No members yet.</li>}
-                  </ul>
-                </div>
-              )
-            })}
-            {!data?.workspaces.length && <p className="text-sm text-muted-foreground">No workspaces created yet.</p>}
-          </div>
-        </section>
       </div>
 
       {!!data?.invites?.length && (
@@ -341,8 +291,6 @@ export function AdminControlCenter() {
           </ul>
         </section>
       )}
-
-      <DirectoryReview />
     </div>
   )
 }
@@ -357,15 +305,5 @@ function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (
       <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>{children}</span>
     </label>
-  )
-}
-
-function Stat({ icon: Icon, label, value }: { icon: typeof Building2; label: string; value: string | number }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card p-5">
-      <Icon className="size-5 text-primary" />
-      <p className="mt-4 text-2xl font-semibold">{value}</p>
-      <p className="text-sm text-muted-foreground">{label}</p>
-    </div>
   )
 }
