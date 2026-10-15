@@ -11,27 +11,50 @@ export function VoiceSupport() {
   const [reply, setReply] = useState('')
   const [error, setError] = useState('')
   const recognition = useRef<SpeechRecognition | null>(null)
+  const microphone = useRef<MediaStream | null>(null)
 
-  function startListening() {
+  async function startListening() {
     const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognitionApi) {
       setError('Voice input is not supported in this browser. You can type your question instead.')
       return
     }
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      microphone.current = stream
+    } catch {
+      setError('Microphone access was blocked. Allow microphone access in your browser, then press Talk to Wilson again.')
+      return
+    }
     const instance = new SpeechRecognitionApi()
     instance.lang = 'en-KE'
     instance.interimResults = false
+    instance.continuous = false
+    instance.onstart = () => setListening(true)
     instance.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript ?? ''
       setMessage(transcript)
       void askWilson(transcript)
     }
-    instance.onerror = () => { setListening(false); setError('We could not access the microphone. Please check your browser permission.') }
-    instance.onend = () => setListening(false)
+    instance.onerror = (event) => {
+      setListening(false)
+      const code = typeof event === 'object' && event !== null && 'error' in event ? String(event.error) : ''
+      setError(code === 'not-allowed' || code === 'service-not-allowed' ? 'Microphone access was blocked. Allow microphone access in your browser, then press Talk to Wilson again.' : 'We could not hear you. Check your microphone and try again, or type your question below.')
+    }
+    instance.onend = () => {
+      setListening(false)
+      microphone.current?.getTracks().forEach((track) => track.stop())
+      microphone.current = null
+    }
     recognition.current = instance
     setError('')
-    setListening(true)
-    instance.start()
+    try {
+      instance.start()
+    } catch {
+      setListening(false)
+      setError('Wilson could not start the microphone. Type your question below or try the voice button again.')
+    }
   }
 
   function stopListening() {
@@ -83,6 +106,7 @@ export function VoiceSupport() {
 
 declare global {
   interface Window { SpeechRecognition?: new () => SpeechRecognition; webkitSpeechRecognition?: new () => SpeechRecognition }
-  interface SpeechRecognition extends EventTarget { lang: string; interimResults: boolean; onresult: ((event: SpeechRecognitionEvent) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start(): void; stop(): void }
+  interface SpeechRecognition extends EventTarget { lang: string; interimResults: boolean; continuous: boolean; onstart: (() => void) | null; onresult: ((event: SpeechRecognitionEvent) => void) | null; onerror: ((event: SpeechRecognitionErrorEvent) => void) | null; onend: (() => void) | null; start(): void; stop(): void }
   interface SpeechRecognitionEvent { results: { [index: number]: { [index: number]: { transcript: string } } } }
+  interface SpeechRecognitionErrorEvent { error?: string }
 }
