@@ -1,8 +1,19 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ConversationProvider, useConversationControls, useConversationInput, useConversationMode, useConversationStatus } from '@elevenlabs/react'
+import { useRouter } from 'next/navigation'
+import { ConversationProvider, useConversationClientTool, useConversationControls, useConversationInput, useConversationMode, useConversationStatus } from '@elevenlabs/react'
 import { Headphones, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react'
+
+const CONTACT_PLANS = ['starter', 'growth', 'professional', 'enterprise', 'not-sure']
+
+const PAGE_ROUTES: Record<string, { href: string; label: string }> = {
+  pricing: { href: '/pricing', label: 'the pricing page' },
+  features: { href: '/#features', label: 'the features section' },
+  directory: { href: '/directory', label: 'the business directory' },
+  list_business: { href: '/directory/join', label: 'the free directory listing form' },
+  login: { href: '/login', label: 'the sign in page' },
+}
 
 function useCallTimer(active: boolean) {
   const [seconds, setSeconds] = useState(0)
@@ -27,6 +38,20 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   const connected = status === 'connected'
   const connecting = starting || status === 'connecting'
   const timer = useCallTimer(connected)
+  const router = useRouter()
+
+  useConversationClientTool('open_contact_form', (params: { plan?: string }) => {
+    const plan = params?.plan && CONTACT_PLANS.includes(params.plan) ? params.plan : 'not-sure'
+    router.push(`/contact?plan=${plan}`)
+    return 'The contact form is now open on the caller\'s screen.'
+  })
+
+  useConversationClientTool('open_page', (params: { page?: string }) => {
+    const target = params?.page ? PAGE_ROUTES[params.page] : undefined
+    if (!target) return 'That page does not exist. Offer the contact form instead.'
+    router.push(target.href)
+    return `${target.label} is now open on the caller's screen.`
+  })
 
   useEffect(() => {
     if (status === 'disconnected') setStarting(false)
