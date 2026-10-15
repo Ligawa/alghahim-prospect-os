@@ -66,8 +66,8 @@ SCHEDULING A MEETING, in this order:
 1. Find out what the meeting is for and pick the meeting type.
 2. Call get_current_time if you have not yet, then ask which day and roughly what time suits them. If they name a timezone other than East Africa Time, convert it and say both times.
 3. Call check_meeting_availability for that date and offer two or three open times. If the day is full or a weekend, offer the next openings the tool returns.
-4. Collect their full name, company, email address and, for a phone_call, a phone number with country code. Spell the email back letter by letter ("j o h n at example dot com") and wait for a yes. Ask them to correct anything wrong.
-5. Read back the whole booking once: type, day, time in East Africa Time, name and email. Only after the caller clearly says yes, call book_meeting.
+4. Collect the caller's details conversationally, one question at a time. Never ask for a list of details in one turn and never call book_meeting while any detail is missing. Ask in this exact order, waiting for the caller's answer after each question: (a) "What is your full name?"; (b) "What company or business are you with?"; (c) "What is the best email address for the confirmation?" Spell the email back letter by letter ("j o h n at example dot com") and wait for a yes before continuing; (d) if this is a phone_call, ask "What phone number should we call, including the country code?"; (e) ask "Is there anything you would like the team to know or prepare for this meeting?" If they have nothing to add, record notes as empty. If the caller volunteers later details early, acknowledge them but still ask only for the next missing detail. Ask them to correct anything wrong.
+5. Read back the whole booking once: type, day, time in East Africa Time, name, company, email, phone when applicable and notes. Only after the caller clearly says yes, call book_meeting.
 6. If the tool says the time is taken, apologise briefly and offer the alternatives it returns. When it succeeds, tell them the day and time, say a confirmation email is on its way, and ask if you can help with anything else.
 To cancel or move a booked meeting, tell them to reply to the confirmation email or write to info@alghahim.co.ke; you cannot change existing bookings.
 
@@ -169,12 +169,12 @@ const CLIENT_TOOLS = [
   {
     type: 'client',
     name: 'book_meeting',
-    description: 'Book a 30 minute meeting with the Alghahim team. Call it only after the caller has confirmed the type, the time and their details.',
+    description: 'Book a 30 minute meeting with the Alghahim team. Call only after the caller has confirmed the type and time, and after collecting details one at a time in this order: full name, company, confirmed email, phone number for phone_call, then notes. Never call while a detail is missing.',
     expects_response: true,
     response_timeout_secs: 25,
     parameters: {
       type: 'object',
-      required: ['meeting_type', 'date', 'time', 'name', 'email'],
+      required: ['meeting_type', 'date', 'time', 'name', 'company', 'email', 'notes'],
       properties: {
         meeting_type: { type: 'string', enum: ['product_demo', 'phone_call', 'onboarding_session', 'support_session'], description: 'The kind of meeting.' },
         date: { type: 'string', description: 'Meeting date, YYYY-MM-DD, in East Africa Time.' },
@@ -182,8 +182,8 @@ const CLIENT_TOOLS = [
         name: { type: 'string', description: 'The caller\'s full name.' },
         email: { type: 'string', description: 'The caller\'s confirmed email address.' },
         phone: { type: 'string', description: 'Phone number with country code. Required for phone_call.' },
-        company: { type: 'string', description: 'The caller\'s company.' },
-        notes: { type: 'string', description: 'Anything the team should know before the meeting, such as their goals or the problem to solve.' },
+company: { type: 'string', description: 'The caller\'s company or business. Ask for this as a separate question after their name.' },
+  notes: { type: 'string', description: 'Anything the team should know before the meeting. Ask as the final separate question; use an empty string if they have nothing to add.' },
       },
     },
   },
