@@ -16,7 +16,7 @@ const metricLabels: Record<string, string> = { page_media_view: 'Content views',
 const objectives = [['OUTCOME_TRAFFIC', 'Traffic'], ['OUTCOME_LEADS', 'Leads'], ['OUTCOME_ENGAGEMENT', 'Engagement'], ['OUTCOME_AWARENESS', 'Awareness'], ['OUTCOME_SALES', 'Sales']]
 const ranges = [['last_7d', '7 days'], ['last_14d', '14 days'], ['last_30d', '30 days'], ['last_90d', '90 days']]
 
-export function MetaPages({ workspaceId, canManage, onReconnect }: { workspaceId: string; canManage: boolean; onReconnect: () => void }) {
+export function MetaPages({ workspaceId, canManage, onReconnect }: { workspaceId: string; canManage: boolean; onReconnect?: () => void }) {
   const { data, error, isLoading } = useSWR<{ pages: PageItem[] }>(`/api/marketing/meta?workspaceId=${workspaceId}&view=pages`, marketingFetcher, { revalidateOnFocus: false })
   const [pageId, setPageId] = useState('')
   const selected = data?.pages.find((page) => page.id === pageId) ?? data?.pages[0]
@@ -48,7 +48,7 @@ export function MetaPages({ workspaceId, canManage, onReconnect }: { workspaceId
 
   if (isLoading) return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading your Facebook Pages</p>
   if (error) return <ErrorNote error={error} onReconnect={onReconnect} />
-  if (!data?.pages.length) return <Card title="No Facebook Pages found" description="The connected Facebook account does not manage any Pages, or access to them was not granted. Reconnect and select the Pages you want to manage." action={canManage ? <Button variant="outline" onClick={onReconnect}>Reconnect</Button> : undefined}><span /></Card>
+  if (!data?.pages.length) return <Card title="No Facebook Pages found" description="The shared Facebook account does not manage any Pages, or access to them was not granted. Ask the platform administrator to reconnect it and select the Pages to manage." action={canManage && onReconnect ? <Button variant="outline" onClick={onReconnect}>Reconnect</Button> : undefined}><span /></Card>
 
   return (
     <div className="flex flex-col gap-5">
@@ -181,7 +181,7 @@ function CampaignRow({ campaign, currency, workspaceId, canManage, onChanged }: 
   )
 }
 
-export function MetaAds({ workspaceId, canManage, onReconnect }: { workspaceId: string; canManage: boolean; onReconnect: () => void }) {
+export function MetaAds({ workspaceId, canManage, onReconnect }: { workspaceId: string; canManage: boolean; onReconnect?: () => void }) {
   const accounts = useSWR<{ accounts: AdAccount[] }>(`/api/marketing/meta?workspaceId=${workspaceId}&view=adaccounts`, marketingFetcher, { revalidateOnFocus: false })
   const [accountId, setAccountId] = useState('')
   const [range, setRange] = useState('last_30d')

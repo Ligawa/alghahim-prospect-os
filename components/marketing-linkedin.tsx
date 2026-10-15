@@ -5,7 +5,7 @@ import { CheckCircle2, Loader2, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, ErrorNote, inputClass, marketingSend } from '@/components/marketing-shared'
 
-export function LinkedInPanel({ workspaceId, canManage, onReconnect }: { workspaceId: string; canManage: boolean; onReconnect: () => void }) {
+export function LinkedInPanel({ workspaceId, canManage, onReconnect }: { workspaceId: string; canManage: boolean; onReconnect?: () => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)

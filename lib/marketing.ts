@@ -73,10 +73,23 @@ export async function authorizeMarketing(workspaceId: string | null, options: { 
   return { user, service, role: membership.role as string }
 }
 
+export const PLATFORM_STATE = 'platform'
+
+const CONNECTION_COLUMNS = 'external_id, display_name, access_token_encrypted, token_expires_at, scopes, metadata'
+
+export async function findConnection(service: SupabaseClient, workspaceId: string | null, provider: MarketingProvider) {
+  const { data: shared } = await service.from('platform_marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('provider', provider).maybeSingle()
+  if (shared) return shared
+  if (!workspaceId) return null
+  const { data: legacy } = await service.from('marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('workspace_id', workspaceId).eq('provider', provider).maybeSingle()
+  return legacy
+}
+
 export async function getConnection(service: SupabaseClient, workspaceId: string, provider: MarketingProvider) {
-  const { data } = await service.from('marketing_connections').select('id, external_id, display_name, access_token_encrypted, token_expires_at, scopes, metadata').eq('workspace_id', workspaceId).eq('provider', provider).maybeSingle()
-  if (!data) throw new MarketingError(`${provider === 'meta' ? 'Facebook & Meta' : 'LinkedIn'} is not connected for this workspace.`, 409)
-  if (data.token_expires_at && new Date(data.token_expires_at).getTime() < Date.now()) throw new MarketingError('This connection has expired. Reconnect the account to continue.', 401, true)
+  const data = await findConnection(service, workspaceId, provider)
+  const name = provider === 'meta' ? 'Facebook & Meta' : 'LinkedIn'
+  if (!data) throw new MarketingError(`${name} has not been connected by the platform administrator yet.`, 409)
+  if (data.token_expires_at && new Date(data.token_expires_at).getTime() < Date.now()) throw new MarketingError(`The shared ${name} connection has expired. Ask the platform administrator to reconnect it.`, 401)
   return { ...data, token: decryptSmtpPassword(data.access_token_encrypted) }
 }
 

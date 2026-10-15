@@ -43,7 +43,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
 }
 
 export function isPlanKey(value: unknown): value is PlanKey {
-  return typeof value === 'string' && value in PLANS
+  return typeof value === 'string' && Object.hasOwn(PLANS, value)
 }
 
 export function toSubunit(amount: number) {
