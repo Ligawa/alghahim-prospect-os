@@ -3,9 +3,27 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ConversationProvider, useConversationClientTool, useConversationControls, useConversationInput, useConversationMode, useConversationStatus } from '@elevenlabs/react'
-import { Headphones, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react'
+import { CalendarCheck, Headphones, Mic, MicOff, Phone, PhoneOff, Send, X } from 'lucide-react'
 
 const CONTACT_PLANS = ['starter', 'growth', 'professional', 'enterprise', 'not-sure']
+const MEETING_LABELS: Record<string, string> = { product_demo: 'Product demo', phone_call: 'Phone call', onboarding_session: 'Onboarding session', support_session: 'Support session' }
+
+type Opening = { date: string; label: string; slots: string[] }
+type CompletedAction = { id: number; kind: 'meeting' | 'message'; title: string; detail: string }
+
+async function requestJson(url: string, payload?: Record<string, unknown>) {
+  const response = await fetch(url, payload ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : undefined)
+  const data = await response.json().catch(() => null)
+  return { ok: response.ok, data }
+}
+
+function describeOpenings(openings: Opening[]) {
+  return openings.map((day) => `${day.label} (${day.date}): ${day.slots.join(', ')}`).join('. ')
+}
+
+function asText(value: unknown) {
+  return typeof value === 'string' ? value : undefined
+}
 
 const PAGE_ROUTES: Record<string, { href: string; label: string }> = {
   pricing: { href: '/pricing', label: 'the pricing page' },
@@ -36,15 +54,93 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
   const [closing, setClosing] = useState(false)
+  const [actions, setActions] = useState<CompletedAction[]>([])
   const connected = status === 'connected'
   const connecting = starting || status === 'connecting'
   const timer = useCallTimer(connected)
   const router = useRouter()
 
-  useConversationClientTool('open_contact_form', (params: { plan?: string }) => {
-    const plan = params?.plan && CONTACT_PLANS.includes(params.plan) ? params.plan : 'not-sure'
-    router.push(`/contact?plan=${plan}`)
-    return 'The contact form is now open on the caller\'s screen.'
+  function recordAction(action: Omit<CompletedAction, 'id'>) {
+    setActions((current) => [...current, { ...action, id: Date.now() }])
+  }
+
+  useConversationClientTool('open_contact_form', (params: { plan?: string; name?: string; email?: string; company?: string; phone?: string; message?: string }) => {
+    const query = new URLSearchParams({ plan: params?.plan && CONTACT_PLANS.includes(params.plan) ? params.plan : 'not-sure' })
+    for (const key of ['name', 'email', 'company', 'phone', 'message'] as const) {
+      const value = asText(params?.[key])?.trim()
+      if (value) query.set(key, value.slice(0, 1000))
+    }
+    router.push(`/contact?${query.toString()}`)
+    return 'The contact form is now open on the caller\'s screen, filled in with what they told you. They can review it and press send.'
+  })
+
+  useConversationClientTool('get_current_time', () => {
+    const now = new Date()
+    const nairobi = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', dateStyle: 'full', timeStyle: 'short' }).format(now)
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(now)
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const local = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short' }).format(now)
+    return `East Africa Time (Nairobi) right now: ${nairobi}. Today's date there is ${today}. The caller's browser timezone is ${zone}, where it is ${local}.`
+  })
+
+  useConversationClientTool('check_meeting_availability', async (params: { date?: string }) => {
+    try {
+      const date = asText(params?.date)?.trim()
+      const { ok, data } = await requestJson(date ? `/api/meetings?date=${encodeURIComponent(date)}` : '/api/meetings')
+      if (!ok) return data?.error ?? 'Availability could not be loaded. Offer the contact form instead.'
+      if (date) {
+        if (data.slots.length) return `Open times on ${data.label} (East Africa Time, 24-hour): ${data.slots.join(', ')}. Offer two or three.`
+        const next = data.next?.length ? ` The next openings are: ${describeOpenings(data.next)}.` : ' There are no openings in the next 30 days.'
+        return `No openings on ${data.label}.${next}`
+      }
+      return data.next?.length ? `Next openings (East Africa Time): ${describeOpenings(data.next)}.` : 'There are no openings in the next 30 days. Offer a message to the team instead.'
+    } catch {
+      return 'Availability could not be loaded. Offer the contact form instead.'
+    }
+  })
+
+  useConversationClientTool('book_meeting', async (params: Record<string, unknown>) => {
+    try {
+      const { ok, data } = await requestJson('/api/meetings', {
+        meetingType: params?.meeting_type,
+        date: asText(params?.date),
+        time: asText(params?.time),
+        name: asText(params?.name),
+        email: asText(params?.email),
+        phone: asText(params?.phone),
+        company: asText(params?.company),
+        notes: asText(params?.notes),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      })
+      if (!ok) {
+        const alternatives = data?.slots?.length ? ` Open times that day: ${data.slots.join(', ')}.` : data?.next?.length ? ` Next openings: ${describeOpenings(data.next)}.` : ''
+        return `The meeting was not booked: ${data?.error ?? 'something went wrong.'}${alternatives}`
+      }
+      recordAction({ kind: 'meeting', title: `${data.typeLabel} booked`, detail: data.when })
+      return `Booked: ${data.typeLabel} on ${data.when}. ${data.emailSent ? `A confirmation email with a calendar invite was sent to ${asText(params?.email)}.` : 'The team will email a confirmation shortly.'}`
+    } catch {
+      return 'The meeting could not be booked because of a connection problem. Offer to try again or use the contact form.'
+    }
+  })
+
+  useConversationClientTool('submit_contact_form', async (params: Record<string, unknown>) => {
+    try {
+      const { ok, data } = await requestJson('/api/contact', {
+        topic: asText(params?.topic),
+        name: asText(params?.name),
+        email: asText(params?.email),
+        company: asText(params?.company),
+        message: asText(params?.message),
+        phone: asText(params?.phone),
+        teamSize: asText(params?.team_size),
+        plan: asText(params?.plan),
+      })
+      if (!ok) return `The message was not sent: ${data?.error ?? 'something went wrong.'} Fix it with the caller or offer the contact form.`
+      recordAction({ kind: 'message', title: 'Message sent to the team', detail: 'They reply within one business day.' })
+      return 'The message was sent. The Alghahim team will reply by email within one business day.'
+    } catch {
+      return 'The message could not be sent because of a connection problem. Offer to try again or open the contact form.'
+    }
   })
 
   useConversationClientTool('open_page', (params: { page?: string }) => {
@@ -176,6 +272,20 @@ function CallPanel({ onClose }: { onClose: () => void }) {
           <button type="button" onClick={startCall} disabled={connecting} className="flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60">
             <Phone className="size-5" /> {connecting ? 'Connecting...' : 'Talk to Wilson'}
           </button>
+        )}
+
+        {actions.length > 0 && (
+          <ul aria-label="Completed during this call" className="flex w-full flex-col gap-2">
+            {actions.map((action) => (
+              <li key={action.id} className="flex items-start gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-left">
+                {action.kind === 'meeting' ? <CalendarCheck className="mt-0.5 size-4 shrink-0 text-primary" /> : <Send className="mt-0.5 size-4 shrink-0 text-primary" />}
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold">{action.title}</p>
+                  <p className="text-xs text-muted-foreground">{action.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
 
         {failure && <p role="alert" className="text-center text-xs text-destructive">{failure}</p>}

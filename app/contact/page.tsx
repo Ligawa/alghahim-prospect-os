@@ -16,9 +16,12 @@ const planOptions = [
   { value: 'not-sure', label: 'Not sure yet' },
 ]
 
-export default async function ContactPage({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
-  const { plan } = await searchParams
+type ContactSearchParams = { plan?: string; name?: string; email?: string; company?: string; phone?: string; message?: string }
+
+export default async function ContactPage({ searchParams }: { searchParams: Promise<ContactSearchParams> }) {
+  const { plan, name, email, company, phone, message } = await searchParams
   const defaultPlan = planOptions.some((option) => option.value === plan) ? plan! : 'not-sure'
+  const prefill = { name, email, company, phone, message }
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -54,7 +57,7 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
               </li>
             </ul>
           </div>
-          <ContactForm planOptions={planOptions} defaultPlan={defaultPlan} />
+          <ContactForm key={JSON.stringify(prefill)} planOptions={planOptions} defaultPlan={defaultPlan} prefill={prefill} />
         </div>
       </main>
       <SiteFooter />

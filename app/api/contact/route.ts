@@ -7,6 +7,13 @@ const SALES_INBOX = 'info@alghahim.co.ke'
 const SALES_SENDER = 'Alghahim Africa <prospects@alghahim.co.ke>'
 const MAX_SUBMISSIONS_PER_HOUR = 5
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const TOPICS: Record<string, string> = {
+  sales: 'Sales enquiry',
+  support: 'Support request',
+  billing: 'Billing issue',
+  onboarding: 'Onboarding request',
+  enterprise: 'Enterprise enquiry',
+}
 
 function field(body: Record<string, unknown>, key: string, max: number) {
   const value = body[key]
@@ -23,6 +30,7 @@ export async function POST(request: Request) {
 
   if (field(body, 'website', 200)) return NextResponse.json({ ok: true })
 
+  const topic = TOPICS[field(body, 'topic', 20)] ?? null
   const inquiry = {
     name: field(body, 'name', 120),
     email: field(body, 'email', 200).toLowerCase(),
@@ -46,7 +54,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Too many messages. Please try again later or email info@alghahim.co.ke.' }, { status: 429 })
   }
 
-  const { data: saved, error: saveError } = await service.from('sales_inquiries').insert({ ...inquiry, ip_hash: ipHash }).select('id').single()
+  const { data: saved, error: saveError } = await service.from('sales_inquiries').insert({ ...inquiry, message: topic ? `[${topic}] ${inquiry.message}` : inquiry.message, ip_hash: ipHash }).select('id').single()
   if (saveError || !saved) {
     console.error('[contact] failed to save inquiry', saveError)
     return NextResponse.json({ error: 'We could not send your message. Please email info@alghahim.co.ke.' }, { status: 500 })
@@ -65,16 +73,17 @@ export async function POST(request: Request) {
     ['Phone', inquiry.phone],
     ['Team size', inquiry.team_size],
     ['Plan of interest', inquiry.plan_interest],
+    ['Topic', topic],
   ]
   const text = `${rows.map(([label, value]) => `${label}: ${value ?? '-'}`).join('\n')}\n\nMessage:\n${inquiry.message}`
-  const html = `<h2>New sales enquiry</h2><table cellpadding="6">${rows.map(([label, value]) => `<tr><td><strong>${label}</strong></td><td>${escapeHtml(value ?? '-')}</td></tr>`).join('')}</table><p><strong>Message</strong></p><p style="white-space:pre-wrap">${escapeHtml(inquiry.message)}</p>`
+  const html = `<h2>New ${escapeHtml((topic ?? 'Sales enquiry').toLowerCase())}</h2><table cellpadding="6">${rows.map(([label, value]) => `<tr><td><strong>${label}</strong></td><td>${escapeHtml(value ?? '-')}</td></tr>`).join('')}</table><p><strong>Message</strong></p><p style="white-space:pre-wrap">${escapeHtml(inquiry.message)}</p>`
 
   const result = await sendResendEmail(
     {
       from: SALES_SENDER,
       to: [SALES_INBOX],
       replyTo: `${inquiry.name.replace(/[<>"]/g, '')} <${inquiry.email}>`,
-      subject: `Sales enquiry: ${inquiry.company}`,
+      subject: `${topic ?? 'Sales enquiry'}: ${inquiry.company}`,
       text,
       html,
     },

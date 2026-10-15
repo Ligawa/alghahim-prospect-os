@@ -9,7 +9,9 @@ const TEAM_SIZES = ['Just me', '2–5', '6–20', '21–50', '50+']
 
 const inputClass = 'h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring'
 
-export function ContactForm({ planOptions, defaultPlan }: { planOptions: PlanOption[]; defaultPlan: string }) {
+export type ContactPrefill = { name?: string; email?: string; company?: string; phone?: string; message?: string }
+
+export function ContactForm({ planOptions, defaultPlan, prefill = {} }: { planOptions: PlanOption[]; defaultPlan: string; prefill?: ContactPrefill }) {
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [error, setError] = useState('')
 
@@ -52,19 +54,19 @@ export function ContactForm({ planOptions, defaultPlan }: { planOptions: PlanOpt
       <div className="grid gap-5 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Full name
-          <input name="name" required maxLength={120} autoComplete="name" className={inputClass} />
+          <input name="name" defaultValue={prefill.name} required maxLength={120} autoComplete="name" className={inputClass} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Work email
-          <input name="email" type="email" required maxLength={200} autoComplete="email" className={inputClass} />
+          <input name="email" type="email" defaultValue={prefill.email} required maxLength={200} autoComplete="email" className={inputClass} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Company
-          <input name="company" required maxLength={160} autoComplete="organization" className={inputClass} />
+          <input name="company" defaultValue={prefill.company} required maxLength={160} autoComplete="organization" className={inputClass} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Phone <span className="font-normal text-muted-foreground">(optional)</span>
-          <input name="phone" type="tel" maxLength={40} autoComplete="tel" placeholder="+254 7XX XXX XXX" className={inputClass} />
+          <input name="phone" type="tel" defaultValue={prefill.phone} maxLength={40} autoComplete="tel" placeholder="+254 7XX XXX XXX" className={inputClass} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Team size
@@ -82,7 +84,7 @@ export function ContactForm({ planOptions, defaultPlan }: { planOptions: PlanOpt
       </div>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         How can we help?
-        <textarea name="message" required minLength={10} maxLength={4000} rows={5} placeholder="Tell us who you sell to and what you want to achieve." className={`${inputClass} h-auto py-2`} />
+        <textarea name="message" defaultValue={prefill.message} required minLength={10} maxLength={4000} rows={5} placeholder="Tell us who you sell to and what you want to achieve." className={`${inputClass} h-auto py-2`} />
       </label>
       <div className="hidden" aria-hidden="true">
         <label>

@@ -7,6 +7,7 @@ type ResendEmail = {
   html: string
   text: string
   replyTo?: string
+  attachments?: { filename: string; content: string }[]
 }
 
 type ResendResult = { ok: true; id: string } | { ok: false; error: string; notConfigured?: boolean }
@@ -33,6 +34,7 @@ export async function sendResendEmail(email: ResendEmail, idempotencyKey: string
       html: email.html,
       text: email.text,
       ...(email.replyTo ? { reply_to: email.replyTo } : {}),
+      ...(email.attachments?.length ? { attachments: email.attachments } : {}),
     }),
   })
 
