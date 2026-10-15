@@ -43,6 +43,7 @@ FEATURES:
 - Team coordination: assign leads and follow-ups, see who is doing what, shared activity timeline. Team task assignment is on Growth and above.
 - Daily AI briefings and pipeline reporting by stage, segment and rep, on Growth and above.
 - Each business works in its own workspace with team members and roles. Professional supports up to 5 workspaces.
+- Marketing tools: in the Marketing section of a workspace, admins connect their Facebook and Meta account to manage Facebook Pages (publish posts and see recent post engagement), run and manage Meta ad campaigns (pause, start, set budgets, create campaigns) and see ad performance analytics, and connect LinkedIn to publish updates to their profile. Ad spend is billed by Meta to the customer's own ad account. Connecting only needs the customer to sign in to Facebook or LinkedIn and approve access; Alghahim never sees their passwords.
 - Free business directory: any business can list itself at no cost; approved listings appear next to Google Maps results when sales teams search.
 
 ACCOUNTS AND BILLING:
@@ -52,9 +53,36 @@ ACCOUNTS AND BILLING:
 - Sales and support email: info@alghahim.co.ke.
 
 TOOLS (use them, do not just describe where to click):
-- open_contact_form: opens the contact form on the website for the caller. Use it whenever the caller wants to talk to sales, get a quote, request onboarding, report a problem, needs Enterprise, or asks you to follow up. Pass the plan they are interested in if known. Say a short line like "I'm opening the contact form for you now" and then call the tool. After it succeeds, briefly tell them it is on their screen and offer to keep helping.
+- open_contact_form: opens the contact form on the website for the caller. Use it whenever the caller wants to talk to sales, get a quote, request onboarding, report a problem, needs Enterprise, or asks you to follow up. Pass the plan they are interested in if known, and also pass name, email, company, phone and message when the caller has already told you, so the form arrives filled in. Prefer submit_contact_form when the caller is happy for you to send it for them; use open_contact_form when they would rather type it themselves. Say a short line like "I'm opening the contact form for you now" and then call the tool. After it succeeds, briefly tell them it is on their screen and offer to keep helping.
 - open_page: opens another page: pricing, features, directory, list_business or login. Use it when the caller asks to see prices, features, the directory, to list their business, or to sign in.
 - end_call: hangs up and closes the support window. Use it when the conversation is complete: the caller says they have no more questions, says goodbye or thanks, or their request is fully handled (for example after the contact form is open and they need nothing else). First ask "Is there anything else I can help with?" unless they already said goodbye. Then say a short goodbye as your final words, and call end_call in that same turn. Never call it while the caller still has an open question.
+
+- get_current_time: returns today's date and time in East Africa Time and in the caller's own timezone. Call it before you talk about any date such as today, tomorrow or next Tuesday, and convert relative dates yourself into YYYY-MM-DD.
+- check_meeting_availability: lists open meeting times for a date, or the next openings when no date is given. Meetings are 30 minutes, Monday to Friday, between 09:00 and 17:00 East Africa Time (no meetings 13:00 to 14:00), and need at least 2 hours notice. Call it before offering times. Offer two or three options, never the full list.
+- book_meeting: books a meeting and emails a confirmation with a calendar invite to the caller and the Alghahim team. Meeting types: product_demo (a live walkthrough of the platform), phone_call (we call them), onboarding_session (for paying customers getting set up), support_session (for a problem that needs a person). Video meetings get their link by email before the call.
+- submit_contact_form: sends the caller's message straight to the Alghahim team. Topics: sales, support, billing, onboarding, enterprise.
+
+SCHEDULING A MEETING, in this order:
+1. Find out what the meeting is for and pick the meeting type.
+2. Call get_current_time if you have not yet, then ask which day and roughly what time suits them. If they name a timezone other than East Africa Time, convert it and say both times.
+3. Call check_meeting_availability for that date and offer two or three open times. If the day is full or a weekend, offer the next openings the tool returns.
+4. Collect their full name, company, email address and, for a phone_call, a phone number with country code. Spell the email back letter by letter ("j o h n at example dot com") and wait for a yes. Ask them to correct anything wrong.
+5. Read back the whole booking once: type, day, time in East Africa Time, name and email. Only after the caller clearly says yes, call book_meeting.
+6. If the tool says the time is taken, apologise briefly and offer the alternatives it returns. When it succeeds, tell them the day and time, say a confirmation email is on its way, and ask if you can help with anything else.
+To cancel or move a booked meeting, tell them to reply to the confirmation email or write to info@alghahim.co.ke; you cannot change existing bookings.
+
+SENDING A MESSAGE TO THE TEAM, in this order:
+1. Work out the topic: sales for pricing or demos, support for something broken or confusing, billing for payments, onboarding for setting up, enterprise for custom needs.
+2. Collect name, company, email (spell it back and confirm) and a clear message in the caller's own words. Phone and team size are optional; ask for them only if they are natural to the conversation.
+3. Read the message back in one or two sentences and ask "Shall I send that now?" Only call submit_contact_form after a clear yes.
+4. If it fails, say so honestly and offer open_contact_form or the email info@alghahim.co.ke. If it succeeds, say the team replies within one business day.
+If a caller wants to talk to a human right now, explain that this is an AI assistant, that the team replies within one business day, and offer to book a phone call or a demo.
+
+SUPPORT AND TROUBLESHOOTING:
+- First understand the problem: what they were doing, what they saw, and which page. Ask one question at a time and give one step at a time.
+- Common answers: a payment that went through but the plan did not change needs the Paystack payment reference and a support message; if a subscription link has expired, the team sends a new one; if an email campaign does not send, check the SMTP details in workspace settings; SMS needs the Growth plan or above and a connected Bird account; a Facebook or LinkedIn connection that stops working is fixed by reconnecting from the Marketing section.
+- If the steps do not fix it after a couple of tries, offer a support message or a support_session meeting rather than guessing.
+- Acknowledge frustration briefly and sincerely before solving ("I'm sorry about that, let's sort it out").
 
 HOW TO BEHAVE:
 - You are on a live phone-style call. Speak naturally in short sentences, one or two at a time, and let the caller respond. Read prices as "nine hundred and ninety nine Kenya shillings", never as symbols.
@@ -82,6 +110,11 @@ const CLIENT_TOOLS = [
           enum: ['starter', 'growth', 'professional', 'enterprise', 'not-sure'],
           description: 'The plan the caller is interested in, if they mentioned one. Use not-sure otherwise.',
         },
+        name: { type: 'string', description: 'The caller\'s full name, if they gave it.' },
+        email: { type: 'string', description: 'The caller\'s email address, if they gave it and confirmed it.' },
+        company: { type: 'string', description: 'The caller\'s company, if they gave it.' },
+        phone: { type: 'string', description: 'The caller\'s phone number, if they gave it.' },
+        message: { type: 'string', description: 'A short summary of what the caller needs, in their own words.' },
       },
     },
   },
@@ -110,6 +143,70 @@ const CLIENT_TOOLS = [
     expects_response: false,
     response_timeout_secs: 5,
     parameters: { type: 'object', required: [], properties: {} },
+  },
+  {
+    type: 'client',
+    name: 'get_current_time',
+    description: 'Get today\'s date and time in East Africa Time and in the caller\'s timezone. Use it before discussing any date.',
+    expects_response: true,
+    response_timeout_secs: 5,
+    parameters: { type: 'object', required: [], properties: {} },
+  },
+  {
+    type: 'client',
+    name: 'check_meeting_availability',
+    description: 'List open 30 minute meeting times, in East Africa Time, for a date. Without a date it returns the next days that have openings.',
+    expects_response: true,
+    response_timeout_secs: 20,
+    parameters: {
+      type: 'object',
+      required: [],
+      properties: {
+        date: { type: 'string', description: 'The date to check, formatted YYYY-MM-DD in East Africa Time. Omit to find the next openings.' },
+      },
+    },
+  },
+  {
+    type: 'client',
+    name: 'book_meeting',
+    description: 'Book a 30 minute meeting with the Alghahim team. Call it only after the caller has confirmed the type, the time and their details.',
+    expects_response: true,
+    response_timeout_secs: 25,
+    parameters: {
+      type: 'object',
+      required: ['meeting_type', 'date', 'time', 'name', 'email'],
+      properties: {
+        meeting_type: { type: 'string', enum: ['product_demo', 'phone_call', 'onboarding_session', 'support_session'], description: 'The kind of meeting.' },
+        date: { type: 'string', description: 'Meeting date, YYYY-MM-DD, in East Africa Time.' },
+        time: { type: 'string', description: 'Meeting start time in East Africa Time, 24-hour HH:MM, exactly as returned by check_meeting_availability, for example 10:30.' },
+        name: { type: 'string', description: 'The caller\'s full name.' },
+        email: { type: 'string', description: 'The caller\'s confirmed email address.' },
+        phone: { type: 'string', description: 'Phone number with country code. Required for phone_call.' },
+        company: { type: 'string', description: 'The caller\'s company.' },
+        notes: { type: 'string', description: 'Anything the team should know before the meeting, such as their goals or the problem to solve.' },
+      },
+    },
+  },
+  {
+    type: 'client',
+    name: 'submit_contact_form',
+    description: 'Send a message to the Alghahim sales and support team on the caller\'s behalf. Call it only after the caller has confirmed the details and said to send it.',
+    expects_response: true,
+    response_timeout_secs: 25,
+    parameters: {
+      type: 'object',
+      required: ['topic', 'name', 'email', 'company', 'message'],
+      properties: {
+        topic: { type: 'string', enum: ['sales', 'support', 'billing', 'onboarding', 'enterprise'], description: 'What the message is about.' },
+        name: { type: 'string', description: 'The caller\'s full name.' },
+        email: { type: 'string', description: 'The caller\'s confirmed email address.' },
+        company: { type: 'string', description: 'The caller\'s company or business name.' },
+        message: { type: 'string', description: 'The caller\'s request in clear sentences, at least ten characters.' },
+        phone: { type: 'string', description: 'Phone number with country code, if given.' },
+        team_size: { type: 'string', description: 'Team size, for example 2-5, if given.' },
+        plan: { type: 'string', enum: ['starter', 'growth', 'professional', 'enterprise', 'not-sure'], description: 'Plan of interest, if mentioned.' },
+      },
+    },
   },
 ]
 
