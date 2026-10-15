@@ -1,0 +1,87 @@
+'use client'
+
+import { useState } from 'react'
+import Link from 'next/link'
+import useSWR from 'swr'
+import { AlertTriangle, CreditCard, Receipt, TrendingUp } from 'lucide-react'
+import { Badge, EmptyState, Notice, PLAN_LABELS, PageHeader, Panel, Skeleton, StatCard, fetcher, fmtDate, fmtMoney, statusTone } from '@/components/admin/ui'
+
+type Billing = {
+  summary: { collected: number; collectedThisMonth: number; successful: number; failed: number; pending: number; activeSubscriptions: number; manualSubscriptions: number; atRisk: number }
+  transactions: { reference: string; workspace_id: string; plan: string; amount: number; currency: string; status: string; created_at: string; workspace_name: string; user_email: string | null }[]
+  subscriptions: { workspace_id: string; workspace_name: string; plan: string; status: string; current_period_end: string | null; manual: boolean }[]
+}
+
+export function BillingView() {
+  const { data, error, isLoading } = useSWR<Billing>('/api/admin/billing', fetcher)
+  const [tab, setTab] = useState<'subscriptions' | 'transactions'>('subscriptions')
+  const s = data?.summary
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader eyebrow="Revenue" title="Billing" description="Subscriptions and payments across every workspace. To change a plan, open the workspace." />
+      {error && <Notice tone="danger">{error.message}</Notice>}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {isLoading || !s ? Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28" />) : (
+          <>
+            <StatCard icon={TrendingUp} label="Collected all time" value={fmtMoney(s.collected)} hint={`${s.successful} successful payments`} />
+            <StatCard icon={CreditCard} label="Collected this month" value={fmtMoney(s.collectedThisMonth)} />
+            <StatCard icon={Receipt} label="Active paid plans" value={s.activeSubscriptions} hint={`${s.manualSubscriptions} granted manually`} />
+            <StatCard icon={AlertTriangle} label="Needs attention" value={s.atRisk + s.failed} hint={`${s.atRisk} at risk, ${s.failed} failed payments`} />
+          </>
+        )}
+      </div>
+
+      <div role="tablist" aria-label="Billing sections" className="flex gap-1 border-b border-border">
+        {([['subscriptions', 'Subscriptions'], ['transactions', 'Transactions']] as const).map(([value, label]) => (
+          <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium ${tab === value ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>
+        ))}
+      </div>
+
+      {!data ? <Skeleton className="h-48" /> : tab === 'subscriptions' ? (
+        <Panel>
+          {data.subscriptions.length === 0 ? <EmptyState>No paid subscriptions yet. Upgrade a workspace from its page or send a subscription link from New workspace.</EmptyState> : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead className="text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2 font-medium">Workspace</th><th className="pb-2 font-medium">Plan</th><th className="pb-2 font-medium">Status</th><th className="pb-2 font-medium">Source</th><th className="pb-2 font-medium">Period ends</th></tr></thead>
+                <tbody className="divide-y divide-border">
+                  {data.subscriptions.map((sub) => (
+                    <tr key={sub.workspace_id}>
+                      <td className="py-3"><Link href={`/admin/workspaces/${sub.workspace_id}`} className="font-medium hover:text-primary hover:underline">{sub.workspace_name}</Link></td>
+                      <td className="py-3">{PLAN_LABELS[sub.plan] ?? sub.plan}</td>
+                      <td className="py-3"><Badge tone={statusTone(sub.status)}>{sub.status}</Badge></td>
+                      <td className="py-3">{sub.manual ? <Badge tone="warning">Manual</Badge> : <span className="text-muted-foreground">Paystack</span>}</td>
+                      <td className="py-3 text-muted-foreground">{sub.current_period_end ? fmtDate(sub.current_period_end) : 'Open-ended'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      ) : (
+        <Panel>
+          {data.transactions.length === 0 ? <EmptyState>No transactions recorded yet.</EmptyState> : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2 font-medium">Date</th><th className="pb-2 font-medium">Workspace</th><th className="pb-2 font-medium">Payer</th><th className="pb-2 font-medium">Plan</th><th className="pb-2 text-right font-medium">Amount</th><th className="pb-2 pl-4 font-medium">Status</th></tr></thead>
+                <tbody className="divide-y divide-border">
+                  {data.transactions.map((transaction) => (
+                    <tr key={transaction.reference}>
+                      <td className="whitespace-nowrap py-3">{fmtDate(transaction.created_at, true)}</td>
+                      <td className="py-3"><Link href={`/admin/workspaces/${transaction.workspace_id}`} className="font-medium hover:text-primary hover:underline">{transaction.workspace_name}</Link></td>
+                      <td className="max-w-[180px] truncate py-3 text-muted-foreground">{transaction.user_email ?? '—'}</td>
+                      <td className="py-3">{PLAN_LABELS[transaction.plan] ?? transaction.plan}</td>
+                      <td className="py-3 text-right tabular-nums">{fmtMoney(transaction.amount, transaction.currency)}</td>
+                      <td className="py-3 pl-4"><Badge tone={statusTone(transaction.status)}>{transaction.status}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      )}
+    </div>
+  )
+}

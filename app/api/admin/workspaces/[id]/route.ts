@@ -1,0 +1,100 @@
+import { NextResponse } from 'next/server'
+import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
+import { recordAuditEvent } from '@/lib/audit'
+import { getWorkspaceEntitlements, ENTITLEMENTS } from '@/lib/entitlements'
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireAdminApi()
+  if ('error' in auth) return auth.error
+  const { service } = auth
+  const { id } = await params
+
+  const { data: workspace } = await service.from('workspaces').select('*').eq('id', id).maybeSingle()
+  if (!workspace) return NextResponse.json({ error: 'Workspace not found.' }, { status: 404 })
+
+  const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()
+  const count = async (table: string, filter?: (query: any) => any) => {
+    const base = service.from(table).select('*', { count: 'exact', head: true }).eq('workspace_id', id)
+    const { count: total } = await (filter ? filter(base) : base)
+    return total ?? 0
+  }
+
+  const [subscription, members, invitations, onboarding, transactions, audit, campaigns, connections, smtp, entitlements, users, campaignTotal, tasksOpen, tasksTotal, briefings, discoveries, smsMonth, smsTotal, branches] = await Promise.all([
+    service.from('workspace_subscriptions').select('*').eq('workspace_id', id).maybeSingle(),
+    service.from('workspace_members').select('user_id, role, created_at').eq('workspace_id', id).order('created_at'),
+    service.from('workspace_invitations').select('id, email, role, status, created_at').eq('workspace_id', id).order('created_at', { ascending: false }),
+    service.from('onboarding_invites').select('id, owner_email, owner_name, plan, status, expires_at, created_at').eq('workspace_id', id).order('created_at', { ascending: false }),
+    service.from('billing_transactions').select('reference, plan, amount, currency, status, created_at').eq('workspace_id', id).order('created_at', { ascending: false }).limit(20),
+    service.from('workspace_audit_events').select('id, actor_id, event_type, metadata, created_at').eq('workspace_id', id).order('created_at', { ascending: false }).limit(25),
+    service.from('campaigns').select('id, name, status, channel, created_at').eq('workspace_id', id).order('created_at', { ascending: false }).limit(8),
+    service.from('marketing_connections').select('provider, display_name, token_expires_at, created_at').eq('workspace_id', id),
+    service.from('workspace_smtp_settings').select('host, port, from_email, from_name, updated_at').eq('workspace_id', id).maybeSingle(),
+    getWorkspaceEntitlements(service, id),
+    listAllAuthUsers(service),
+    count('campaigns'),
+    count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed')),
+    count('tasks'),
+    count('briefings'),
+    count('prospect_discoveries'),
+    count('sms_messages', (query) => query.gte('created_at', monthStart)),
+    count('sms_messages'),
+    count('restaurant_branches'),
+  ])
+
+  const userById = new Map(users.map((user) => [user.id, user]))
+  const memberIds = (members.data ?? []).map((member) => member.user_id)
+  const profiles = memberIds.length ? (await service.from('profiles').select('id, full_name').in('id', memberIds)).data ?? [] : []
+  const nameById = new Map(profiles.map((profile) => [profile.id, profile.full_name]))
+  const owner = workspace.created_by ? userById.get(workspace.created_by) : null
+  const savedLeads = workspace.created_by ? (await service.from('saved_leads').select('id', { count: 'exact', head: true }).eq('user_id', workspace.created_by)).count ?? 0 : 0
+
+  return NextResponse.json({
+    workspace: { ...workspace, owner_email: owner?.email ?? null },
+    subscription: subscription.data,
+    entitlements,
+    plans: ENTITLEMENTS,
+    members: (members.data ?? []).map((member) => {
+      const user = userById.get(member.user_id)
+      return { ...member, email: user?.email ?? null, full_name: nameById.get(member.user_id) ?? null, last_sign_in_at: user?.last_sign_in_at ?? null, suspended: !!user?.banned_until && new Date(user.banned_until) > new Date() }
+    }),
+    invitations: invitations.data ?? [],
+    onboarding: onboarding.data ?? [],
+    transactions: transactions.data ?? [],
+    audit: (audit.data ?? []).map((event) => ({ ...event, actor_email: userById.get(event.actor_id)?.email ?? null })),
+    campaigns: campaigns.data ?? [],
+    connections: connections.data ?? [],
+    smtp: smtp.data,
+    usage: { seats: memberIds.length, savedLeads, campaigns: campaignTotal, tasksOpen, tasksTotal, briefings, discoveries, smsMonth, smsTotal, restaurantBranches: branches },
+  })
+}
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireAdminApi()
+  if ('error' in auth) return auth.error
+  const { id } = await params
+  const body = await request.json().catch(() => ({}))
+  const patch: Record<string, string> = {}
+  for (const [key, column] of [['name', 'name'], ['companyName', 'company_name'], ['description', 'description'], ['offer', 'offer'], ['audience', 'audience'], ['geography', 'geography'], ['tone', 'tone'], ['outreachRules', 'outreach_rules']] as const) {
+    if (typeof body[key] === 'string') patch[column] = body[key].trim()
+  }
+  if ('name' in patch && !patch.name) return NextResponse.json({ error: 'Workspace name cannot be empty.' }, { status: 400 })
+  if (!Object.keys(patch).length) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 })
+  const { error } = await auth.service.from('workspaces').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  await recordAuditEvent(auth.service, { actorId: auth.user.id, workspaceId: id, eventType: 'admin_workspace_updated', metadata: { fields: Object.keys(patch) } })
+  return NextResponse.json({ updated: true })
+}
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireAdminApi()
+  if ('error' in auth) return auth.error
+  const { id } = await params
+  const body = await request.json().catch(() => ({}))
+  const { data: workspace } = await auth.service.from('workspaces').select('name').eq('id', id).maybeSingle()
+  if (!workspace) return NextResponse.json({ error: 'Workspace not found.' }, { status: 404 })
+  if (String(body.confirm ?? '').trim() !== workspace.name) return NextResponse.json({ error: 'Type the exact workspace name to confirm deletion.' }, { status: 400 })
+  const { error } = await auth.service.from('workspaces').delete().eq('id', id)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  await recordAuditEvent(auth.service, { actorId: auth.user.id, eventType: 'admin_workspace_deleted', metadata: { workspaceId: id, name: workspace.name } })
+  return NextResponse.json({ deleted: true })
+}
