@@ -55,6 +55,9 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('')
   const [closing, setClosing] = useState(false)
   const [actions, setActions] = useState<CompletedAction[]>([])
+  const [detailRequest, setDetailRequest] = useState<{ resolve: (value: string) => void } | null>(null)
+  const [typedEmail, setTypedEmail] = useState('')
+  const [typedPhone, setTypedPhone] = useState('')
   const connected = status === 'connected'
   const connecting = starting || status === 'connecting'
   const timer = useCallTimer(connected)
@@ -99,6 +102,12 @@ function CallPanel({ onClose }: { onClose: () => void }) {
     }
   })
 
+  useConversationClientTool('collect_meeting_contact_details', () => new Promise((resolve) => {
+    setTypedEmail('')
+    setTypedPhone('')
+    setDetailRequest({ resolve })
+  }))
+
   useConversationClientTool('book_meeting', async (params: Record<string, unknown>) => {
     try {
       const { ok, data } = await requestJson('/api/meetings', {
@@ -106,8 +115,8 @@ function CallPanel({ onClose }: { onClose: () => void }) {
         date: asText(params?.date),
         time: asText(params?.time),
         name: asText(params?.name),
-        email: asText(params?.email),
-        phone: asText(params?.phone),
+        email: asText(params?.email) ?? asText(params?.email_address) ?? asText(params?.emailAddress),
+        phone: asText(params?.phone) ?? asText(params?.phone_number) ?? asText(params?.phoneNumber),
         company: asText(params?.company),
         notes: asText(params?.notes),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -272,6 +281,15 @@ function CallPanel({ onClose }: { onClose: () => void }) {
           <button type="button" onClick={startCall} disabled={connecting} className="flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60">
             <Phone className="size-5" /> {connecting ? 'Connecting...' : 'Talk to Wilson'}
           </button>
+        )}
+
+        {detailRequest && (
+          <form onSubmit={(event) => { event.preventDefault(); const email = typedEmail.trim().toLowerCase(); const phone = typedPhone.trim(); if (!email || !email.includes('@')) return; detailRequest.resolve(JSON.stringify({ email, phone })); setDetailRequest(null) }} className="w-full space-y-3 rounded-xl border border-primary/20 bg-primary/5 p-3 text-left">
+            <div><p className="text-sm font-semibold">Enter your meeting details</p><p className="mt-1 text-xs text-muted-foreground">Type these details so Wilson records them accurately.</p></div>
+            <label className="block text-xs font-medium">Email address<input required type="email" value={typedEmail} onChange={(event) => setTypedEmail(event.target.value)} autoComplete="email" className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" placeholder="you@example.com" /></label>
+            <label className="block text-xs font-medium">Phone number<input type="tel" value={typedPhone} onChange={(event) => setTypedPhone(event.target.value)} autoComplete="tel" className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" placeholder="+254 700 000 000" /></label>
+            <button type="submit" className="h-9 w-full rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground">Continue</button>
+          </form>
         )}
 
         {actions.length > 0 && (
