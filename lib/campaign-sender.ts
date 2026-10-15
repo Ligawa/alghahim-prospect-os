@@ -4,6 +4,24 @@ import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 import { BirdError, birdConfigured, sendBirdSms } from '@/lib/bird'
 import { normalizeKenyanMobile } from '@/lib/phone'
 import { countMonthlySms, getWorkspaceEntitlements } from '@/lib/entitlements'
+import { unsubscribeUrl } from '@/lib/unsubscribe'
+
+function appOrigin() {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+  if (configured) return configured
+  const deployment = process.env.VERCEL_URL?.trim()
+  return deployment ? `https://${deployment}` : 'http://localhost:3000'
+}
+
+function emailBody(body: string, leadId: string) {
+  const link = unsubscribeUrl(appOrigin(), leadId)
+  return `${body}\n\n---\nTo stop receiving these emails, unsubscribe here: ${link}`
+}
+
+function emailHeaders(leadId: string) {
+  const link = unsubscribeUrl(appOrigin(), leadId)
+  return { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+}
 
 type Service = ReturnType<typeof createServiceClient>
 type Enrollment = { id: string; user_id: string; lead_id: string; campaign_id: string; current_step: number }
@@ -25,7 +43,7 @@ async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: St
   if (!smtp) return false
   try {
     const transport = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
-    await transport.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: contact.email, subject: step.subject, text: step.body })
+    await transport.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: contact.email, subject: step.subject, text: emailBody(step.body, enrollment.lead_id), headers: emailHeaders(enrollment.lead_id) })
     await supabase.from('email_events').insert({ user_id: enrollment.user_id, lead_id: enrollment.lead_id, campaign_id: enrollment.campaign_id, enrollment_id: enrollment.id, event_type: 'sent', recipient: contact.email, metadata: { step: enrollment.current_step, channel: 'email' } })
     await advanceEnrollment(supabase, enrollment, step)
     return true

@@ -166,8 +166,7 @@ describe('email opt-out', () => {
     expect(sendMail).not.toHaveBeenCalled()
   })
 
-  // Known gap: emails carry no unsubscribe link or List-Unsubscribe header yet. Remove `.fails` once implemented.
-  it.fails('includes an unsubscribe mechanism in outgoing email (required by CAN-SPAM, GDPR and Gmail bulk-sender rules)', async () => {
+  it('includes an unsubscribe mechanism in outgoing email (required by CAN-SPAM, GDPR and Gmail bulk-sender rules)', async () => {
     const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ email: 'lead@example.com', email_verified: true }] }, workspace_smtp_settings: { rows: [smtp] } })
     await result
     const message = sendMail.mock.calls[0][0] as { text: string; headers?: Record<string, string> }
