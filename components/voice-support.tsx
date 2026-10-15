@@ -35,11 +35,26 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   async function startCall() {
     setError('')
     setStarting(true)
-    try {
-      await navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => stream.getTracks().forEach((track) => track.stop()))
-    } catch {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setStarting(false)
-      setError('Microphone access is blocked. Allow the microphone in your browser, then call Wilson again.')
+      setError('Voice calls need a secure (https) connection and a browser with microphone support.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
+    } catch (cause) {
+      setStarting(false)
+      const name = cause instanceof DOMException ? cause.name : ''
+      if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        setError('No microphone was found. Connect a microphone, then call Wilson again.')
+      } else if (name === 'NotReadableError') {
+        setError('Your microphone is being used by another app. Close it, then call Wilson again.')
+      } else if (window.self !== window.top) {
+        setError('This page is embedded and the microphone is blocked. Open the site in its own browser tab to call Wilson.')
+      } else {
+        setError('Microphone access is blocked. Click the lock icon in the address bar, allow the microphone, then call Wilson again.')
+      }
       return
     }
     try {
