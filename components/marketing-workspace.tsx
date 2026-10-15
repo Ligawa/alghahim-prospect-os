@@ -27,17 +27,24 @@ export function MarketingWorkspace({ workspaceId, returnStatus }: { workspaceId:
   const [busy, setBusy] = useState<Provider | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [copied, setCopied] = useState<Provider | null>(null)
+  const [pending, setPending] = useState<{ provider: Provider; url: string } | null>(null)
   const { data, error: loadError, isLoading, mutate } = useSWR<ConnectionsData>(workspaceId ? `/api/marketing/connections?workspaceId=${workspaceId}` : null, marketingFetcher, { revalidateOnFocus: true })
 
   async function connect(provider: Provider) {
     if (!workspaceId) return
     setBusy(provider)
     setError(null)
+    setPending(null)
+    const inFrame = window.self !== window.top
+    const popup = inFrame ? window.open('', '_blank') : null
+    if (popup) popup.opener = null
     try {
       const { url } = await marketingSend('/api/marketing/connections', 'POST', { workspaceId, provider })
-      if (window.self !== window.top) window.open(url, '_blank', 'noopener')
-      else window.location.href = url
+      if (!inFrame) window.location.href = url
+      else if (popup && !popup.closed) popup.location.href = url
+      else setPending({ provider, url })
     } catch (reason) {
+      popup?.close()
       setError(reason)
     } finally {
       setBusy(null)
@@ -96,6 +103,12 @@ export function MarketingWorkspace({ workspaceId, returnStatus }: { workspaceId:
       {isLoading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading connections</p>}
       {loadError && <ErrorNote error={loadError} />}
       <ErrorNote error={error} />
+      {pending && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+          <span className="min-w-0 flex-1">Your browser blocked the sign-in window. Continue in a new tab to finish connecting {providerInfo[pending.provider].name}.</span>
+          <a href={pending.url} target="_blank" rel="noopener noreferrer" onClick={() => setPending(null)} className="inline-flex items-center gap-1 font-medium underline underline-offset-2">Continue to {providerInfo[pending.provider].name}<ExternalLink className="size-3.5" /></a>
+        </div>
+      )}
 
       {data && tab === 'connections' && (
         <div className="grid gap-5 lg:grid-cols-2">
@@ -118,7 +131,7 @@ export function MarketingWorkspace({ workspaceId, returnStatus }: { workspaceId:
                     {connection && <Button variant="ghost" onClick={() => setTab(provider === 'meta' ? 'pages' : 'linkedin')}>Open</Button>}
                   </div>
                   {!canManage && <p className="text-sm text-muted-foreground">Only the Workspace Owner/Admin can connect or disconnect accounts.</p>}
-                  <details className="rounded-xl border border-border px-4 py-3 text-sm">
+                  <details open={!connection} className="rounded-xl border border-border px-4 py-3 text-sm">
                     <summary className="cursor-pointer font-medium">App setup details</summary>
                     <div className="mt-3 flex flex-col gap-3">
                       <p className="text-muted-foreground">Add this exact URL as an allowed redirect (OAuth redirect URI) in your {provider === 'meta' ? 'Meta app: Facebook Login settings' : 'LinkedIn app: Auth settings'}.</p>
