@@ -82,7 +82,7 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   const failure = error || (status === 'error' ? (message ?? 'The call could not be connected. Please try again.') : '')
 
   return (
-    <section aria-label="Wilson live voice support" className="w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+    <section aria-label="Wilson live voice support" className="max-h-[calc(100vh-7.5rem)] w-[min(340px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border bg-card shadow-xl">
       <header className="flex items-center justify-between border-b border-border bg-primary px-4 py-3 text-primary-foreground">
         <div className="flex items-center gap-2">
           <span className="flex size-8 items-center justify-center rounded-full bg-primary-foreground/15"><Headphones className="size-4" /></span>
@@ -105,13 +105,15 @@ function CallPanel({ onClose }: { onClose: () => void }) {
           <p className="mt-1 text-xs text-muted-foreground">{connected ? timer : 'Voice only. Speak after Wilson greets you.'}</p>
         </div>
 
-        {connected ? (
+        {connected || connecting ? (
           <div className="flex items-center gap-4">
-            <button type="button" onClick={() => setMuted(!isMuted)} aria-pressed={isMuted} aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'} className={`flex size-12 items-center justify-center rounded-full border transition-colors ${isMuted ? 'border-destructive bg-destructive/10 text-destructive' : 'border-border bg-background hover:bg-muted'}`}>
-              {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-            </button>
+            {connected && (
+              <button type="button" onClick={() => setMuted(!isMuted)} aria-pressed={isMuted} aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'} className={`flex size-12 items-center justify-center rounded-full border transition-colors ${isMuted ? 'border-destructive bg-destructive/10 text-destructive' : 'border-border bg-background hover:bg-muted'}`}>
+                {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+              </button>
+            )}
             <button type="button" onClick={hangUp} aria-label="End call" className="flex h-12 items-center gap-2 rounded-full bg-destructive px-6 text-sm font-medium text-white hover:bg-destructive/90">
-              <PhoneOff className="size-5" /> End call
+              <PhoneOff className="size-5" /> {connected ? 'End call' : 'Cancel call'}
             </button>
           </div>
         ) : (
