@@ -113,17 +113,24 @@ function CallPanel({ onClose }: { onClose: () => void }) {
           <span className="flex size-8 items-center justify-center rounded-full bg-primary-foreground/15"><Headphones className="size-4" /></span>
           <div>
             <p className="text-sm font-semibold">Wilson</p>
-            <p className="text-xs text-primary-foreground/75">Alghahim live voice support</p>
+            <p className="text-xs text-primary-foreground/75">Live voice support</p>
           </div>
         </div>
-        <button type="button" aria-label="Close voice support" onClick={close} className="rounded-md p-1 hover:bg-primary-foreground/15"><X className="size-4" /></button>
+        <div className="flex items-center gap-2">
+          {(connected || connecting) && (
+            <button type="button" onClick={hangUp} aria-label="End call" className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700">
+              <PhoneOff className="size-3.5" /> {connected ? 'End call' : 'Cancel'}
+            </button>
+          )}
+          <button type="button" aria-label="Close voice support" onClick={close} className="rounded-md p-1 hover:bg-primary-foreground/15"><X className="size-4" /></button>
+        </div>
       </header>
 
-      <div className="flex flex-col items-center gap-5 px-6 py-8">
-        <div className="relative flex size-24 items-center justify-center">
+      <div className="flex flex-col items-center gap-3 px-6 py-4">
+        <div className="relative flex size-16 items-center justify-center">
           {connected && isSpeaking && <span className="absolute inset-0 animate-ping rounded-full bg-primary/20" />}
-          {connected && !isSpeaking && !isMuted && <span className="absolute inset-2 animate-pulse rounded-full bg-primary/10" />}
-          <span className={`relative flex size-20 items-center justify-center rounded-full text-2xl font-semibold ${connected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>W</span>
+          {connected && !isSpeaking && !isMuted && <span className="absolute inset-1 animate-pulse rounded-full bg-primary/10" />}
+          <span className={`relative flex size-14 items-center justify-center rounded-full text-xl font-semibold ${connected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>W</span>
         </div>
         <div className="text-center" aria-live="polite">
           <p className="text-sm font-medium">{label}</p>
@@ -137,7 +144,7 @@ function CallPanel({ onClose }: { onClose: () => void }) {
                 {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
               </button>
             )}
-            <button type="button" onClick={hangUp} aria-label="End call" className="flex h-12 items-center gap-2 rounded-full bg-destructive px-6 text-sm font-medium text-white hover:bg-destructive/90">
+            <button type="button" onClick={hangUp} aria-label="End call" className="flex h-12 items-center gap-2 whitespace-nowrap rounded-full bg-red-600 px-6 text-sm font-medium text-white hover:bg-red-700">
               <PhoneOff className="size-5" /> {connected ? 'End call' : 'Cancel call'}
             </button>
           </div>
@@ -148,7 +155,7 @@ function CallPanel({ onClose }: { onClose: () => void }) {
         )}
 
         {failure && <p role="alert" className="text-center text-xs text-destructive">{failure}</p>}
-        <p className="text-center text-[11px] text-muted-foreground">Calls are handled by an AI voice assistant and last up to 10 minutes. Never share passwords or card details.</p>
+        <p className="text-center text-[11px] leading-snug text-muted-foreground">AI voice assistant. Calls last up to 10 minutes. Never share passwords or card details.</p>
       </div>
     </section>
   )
