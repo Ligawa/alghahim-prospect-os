@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   if (!isMeetingType(meetingType)) return NextResponse.json({ error: 'Choose a product demo, phone call, onboarding session or support session.' }, { status: 400 })
   if (!name) return NextResponse.json({ error: 'A name is required to book the meeting.' }, { status: 400 })
   if (!EMAIL_PATTERN.test(email)) return NextResponse.json({ error: 'That email address does not look valid. Ask the caller to repeat it.' }, { status: 400 })
-  if (meetingType === 'phone_call' && !phone) return NextResponse.json({ error: 'A phone number is required for a phone call.' }, { status: 400 })
+  if (!phone) return NextResponse.json({ error: 'A phone number is required so the team can confirm the meeting.' }, { status: 400 })
   if (!isValidDate(date) || !SLOT_TIMES.includes(time)) {
     return NextResponse.json({ error: `Meetings start on the hour or half hour between ${SLOT_TIMES[0]} and ${SLOT_TIMES[SLOT_TIMES.length - 1]}, Monday to Friday, East Africa Time.` }, { status: 400 })
   }
