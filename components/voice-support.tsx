@@ -35,6 +35,7 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   const { isMuted, setMuted } = useConversationInput()
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
+  const [closing, setClosing] = useState(false)
   const connected = status === 'connected'
   const connecting = starting || status === 'connecting'
   const timer = useCallTimer(connected)
@@ -53,9 +54,26 @@ function CallPanel({ onClose }: { onClose: () => void }) {
     return `${target.label} is now open on the caller's screen.`
   })
 
+  useConversationClientTool('end_call', () => {
+    setClosing(true)
+    return 'The call will close once you finish your goodbye.'
+  })
+
   useEffect(() => {
     if (status === 'disconnected') setStarting(false)
   }, [status])
+
+  useEffect(() => {
+    if (!closing) return
+    const maxWait = window.setTimeout(finishCall, 9000)
+    const settle = isSpeaking ? undefined : window.setTimeout(finishCall, 2500)
+    return () => {
+      window.clearTimeout(maxWait)
+      if (settle) window.clearTimeout(settle)
+    }
+  // finishCall only calls stable callbacks; re-run when Wilson starts or stops speaking
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closing, isSpeaking])
 
   async function startCall() {
     setError('')
@@ -96,6 +114,12 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   function hangUp() {
     endSession()
     setStarting(false)
+  }
+
+  function finishCall() {
+    setClosing(false)
+    hangUp()
+    onClose()
   }
 
   function close() {
