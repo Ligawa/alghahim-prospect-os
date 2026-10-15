@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
-import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { getSuperAdmin } from '@/lib/admin-auth'
+import { createServiceClient } from '@/lib/supabase/server'
 import { encryptSmtpPassword } from '@/lib/smtp-crypto'
-import { META_API, MarketingError, type MarketingProvider, isProvider, originOf, redirectUriFor, verifyState } from '@/lib/marketing'
+import { META_API, MarketingError, PLATFORM_STATE, type MarketingProvider, isProvider, originOf, redirectUriFor, verifyState } from '@/lib/marketing'
 
 type Tokens = { token: string; expiresAt: string | null; externalId: string; displayName: string; scopes: string[]; metadata: Record<string, unknown> }
 
@@ -41,29 +42,24 @@ async function connectLinkedIn(code: string, redirectUri: string): Promise<Token
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params
   const origin = originOf(request)
-  const done = (status: string, detail?: string) => NextResponse.redirect(`${origin}/?${new URLSearchParams({ marketing: status, provider, ...(detail ? { detail } : {}) })}`)
+  const done = (status: string, detail?: string) => NextResponse.redirect(`${origin}/admin/settings?${new URLSearchParams({ marketing: status, provider, ...(detail ? { detail } : {}) })}`)
   if (!isProvider(provider)) return done('error', 'Unknown provider.')
 
   const search = new URL(request.url).searchParams
   if (search.get('error')) return done('error', search.get('error_description') ?? 'Access was not granted.')
   const state = verifyState(search.get('state'))
   const code = search.get('code')
-  if (!state || state.p !== provider || !code) return done('error', 'The connection request expired. Please try again.')
+  if (!state || state.p !== provider || state.w !== PLATFORM_STATE || !code) return done('error', 'The connection request expired. Please try again.')
 
-  const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.redirect(`${origin}/login`)
-  if (user.id !== state.u) return done('error', 'This connection was started by a different user.')
-
-  const service = createServiceClient()
-  const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', state.w).eq('user_id', user.id).maybeSingle()
-  if (membership?.role !== 'workspace_admin') return done('error', 'Only the Workspace Owner/Admin can connect marketing accounts.')
+  const admin = await getSuperAdmin()
+  if (!admin) return NextResponse.redirect(`${origin}/login`)
+  if (admin.id !== state.u) return done('error', 'This connection was started by a different user.')
 
   try {
     const redirectUri = redirectUriFor(request, provider as MarketingProvider)
     const result = provider === 'meta' ? await connectMeta(code, redirectUri) : await connectLinkedIn(code, redirectUri)
-    const { error } = await service.from('marketing_connections').upsert({
-      workspace_id: state.w,
+    const service = createServiceClient()
+    const { error } = await service.from('platform_marketing_connections').upsert({
       provider,
       external_id: result.externalId,
       display_name: result.displayName,
@@ -71,11 +67,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
       token_expires_at: result.expiresAt,
       scopes: result.scopes,
       metadata: result.metadata,
-      connected_by: user.id,
+      connected_by: admin.id,
       updated_at: new Date().toISOString(),
-    }, { onConflict: 'workspace_id,provider' })
+    }, { onConflict: 'provider' })
     if (error) throw new MarketingError('The connection could not be saved.')
-    await recordAuditEvent(service, { workspaceId: state.w, actorId: user.id, eventType: 'marketing_connected', metadata: { provider } })
+    await recordAuditEvent(service, { workspaceId: null, actorId: admin.id, eventType: 'marketing_connected', metadata: { provider, shared: true } })
     return done('connected')
   } catch (error) {
     return done('error', error instanceof MarketingError ? error.message : 'The connection could not be completed.')

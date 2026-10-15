@@ -4,6 +4,7 @@ import Link from 'next/link'
 import useSWR from 'swr'
 import { CheckCircle2, CircleAlert, CircleDashed, Check, X } from 'lucide-react'
 import { Badge, Notice, PageHeader, Panel, Skeleton, fetcher, fmtDate, fmtMoney } from '@/components/admin/ui'
+import { SharedAccounts } from '@/components/admin/shared-accounts'
 
 type Settings = {
   integrations: { group: string; description: string; required: boolean; configured: boolean; partial: boolean; missing: string[]; vars: string[] }[]
@@ -28,6 +29,8 @@ export function SettingsView() {
       {isLoading || !data ? <Skeleton className="h-96" /> : (
         <>
           {problems > 0 ? <Notice tone="warning">{problems} required integration{problems > 1 ? 's are' : ' is'} not fully configured. Add the missing variables in the project Vars settings.</Notice> : <Notice tone="primary">All required integrations are configured.</Notice>}
+
+          <SharedAccounts />
 
           <Panel title="Integration health" description="Checked against the server environment right now.">
             <ul className="grid gap-3 md:grid-cols-2">
