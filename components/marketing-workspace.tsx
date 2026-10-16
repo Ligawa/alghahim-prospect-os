@@ -43,7 +43,7 @@ export function MarketingWorkspace({ workspaceId }: { workspaceId: string | null
       <header className="flex flex-col gap-1">
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Marketing</p>
         <h1 className="text-2xl font-semibold">Marketing tools</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">Publish content, run Meta ads and track results next to your prospecting, using the social accounts connected by the platform.</p>
+        <p className="max-w-2xl text-sm text-muted-foreground">Connect your workspace&apos;s own LinkedIn and Meta accounts, publish from here, and keep each customer&apos;s content and permissions separate.</p>
       </header>
 
       <nav aria-label="Marketing sections" className="flex gap-1 overflow-x-auto rounded-xl bg-muted p-1">
@@ -65,14 +65,13 @@ export function MarketingWorkspace({ workspaceId }: { workspaceId: string | null
                   {connection ? (
                     <div className="flex flex-col gap-1 rounded-xl bg-muted/60 p-4 text-sm">
                       <p className="font-medium">{connection.display_name ?? 'Shared account'}</p>
-                      <p className={connection.expired ? 'text-destructive' : 'text-muted-foreground'}>{connection.expired ? 'The shared connection expired. Ask the platform administrator to reconnect it.' : connection.token_expires_at ? `Shared account, active until ${new Date(connection.token_expires_at).toLocaleDateString()}` : 'Shared account, connected'}</p>
+                      <p className={connection.expired ? 'text-destructive' : 'text-muted-foreground'}>{connection.expired ? 'This workspace connection expired. Reconnect it to restore publishing.' : connection.token_expires_at ? `Workspace account, active until ${new Date(connection.token_expires_at).toLocaleDateString()}` : 'Workspace account, connected'}</p>
                     </div>
-                  ) : <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Not connected yet. The platform administrator connects this account once for every workspace.</p>}
-                  {connection && !connection.expired && (
-                    <div>
-                      <Button variant="outline" onClick={() => setTab(provider === 'meta' ? 'pages' : 'linkedin')}>{provider === 'meta' ? <Megaphone /> : <LinkedInMark className="size-4" />}Open {providerInfo[provider].name}</Button>
-                    </div>
-                  )}
+                  ) : <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Not connected yet. A Workspace Owner/Admin can connect this workspace&apos;s own account securely through the provider.</p>}
+                  <div className="flex flex-wrap gap-2">
+                    {canManage && <a href={`/api/marketing/connect/${provider}?workspaceId=${encodeURIComponent(workspaceId)}`} className={`inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium ${connection ? 'border border-input bg-background hover:bg-accent' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>{connection ? 'Reconnect account' : `Connect ${providerInfo[provider].name}`}</a>}
+                    {connection && !connection.expired && <Button variant="outline" onClick={() => setTab(provider === 'meta' ? 'pages' : 'linkedin')}>{provider === 'meta' ? <Megaphone /> : <LinkedInMark className="size-4" />}Open {providerInfo[provider].name}</Button>}
+                  </div>
                 </div>
               </Card>
             )

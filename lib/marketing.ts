@@ -78,11 +78,12 @@ export const PLATFORM_STATE = 'platform'
 const CONNECTION_COLUMNS = 'external_id, display_name, access_token_encrypted, token_expires_at, scopes, metadata'
 
 export async function findConnection(service: SupabaseClient, workspaceId: string | null, provider: MarketingProvider) {
+  if (workspaceId) {
+    const { data: workspace } = await service.from('marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('workspace_id', workspaceId).eq('provider', provider).maybeSingle()
+    if (workspace) return workspace
+  }
   const { data: shared } = await service.from('platform_marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('provider', provider).maybeSingle()
-  if (shared) return shared
-  if (!workspaceId) return null
-  const { data: legacy } = await service.from('marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('workspace_id', workspaceId).eq('provider', provider).maybeSingle()
-  return legacy
+  return shared
 }
 
 export async function getConnection(service: SupabaseClient, workspaceId: string, provider: MarketingProvider) {
