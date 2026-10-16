@@ -49,17 +49,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   if (search.get('error')) return done('error', search.get('error_description') ?? 'Access was not granted.')
   const state = verifyState(search.get('state'))
   const code = search.get('code')
-  if (!state || state.p !== provider || state.w !== PLATFORM_STATE || !code) return done('error', 'The connection request expired. Please try again.')
+  if (!state || state.p !== provider || !code) return done('error', 'The connection request expired. Please try again.')
 
-  const admin = await getSuperAdmin()
-  if (!admin) return NextResponse.redirect(`${origin}/login`)
-  if (admin.id !== state.u) return done('error', 'This connection was started by a different user.')
+  const isPlatformConnection = state.w === PLATFORM_STATE
+  const admin = isPlatformConnection ? await getSuperAdmin() : null
+  if (isPlatformConnection && !admin) return NextResponse.redirect(`${origin}/login`)
+  if (isPlatformConnection && admin?.id !== state.u) return done('error', 'This connection was started by a different user.')
+  const service = createServiceClient()
+  if (!isPlatformConnection) {
+    const { data: { user } } = await (await import('@/lib/supabase/server')).createServerClient().then((client) => client.auth.getUser())
+    if (!user || user.id !== state.u) return done('error', 'This connection was started by a different user.')
+    const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', state.w).eq('user_id', user.id).maybeSingle()
+    if (!membership || membership.role !== 'workspace_admin') return done('error', 'Only the Workspace Owner/Admin can connect this account.')
+  }
 
   try {
     const redirectUri = redirectUriFor(request, provider as MarketingProvider)
     const result = provider === 'meta' ? await connectMeta(code, redirectUri) : await connectLinkedIn(code, redirectUri)
-    const service = createServiceClient()
-    const { error } = await service.from('platform_marketing_connections').upsert({
+    const connectionTable = isPlatformConnection ? 'platform_marketing_connections' : 'marketing_connections'
+    const connectionPayload = {
+      ...(isPlatformConnection ? {} : { workspace_id: state.w }),
       provider,
       external_id: result.externalId,
       display_name: result.displayName,
@@ -67,11 +76,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
       token_expires_at: result.expiresAt,
       scopes: result.scopes,
       metadata: result.metadata,
-      connected_by: admin.id,
+      ...(isPlatformConnection ? { connected_by: admin?.id } : {}),
       updated_at: new Date().toISOString(),
-    }, { onConflict: 'provider' })
+    }
+    const { error } = await service.from(connectionTable).upsert(connectionPayload, { onConflict: isPlatformConnection ? 'provider' : 'workspace_id,provider' })
+    /* Keep the platform branch's audit trail while workspace connections remain scoped to their workspace. */
     if (error) throw new MarketingError('The connection could not be saved.')
-    await recordAuditEvent(service, { workspaceId: null, actorId: admin.id, eventType: 'marketing_connected', metadata: { provider, shared: true } })
+    if (isPlatformConnection) await recordAuditEvent(service, { workspaceId: null, actorId: admin!.id, eventType: 'marketing_connected', metadata: { provider, shared: true } })
     return done('connected')
   } catch (error) {
     return done('error', error instanceof MarketingError ? error.message : 'The connection could not be completed.')

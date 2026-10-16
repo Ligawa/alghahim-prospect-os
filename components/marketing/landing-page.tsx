@@ -44,8 +44,8 @@ export function LandingPage() {
               Alghahim Prospect OS finds the right businesses, writes the first message and keeps your whole team on top of every follow-up.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/contact" className="inline-flex h-11 items-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90">
-                Get started
+<Link href="/signup" className="inline-flex h-11 items-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90">
+          Get started
                 <ArrowRight aria-hidden="true" className="size-4" />
               </Link>
               <Link href="/pricing" className="inline-flex h-11 items-center rounded-md border border-border bg-card px-5 text-sm font-medium hover:bg-muted">

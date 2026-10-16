@@ -23,12 +23,14 @@ export async function GET() {
     .map((user) => ({
       id: user.id,
       email: user.email ?? null,
-      full_name: profileById.get(user.id)?.full_name ?? null,
-      company_name: profileById.get(user.id)?.company_name ?? null,
+      full_name: profileById.get(user.id)?.full_name ?? user.user_metadata?.full_name ?? null,
+      company_name: profileById.get(user.id)?.company_name ?? user.user_metadata?.company_name ?? null,
+      phone: user.user_metadata?.phone ?? null,
       created_at: user.created_at,
       last_sign_in_at: user.last_sign_in_at ?? null,
       confirmed: !!user.email_confirmed_at,
       suspended: !!user.banned_until && new Date(user.banned_until) > new Date(),
+      approval_status: user.app_metadata?.approval_status ?? 'approved',
       super_admin: superAdmins.has(user.id),
       memberships: (members.data ?? []).filter((member) => member.user_id === user.id).map((member) => ({ workspace_id: member.workspace_id, workspace_name: workspaceName.get(member.workspace_id) ?? 'Unknown', role: member.role })),
     }))
@@ -48,6 +50,13 @@ export async function POST(request: Request) {
 
   const { data: target } = await service.auth.admin.getUserById(userId)
   if (!target?.user) return NextResponse.json({ error: 'User not found.' }, { status: 404 })
+
+  if (action === 'approve') {
+    const { error } = await service.auth.admin.updateUserById(userId, { app_metadata: { ...target.user.app_metadata, approval_status: 'approved', approved_at: new Date().toISOString(), approved_by: user.id } })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    await recordAuditEvent(service, { actorId: user.id, eventType: 'admin_user_approved', metadata: { userId, email: target.user.email } })
+    return NextResponse.json({ ok: true, message: 'Account approved. The user can now sign in and start using the services.' })
+  }
 
   if (action === 'suspend' || action === 'unsuspend') {
     if (userId === user.id) return NextResponse.json({ error: 'You cannot suspend your own account.' }, { status: 409 })
