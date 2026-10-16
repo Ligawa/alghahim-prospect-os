@@ -27,8 +27,8 @@ export function SiteHeader() {
           <Link href="/login" className="hidden rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-muted sm:inline-flex">
             Sign in
           </Link>
-          <Link href="/contact" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90">
-            Get started
+<Link href="/login" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90">
+          Get started
           </Link>
         </div>
       </div>
