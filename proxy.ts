@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC_PAGES = new Set(['/', '/login', '/pricing', '/contact', '/directory', '/directory/join'])
+const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/pricing', '/contact', '/directory', '/directory/join'])
 const PUBLIC_PAGE_PREFIXES = ['/subscribe/']
 const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/cron/', '/api/email-events']
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml)$/
@@ -28,7 +28,9 @@ export async function proxy(request: NextRequest) {
     }
   }
   if (!user && !isPublicPath(request.nextUrl.pathname)) return NextResponse.redirect(new URL('/login', request.url))
-  if (user && request.nextUrl.pathname === '/login') return NextResponse.redirect(new URL('/', request.url))
+  const approvalStatus = user?.app_metadata?.approval_status ?? (user ? 'approved' : null)
+  if (user && approvalStatus === 'pending' && !['/pending-approval', '/login'].includes(request.nextUrl.pathname) && !request.nextUrl.pathname.startsWith('/api/')) return NextResponse.redirect(new URL('/pending-approval', request.url))
+  if (user && request.nextUrl.pathname === '/login') return NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url))
   return response
 }
 

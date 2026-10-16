@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Badge, EmptyState, Notice, PageHeader, ROLE_LABELS, Skeleton, fetcher, fmtDate, inputClass, postJson, timeAgo } from '@/components/admin/ui'
 
 type UserRow = {
-  id: string; email: string | null; full_name: string | null; company_name: string | null; created_at: string; last_sign_in_at: string | null
-  confirmed: boolean; suspended: boolean; super_admin: boolean; memberships: { workspace_id: string; workspace_name: string; role: string }[]
+  id: string; email: string | null; full_name: string | null; company_name: string | null; phone?: string | null; created_at: string; last_sign_in_at: string | null
+  confirmed: boolean; suspended: boolean; super_admin: boolean; approval_status: string; memberships: { workspace_id: string; workspace_name: string; role: string }[]
 }
 
 const FILTERS = [['all', 'All'], ['admins', 'Super admins'], ['suspended', 'Suspended'], ['no-workspace', 'No workspace'], ['unconfirmed', 'Unconfirmed']] as const
@@ -74,11 +74,11 @@ export function UsersManager() {
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate font-semibold">{user.full_name || user.email}</p>
                       {user.super_admin && <Badge tone="primary"><ShieldCheck className="mr-1 size-3" />Super admin</Badge>}
-                      {user.suspended && <Badge tone="danger">Suspended</Badge>}
+                      {user.suspended && <Badge tone="danger">Suspended</Badge>}{user.approval_status === 'pending' && <Badge tone="warning">Awaiting approval</Badge>}{user.approval_status === 'approved' && <Badge tone="primary">Approved</Badge>}
                       {!user.confirmed && <Badge tone="warning">Unconfirmed</Badge>}
                       {self && <Badge>You</Badge>}
                     </div>
-                    <p className="truncate text-sm text-muted-foreground">{user.email}{user.company_name ? ` · ${user.company_name}` : ''}</p>
+                    <p className="truncate text-sm text-muted-foreground">{user.email}{user.company_name ? ` · ${user.company_name}` : ''}{user.phone ? ` · ${user.phone}` : ''}</p>
                     <p className="mt-1 text-xs text-muted-foreground">Joined {fmtDate(user.created_at)} · last sign-in {timeAgo(user.last_sign_in_at)}</p>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {user.memberships.length === 0 ? <span className="text-xs text-muted-foreground">Not in any workspace</span> : user.memberships.map((membership) => (
@@ -86,7 +86,7 @@ export function UsersManager() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex shrink-0 flex-wrap gap-2">
+                  <div className="flex shrink-0 flex-wrap gap-2">{user.approval_status === 'pending' && <Button size="sm" disabled={busyId === user.id} onClick={() => void act(user.id, 'approve', 'Account approved. The user can now sign in and use the services.')}>Approve access</Button>}
                     {user.suspended
                       ? <Button size="sm" variant="outline" disabled={busyId === user.id} onClick={() => void act(user.id, 'unsuspend', 'Account restored.')}>Restore access</Button>
                       : <Button size="sm" variant="outline" disabled={busyId === user.id || self} onClick={() => { if (window.confirm(`Suspend ${user.email}? They will be signed out and unable to sign in.`)) void act(user.id, 'suspend', 'Account suspended.') }}>Suspend</Button>}
