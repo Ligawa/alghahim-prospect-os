@@ -35,5 +35,10 @@ export async function activateFromReference(service: SupabaseClient, reference: 
     updated_at: now,
   })
   await service.from('billing_transactions').update({ status: 'success', updated_at: now }).eq('reference', reference)
+  const { data: membership } = await service.from('workspace_members').select('user_id').eq('workspace_id', pending.workspace_id).eq('role', 'workspace_admin').limit(1).maybeSingle()
+  if (membership?.user_id) {
+    const { data: account } = await service.auth.admin.getUserById(membership.user_id)
+    if (account.user) await service.auth.admin.updateUserById(membership.user_id, { app_metadata: { ...account.user.app_metadata, payment_status: 'paid', paid_plan: pending.plan, paid_at: now } })
+  }
   return { ok: true, workspaceId: pending.workspace_id }
 }
