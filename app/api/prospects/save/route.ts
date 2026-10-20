@@ -2,6 +2,27 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
 
+export async function GET(request: NextRequest) {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  const leadId = new URL(request.url).searchParams.get('leadId')
+  if (!user || !leadId) return NextResponse.json({ error: 'Sign in and provide a prospect.' }, { status: 400 })
+  const { data } = await supabase.from('saved_leads').select('emails').eq('user_id', user.id).or(`lead_id.eq.${leadId},place_id.eq.${leadId}`).maybeSingle()
+  return NextResponse.json({ emails: data?.emails ?? [] })
+}
+
+export async function PUT(request: NextRequest) {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Sign in to update prospects.' }, { status: 401 })
+  const body = await request.json()
+  const emails = Array.isArray(body.emails) ? [...new Set(body.emails.map((value: unknown) => String(value).trim().toLowerCase()).filter((value: string) => /^\S+@\S+\.\S+$/.test(value)))] : []
+  if (!body.leadId) return NextResponse.json({ error: 'A prospect is required.' }, { status: 400 })
+  const { data, error } = await supabase.from('saved_leads').update({ emails }).eq('user_id', user.id).or(`lead_id.eq.${body.leadId},place_id.eq.${body.leadId}`).select('emails').maybeSingle()
+  if (error || !data) return NextResponse.json({ error: 'Save the prospect before adding an email address.' }, { status: 404 })
+  return NextResponse.json({ emails: data.emails ?? [] })
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
