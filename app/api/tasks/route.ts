@@ -14,7 +14,11 @@ export async function POST(request: Request) {
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to create follow-up tasks.' }, { status: 401 })
-    const { leadId = null, title, description, dueAt, priority = 'medium', taskType = 'follow_up', workspaceId = null, assignedTo = user.id, metadata = {} } = body
+    const { title, description, priority = 'medium', taskType = 'follow_up', metadata = {} } = body
+    const leadId = body.leadId || null
+    const dueAt = body.dueAt || null
+    const workspaceId = body.workspaceId || null
+    const assignedTo = body.assignedTo || user.id
     if (!title) return NextResponse.json({ error: 'Task title is required.' }, { status: 400 })
     let membershipQuery = supabase.from('workspace_members').select('workspace_id, role').eq('user_id', user.id)
     if (workspaceId) membershipQuery = membershipQuery.eq('workspace_id', workspaceId)
