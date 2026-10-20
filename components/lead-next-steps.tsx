@@ -6,16 +6,16 @@ import { Button } from '@/components/ui/button'
 import { ActivityTimeline } from '@/components/activity-timeline'
 import { CallRecordForm } from '@/components/call-record-form'
 
-type Lead = { id: string; company: string; industry: string | null; location: string | null; website: string | null }
+type Lead = { id: string; company: string; industry: string | null; location: string | null; website: string | null; emails?: string[] | null }
 type Props = { lead: Lead; reason: string; onReason: (value: string) => void; dueAt: string; onDueAt: (value: string) => void; onDraft: () => void; onTask: () => void; draftBusy: boolean; taskBusy: boolean; onClose: () => void }
 
 export function LeadNextSteps({ lead, reason, onReason, dueAt, onDueAt, onDraft, onTask, draftBusy, taskBusy, onClose }: Props) {
-  const [emails, setEmails] = useState<string[]>([])
+  const [emails, setEmails] = useState<string[]>(lead.emails?.filter((value): value is string => typeof value === 'string' && value.includes('@')) ?? [])
   const [email, setEmail] = useState('')
   const [emailBusy, setEmailBusy] = useState(false)
   const [emailNotice, setEmailNotice] = useState('')
 
-  useEffect(() => { fetch(`/api/prospects/save?leadId=${encodeURIComponent(lead.id)}`).then((response) => response.ok ? response.json() : null).then((body) => setEmails(body?.emails ?? [])).catch(() => undefined) }, [lead.id])
+  useEffect(() => { fetch(`/api/prospects/save?leadId=${encodeURIComponent(lead.id)}`).then((response) => response.ok ? response.json() : null).then((body) => { if (Array.isArray(body?.emails)) setEmails(body.emails) }).catch(() => undefined) }, [lead.id])
 
   async function updateEmails(nextEmails: string[]) {
     setEmailBusy(true)
