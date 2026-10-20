@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server'
+import { headers } from 'next/headers'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+
+function workspaceSlug(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
 
 export async function GET() {
   try {
+    const requestHeaders = await headers()
+    const domainSlug = requestHeaders.get('x-workspace-slug')
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to load dashboard data.' }, { status: 401 })
-    const { data: membership } = await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle()
-    const workspaceId = membership?.workspace_id
+    const { data: membership } = domainSlug ? await supabase.from('workspace_members').select('workspace_id, workspaces!inner(id, name)').eq('user_id', user.id).limit(100) : await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1)
+    const domainMembership = Array.isArray(membership) ? membership.find((item) => workspaceSlug(String((item as { workspaces?: { name?: string } }).workspaces?.name ?? '')) === domainSlug) : null
+    const workspaceId = domainMembership?.workspace_id ?? (Array.isArray(membership) ? membership[0]?.workspace_id : (membership as { workspace_id?: string } | null)?.workspace_id)
     if (!workspaceId) return NextResponse.json({ error: 'Join a workspace to load dashboard data.' }, { status: 403 })
     const { data: workspace } = await supabase.from('workspaces').select('id, name, industry, description').eq('id', workspaceId).maybeSingle()
     const focusUser = { id: user.id, email: user.email, role: user.app_metadata?.role ?? 'sdr', displayName: user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? '' }

@@ -11,7 +11,12 @@ function isPublicPath(pathname: string) {
 }
 
 export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({ request })
+  const forwardedHeaders = new Headers(request.headers)
+  const hostname = request.headers.get('host')?.split(':')[0]?.toLowerCase() ?? ''
+  const baseDomain = process.env.NEXT_PUBLIC_WORKSPACE_BASE_DOMAIN?.toLowerCase() ?? 'yourdomain.com'
+  const suffix = `.${baseDomain}`
+  if (hostname.endsWith(suffix) && hostname !== baseDomain) forwardedHeaders.set('x-workspace-slug', hostname.slice(0, -suffix.length))
+  let response = NextResponse.next({ request: { headers: forwardedHeaders } })
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { cookies: { getAll: () => request.cookies.getAll(), setAll: (cookies) => cookies.forEach(({ name, value, options }) => { request.cookies.set(name, value); response = NextResponse.next({ request }); response.cookies.set(name, value, options) }) } })
   let user = null
   try {
