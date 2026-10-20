@@ -9,7 +9,8 @@ type Member = { user_id: string; role: string; display_name: string | null }
 function isOverdue(task: Pick<Task, 'due_at' | 'status' | 'snoozed_until'>) { if (!task.due_at || ['done', 'completed'].includes(task.status)) return false; const due = new Date(task.due_at); if (Number.isNaN(due.getTime())) return false; if (task.snoozed_until) { const snoozed = new Date(task.snoozed_until); if (!Number.isNaN(snoozed.getTime()) && snoozed > new Date()) return false } return due < new Date() }
 const typeLabels: Record<string, string> = { email: 'Email', call: 'Call', research: 'Research', enrichment: 'Enrichment', linkedin: 'LinkedIn', follow_up: 'Follow-up', internal: 'Internal' }
 
-export function TaskWorkspace({ tasks, members, userId, role, onRefresh, taskId }: { tasks: Task[]; members: Member[]; userId?: string; role?: string; onRefresh: () => Promise<void>; taskId?: string }) {
+export function TaskWorkspace({ tasks: taskInput, members, userId, role, onRefresh, taskId }: { tasks: Task[]; members: Member[]; userId?: string; role?: string; onRefresh: () => Promise<void>; taskId?: string }) {
+  const tasks = useMemo(() => Array.from(new Map(taskInput.map((task) => [task.id, task])).values()), [taskInput])
   const [filter, setFilter] = useState<'all' | 'mine' | 'open' | 'done' | 'email' | 'call' | 'research'>('all')
   const [selected, setSelected] = useState<Task | null>(null)
   const [busy, setBusy] = useState(false)
