@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation'
+import { MediaManager } from '@/components/media-manager'
 
 export default function TasksPage() {
-  redirect('/')
+  return <MediaManager initialView="Tasks" />
 }

@@ -25,9 +25,9 @@ type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; e
 type View = 'Overview' | 'Briefings' | 'Prospects' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Team' | 'Reports' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
 const nav: { label: View; icon: typeof Zap }[] = [{ label: 'Overview', icon: Zap }, { label: 'Briefings', icon: CalendarClock }, { label: 'Prospects', icon: Users }, { label: 'Outreach', icon: Mail }, { label: 'Campaigns', icon: Zap }, { label: 'Marketing', icon: Megaphone }, { label: 'Tasks', icon: ClipboardCheck }, { label: 'Team', icon: CircleUserRound }, { label: 'Reports', icon: Target }]
 
-export function MediaManager({ taskId }: { taskId?: string } = {}) {
+export function MediaManager({ taskId, initialView }: { taskId?: string; initialView?: View } = {}) {
   const router = useRouter()
-  const [active, setActive] = useState<View>(taskId ? 'Tasks' : 'Overview')
+  const [active, setActive] = useState<View>(initialView ?? (taskId ? 'Tasks' : 'Overview'))
   const [data, setData] = useState<DashboardData | null>(null)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
