@@ -10,7 +10,7 @@ async function authorize(workspaceId: string) {
   if (!user) return { response: NextResponse.json({ error: 'Sign in required.' }, { status: 401 }) }
   const service = createServiceClient()
   const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', user.id).maybeSingle()
-  if (!membership || membership.role !== 'workspace_admin') return { response: NextResponse.json({ error: 'Only the Workspace Owner/Admin can manage SMTP settings.' }, { status: 403 }) }
+  if (!membership || !['owner', 'admin', 'workspace_owner', 'workspace_admin'].includes(membership.role)) return { response: NextResponse.json({ error: 'Only the Workspace Owner/Admin can manage SMTP settings.' }, { status: 403 }) }
   return { user, service }
 }
 
