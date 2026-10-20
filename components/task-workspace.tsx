@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Circle, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -9,7 +9,7 @@ type Member = { user_id: string; role: string; display_name: string | null }
 function isOverdue(task: Pick<Task, 'due_at' | 'status' | 'snoozed_until'>) { if (!task.due_at || ['done', 'completed'].includes(task.status)) return false; const due = new Date(task.due_at); if (Number.isNaN(due.getTime())) return false; if (task.snoozed_until) { const snoozed = new Date(task.snoozed_until); if (!Number.isNaN(snoozed.getTime()) && snoozed > new Date()) return false } return due < new Date() }
 const typeLabels: Record<string, string> = { email: 'Email', call: 'Call', research: 'Research', enrichment: 'Enrichment', linkedin: 'LinkedIn', follow_up: 'Follow-up', internal: 'Internal' }
 
-export function TaskWorkspace({ tasks, members, userId, role, onRefresh }: { tasks: Task[]; members: Member[]; userId?: string; role?: string; onRefresh: () => Promise<void> }) {
+export function TaskWorkspace({ tasks, members, userId, role, onRefresh, taskId }: { tasks: Task[]; members: Member[]; userId?: string; role?: string; onRefresh: () => Promise<void>; taskId?: string }) {
   const [filter, setFilter] = useState<'all' | 'mine' | 'open' | 'done' | 'email' | 'call' | 'research'>('all')
   const [selected, setSelected] = useState<Task | null>(null)
   const [busy, setBusy] = useState(false)
@@ -28,7 +28,8 @@ export function TaskWorkspace({ tasks, members, userId, role, onRefresh }: { tas
   async function createTask(event: React.FormEvent) { event.preventDefault(); setCreating(true); setCreateError(''); try { const response = await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newTask), cache: 'no-store' }); const body = await readResponse(response); if (!response.ok) throw new Error(body.error || 'Unable to create task.'); setNewTask({ title: '', description: '', taskType: 'internal', priority: 'medium', dueAt: '', leadId: '', assignedTo: '' }); await refreshTasks() } catch (reason) { setCreateError(reason instanceof Error ? reason.message : 'Unable to create task.') } finally { setCreating(false) } }
   const filtered = useMemo(() => tasks.filter((task) => filter === 'all' || (filter === 'done' ? ['done', 'completed'].includes(task.status) : filter === 'open' ? !['done', 'completed'].includes(task.status) : filter === 'mine' ? task.assigned_to === userId : task.task_type === filter)), [tasks, filter, userId])
   const workload = useMemo(() => members.map((member) => ({ ...member, open: tasks.filter((task) => task.assigned_to === member.user_id && !['done', 'completed'].includes(task.status)).length, overdue: tasks.filter((task) => task.assigned_to === member.user_id && isOverdue(task)).length })).filter((member) => member.open || member.overdue), [members, tasks])
-  function choose(task: Task) { setSelected(task); setOutcome(task.outcome ?? ''); setConversationNotes(''); setAssignee(task.assigned_to ?? ''); setCompletionOpen(false) }
+  useEffect(() => { if (taskId) { const task = tasks.find((item) => item.id === taskId); if (task) choose(task) } }, [taskId, tasks])
+  function choose(task: Task) { if (typeof window !== 'undefined' && !window.location.pathname.startsWith(`/tasks/${task.id}`)) { window.location.assign(`/tasks/${task.id}`); return } setSelected(task); setOutcome(task.outcome ?? ''); setConversationNotes(''); setAssignee(task.assigned_to ?? ''); setCompletionOpen(false) }
   async function completeWithOutcome(value: 'closed_won' | 'lost') { await updateTask({ outcome: value, status: 'completed', metadata: { conversation_notes: conversationNotes, outcome: value } }); setCompletionOpen(false) }
   async function updateTask(patch: Record<string, string | null | { conversation_notes: string; outcome: string }>) { if (!selected || busy) return; setBusy(true); setError(''); try { const response = await fetch('/api/tasks', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: selected.id, ...patch }), cache: 'no-store' }); const body = await readResponse(response); if (!response.ok) throw new Error(body.error || 'Unable to update task.'); if (!body.task) throw new Error('The task update did not return a task.'); setSelected(body.task); await refreshTasks() } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to update task.') } finally { setBusy(false) } }
   function executeTask() { if (!selected) return; if (selected.task_type === 'email') window.dispatchEvent(new CustomEvent('navigate-view', { detail: 'Outreach' })); if (['research', 'enrichment'].includes(selected.task_type ?? '')) window.dispatchEvent(new CustomEvent('navigate-view', { detail: 'Prospects' })); if (selected.task_type === 'call' && selected.lead_id) window.location.href = `tel:${selected.lead_id}` }
