@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to save prospects.' }, { status: 401 })
     if (!body.leadId) return NextResponse.json({ error: 'A lead is required.' }, { status: 400 })
-    const columns = 'id, place_id, company, industry, location, website, phone, rating, reviews_count, maps_url'
+    const columns = 'id, place_id, company, industry, location, website, phone, emails, rating, reviews_count, maps_url'
     let leadQuery = await supabase.from('leads').select(columns).eq('id', body.leadId).maybeSingle()
     if (!leadQuery.data) leadQuery = await supabase.from('leads').select(columns).eq('place_id', body.leadId).maybeSingle()
     const { data: lead, error: leadError } = leadQuery
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
         if ((savedCount ?? 0) >= plan.savedLeads) return upgradeRequired(`${plan.label} includes ${plan.savedLeads.toLocaleString()} saved prospects and you have reached that limit.`)
       }
     }
-    const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: lead.id, place_id: lead.place_id, company: lead.company, industry: lead.industry, location: lead.location, website: lead.website, phone: lead.phone, rating: lead.rating, reviews_count: lead.reviews_count, maps_url: lead.maps_url, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, place_id, company, status').single()
+    const { data, error } = await supabase.from('saved_leads').upsert({ user_id: user.id, lead_id: lead.id, place_id: lead.place_id, company: lead.company, industry: lead.industry, location: lead.location, website: lead.website, phone: lead.phone, emails: lead.emails, rating: lead.rating, reviews_count: lead.reviews_count, maps_url: lead.maps_url, status: 'new' }, { onConflict: 'user_id,lead_id' }).select('id, lead_id, place_id, company, status').single()
     if (error) throw error
     if (!existing) await supabase.from('activity_events').insert({ lead_id: lead.id, event_type: 'prospect_saved', details: { summary: `Saved ${lead.company} to the outreach pipeline.` } })
     return NextResponse.json({ savedLead: data, alreadySaved: Boolean(existing) })
