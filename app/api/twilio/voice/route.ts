@@ -16,8 +16,18 @@ async function saveCallActivity(taskId: string, body: string, metadata: Record<s
   }
 }
 
+function menuUrl(origin: string, taskId: string, menu: string) {
+  return xml(`${origin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}&menu=${menu}`)
+}
+
 function gather(origin: string, taskId: string, menu: string, speech: string) {
-  return `<Gather input="dtmf" numDigits="1" timeout="8" action="${origin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}&menu=${menu}" method="POST"><Say voice="alice" language="en-US">${xml(speech)}</Say></Gather><Redirect method="POST">${origin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}&menu=invalid</Redirect>`
+  return `<Gather input="dtmf" numDigits="1" timeout="8" action="${menuUrl(origin, taskId, menu)}" method="POST"><Say voice="alice" language="en-US">${xml(speech)}</Say></Gather><Redirect method="POST">${menuUrl(origin, taskId, 'invalid')}</Redirect>`
+}
+
+function publicOrigin(request: NextRequest) {
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? request.nextUrl.host
+  const protocol = request.headers.get('x-forwarded-proto') ?? 'https'
+  return `${protocol.split(',')[0].trim()}://${host.split(',')[0].trim()}`
 }
 
 function goodbye(message: string) {
@@ -29,7 +39,9 @@ export async function POST(request: NextRequest) {
   const digits = String(form.get('Digits') ?? '').trim()
   const taskId = request.nextUrl.searchParams.get('taskId') ?? ''
   const menu = request.nextUrl.searchParams.get('menu') ?? 'main'
-  const origin = request.nextUrl.origin
+  const origin = publicOrigin(request)
+
+  if (menu === 'main' && !digits) return response(gather(origin, taskId, 'main', 'Hello, and thank you for taking this call from Alghahim Africa. To learn more about Alghahim Prospect, press 1. To schedule a callback, press 2. To opt out of future marketing calls, press 3.'))
 
   if (digits) await saveCallActivity(taskId, `Prospect selected ${digits} in ${menu} menu.`, { source: 'twilio_dtmf', menu, digits })
 
