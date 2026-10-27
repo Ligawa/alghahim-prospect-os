@@ -10,28 +10,55 @@ async function saveCallActivity(taskId: string, body: string, metadata: Record<s
     const supabase = createServiceClient()
     const { data: task } = await supabase.from('tasks').select('created_by, assigned_to').eq('id', taskId).maybeSingle()
     const userId = task?.assigned_to ?? task?.created_by
-    if (!userId) return
-    await supabase.from('task_activities').insert({ task_id: taskId, user_id: userId, activity_type: 'call', body, metadata })
+    if (userId) await supabase.from('task_activities').insert({ task_id: taskId, user_id: userId, activity_type: 'call', body, metadata })
   } catch (error) {
     console.error('[v0] Unable to save Twilio call activity:', error)
   }
 }
 
+function gather(origin: string, taskId: string, menu: string, speech: string) {
+  return `<Gather input="dtmf" numDigits="1" timeout="8" action="${origin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}&menu=${menu}" method="POST"><Say voice="alice" language="en-US">${xml(speech)}</Say></Gather><Redirect method="POST">${origin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}&menu=invalid</Redirect>`
+}
+
+function goodbye(message: string) {
+  return `<Say voice="alice" language="en-US">${xml(message)}</Say><Hangup/>`
+}
+
 export async function POST(request: NextRequest) {
   const form = await request.formData()
-  const speech = String(form.get('SpeechResult') ?? '').trim()
+  const digits = String(form.get('Digits') ?? '').trim()
   const taskId = request.nextUrl.searchParams.get('taskId') ?? ''
-  const publicOrigin = request.nextUrl.origin
-  if (!speech) {
-    return response(`<Gather input="speech" action="${publicOrigin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}" method="POST" speechTimeout="auto" language="en-US"><Say voice="alice">Hello, this is Alghahim. We are calling to discuss a software solutions services partnership. Is now a good time to talk?</Say></Gather><Say voice="alice">I did not hear a response. We will try again later. Goodbye.</Say>`)
+  const menu = request.nextUrl.searchParams.get('menu') ?? 'main'
+  const origin = request.nextUrl.origin
+
+  if (digits) await saveCallActivity(taskId, `Prospect selected ${digits} in ${menu} menu.`, { source: 'twilio_dtmf', menu, digits })
+
+  if (menu === 'main' && digits === '1') return response(gather(origin, taskId, 'learn', 'Thank you for your interest in Alghahim Prospect. Our solution helps businesses streamline prospect discovery and customer acquisition. To request a demonstration, press 1. To receive more information via WhatsApp, press 2. To receive more information by email, press 3. To request a callback from our team, press 4. To return to the main menu, press 9.'))
+  if (menu === 'main' && digits === '2') return response(gather(origin, taskId, 'callback', 'You have requested a callback from Alghahim Africa. For the next business day, press 1. Later this week, press 2. Next week, press 3. To return to the main menu, press 9.'))
+  if (menu === 'main' && digits === '3') {
+    await saveCallActivity(taskId, 'Prospect opted out of future marketing calls.', { source: 'twilio_dtmf', outcome: 'opt_out' })
+    return response(goodbye('Your preference has been recorded and your number will be added to our do-not-call list for applicable marketing campaigns. Thank you for your time. Goodbye.'))
   }
-  await saveCallActivity(taskId, `Prospect said: ${speech}`, { source: 'twilio_speech', transcript: speech })
-  const normalized = speech.toLowerCase()
-  const reply = normalized.includes('yes') || normalized.includes('good') || normalized.includes('okay') || normalized.includes('sure')
-    ? 'Great. We help organizations improve their operations with practical software solutions and implementation support. What is the biggest technology challenge your team is facing right now?'
-    : normalized.includes('no') || normalized.includes('busy') || normalized.includes('later')
-      ? 'Understood. What day and time would work better for a short follow-up call?'
-      : 'Thank you for sharing that. Our solutions team can review your needs and suggest a practical next step. Would you be open to a short follow-up conversation?'
-  await saveCallActivity(taskId, `Recommended next action: ${reply}`, { source: 'twilio_next_action', next_action: reply })
-  return response(`<Gather input="speech" action="${publicOrigin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}" method="POST" speechTimeout="auto" language="en-US"><Say voice="alice">${xml(reply)}</Say></Gather><Say voice="alice">Thank you for your time. Goodbye.</Say>`)
+  if (menu === 'learn' && digits === '1') return response(gather(origin, taskId, 'demo', 'Thank you for your interest in a demonstration. Our team will follow up to arrange a suitable time. To confirm your request, press 1. To return to the previous menu, press 9.'))
+  if (menu === 'learn' && ['2', '3', '4'].includes(digits)) {
+    const channel = { '2': 'WhatsApp', '3': 'email', '4': 'callback' }[digits]
+    await saveCallActivity(taskId, `Prospect requested follow-up by ${channel}.`, { source: 'twilio_dtmf', outcome: 'follow_up_request', channel })
+    return response(gather(origin, taskId, 'confirm', `You selected ${channel}. To confirm that our team should contact you, press 1. To return to the previous menu, press 9.`))
+  }
+  if (menu === 'demo' && digits === '1') {
+    await saveCallActivity(taskId, 'Prospect confirmed a demonstration request.', { source: 'twilio_dtmf', outcome: 'demo_requested' })
+    return response(goodbye('Thank you. Your demonstration request has been recorded. Our team will follow up. Goodbye.'))
+  }
+  if (menu === 'callback' && ['1', '2', '3'].includes(digits)) {
+    const preference = { '1': 'next business day', '2': 'later this week', '3': 'next week' }[digits]
+    await saveCallActivity(taskId, `Prospect requested a callback ${preference}.`, { source: 'twilio_dtmf', outcome: 'callback_requested', preference })
+    return response(goodbye(`Thank you. Your callback preference for ${preference} has been recorded. Goodbye.`))
+  }
+  if (menu === 'confirm' && digits === '1') {
+    await saveCallActivity(taskId, 'Prospect confirmed the requested follow-up.', { source: 'twilio_dtmf', outcome: 'follow_up_confirmed' })
+    return response(goodbye('Thank you. Your request has been recorded and our team will follow up. Goodbye.'))
+  }
+  if (digits === '9' && ['learn', 'callback', 'demo', 'confirm'].includes(menu)) return response(gather(origin, taskId, 'main', 'Hello, and thank you for taking this call from Alghahim Africa. To learn more about Alghahim Prospect, press 1. To schedule a callback, press 2. To opt out of future marketing calls, press 3.'))
+
+  return response(gather(origin, taskId, 'main', 'Sorry, we did not receive a valid selection. To learn more, press 1. To request a callback, press 2. To opt out of future marketing calls, press 3.'))
 }
