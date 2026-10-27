@@ -6,18 +6,22 @@ const response = (twiml: string) => new NextResponse(`<Response>${twiml}</Respon
 
 async function saveCallActivity(taskId: string, body: string, metadata: Record<string, unknown> = {}) {
   if (!taskId || !process.env.SUPABASE_SERVICE_ROLE_KEY) return
-  const supabase = createServiceClient()
-  const { data: task } = await supabase.from('tasks').select('created_by, assigned_to').eq('id', taskId).maybeSingle()
-  const userId = task?.assigned_to ?? task?.created_by
-  if (!userId) return
-  await supabase.from('task_activities').insert({ task_id: taskId, user_id: userId, activity_type: 'call', body, metadata })
+  try {
+    const supabase = createServiceClient()
+    const { data: task } = await supabase.from('tasks').select('created_by, assigned_to').eq('id', taskId).maybeSingle()
+    const userId = task?.assigned_to ?? task?.created_by
+    if (!userId) return
+    await supabase.from('task_activities').insert({ task_id: taskId, user_id: userId, activity_type: 'call', body, metadata })
+  } catch (error) {
+    console.error('[v0] Unable to save Twilio call activity:', error)
+  }
 }
 
 export async function POST(request: NextRequest) {
   const form = await request.formData()
   const speech = String(form.get('SpeechResult') ?? '').trim()
   const taskId = request.nextUrl.searchParams.get('taskId') ?? ''
-  const publicOrigin = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : request.nextUrl.origin
+  const publicOrigin = request.nextUrl.origin
   if (!speech) {
     return response(`<Gather input="speech" action="${publicOrigin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}" method="POST" speechTimeout="auto" language="en-US"><Say voice="alice">Hello, this is Alghahim. We are calling to discuss a software solutions services partnership. Is now a good time to talk?</Say></Gather><Say voice="alice">I did not hear a response. We will try again later. Goodbye.</Say>`)
   }
