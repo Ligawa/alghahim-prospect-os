@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
 
   const publicOrigin = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : request.nextUrl.origin
   try {
-    const call = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`, { method: 'POST', headers: { Authorization: twilioAuthHeader(), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ To: to, From: from, Url: `${publicOrigin}/api/twilio/voice` }) })
+    const call = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`, { method: 'POST', headers: { Authorization: twilioAuthHeader(), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ To: to, From: from, Url: `${publicOrigin}/api/twilio/voice?taskId=${encodeURIComponent(taskId)}` }) })
     const result = await call.json()
     if (!call.ok) return NextResponse.json({ error: result.message ?? 'Twilio could not start the call.', code: result.code }, { status: call.status === 401 ? 502 : 502 })
     return NextResponse.json({ callSid: result.sid, status: result.status })

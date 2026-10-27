@@ -6,7 +6,7 @@ import { ArrowLeft, CalendarClock, CheckCircle2, Mail, MessageSquare, Phone, Tar
 import { Button } from '@/components/ui/button'
 
 type Task = { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; task_type: string | null; outcome: string | null; metadata: Record<string, unknown> | null; created_at: string }
-type Activity = { id: string; activity_type: string; body: string | null; scheduled_for: string | null; completed_at: string | null; created_at: string }
+type Activity = { id: string; activity_type: string; body: string | null; scheduled_for: string | null; completed_at: string | null; metadata?: Record<string, unknown> | null; created_at: string }
 
 export function TaskDetailPage({ task }: { task: Task }) {
   const [current, setCurrent] = useState(task), [activities, setActivities] = useState<Activity[]>([]), [activityType, setActivityType] = useState('note'), [activityBody, setActivityBody] = useState(''), [scheduledFor, setScheduledFor] = useState(''), [phone, setPhone] = useState(String(task.metadata?.phone ?? '')), [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [completion, setCompletion] = useState(false)
