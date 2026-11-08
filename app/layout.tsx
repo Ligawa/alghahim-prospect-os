@@ -1,6 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
+import { AmplitudeAnalytics } from '@/components/amplitude-analytics'
 import { AuthTimeout } from '@/components/auth-timeout'
 import { VoiceSupport } from '@/components/voice-support'
 
@@ -33,6 +34,7 @@ export default function RootLayout({
         <AuthTimeout />
         <VoiceSupport />
         {process.env.NODE_ENV === 'production' && <Analytics />}
+        <AmplitudeAnalytics />
       </body>
     </html>
   )
