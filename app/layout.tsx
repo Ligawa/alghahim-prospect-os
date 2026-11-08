@@ -1,7 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import Script from 'next/script'
 import './globals.css'
+import { AmplitudeAnalytics } from '@/components/amplitude-analytics'
 import { AuthTimeout } from '@/components/auth-timeout'
 import { VoiceSupport } from '@/components/voice-support'
 
@@ -34,13 +34,7 @@ export default function RootLayout({
         <AuthTimeout />
         <VoiceSupport />
         {process.env.NODE_ENV === 'production' && <Analytics />}
-        <Script
-          src="https://cdn.amplitude.com/script/ef5a98e8e14687d86b135944d15e6c16.js"
-          strategy="afterInteractive"
-        />
-        <Script id="amplitude-init" strategy="afterInteractive">
-          {`window.amplitude.add(window.sessionReplay.plugin({sampleRate: 1}));window.amplitude.init('ef5a98e8e14687d86b135944d15e6c16', {"fetchRemoteConfig":true,"autocapture":true});`}
-        </Script>
+        <AmplitudeAnalytics />
       </body>
     </html>
   )
