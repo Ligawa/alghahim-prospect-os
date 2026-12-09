@@ -32,7 +32,12 @@ export async function GET(request: Request) {
 
   if (error) {
     console.error('[calendar] event query failed', error)
-    return NextResponse.json({ error: 'Calendar events could not be loaded.' }, { status: 500 })
+    const schemaMissing = error.code === 'PGRST205' || error.code === '42P01' || /crm_calendar_events/i.test(error.message)
+    return NextResponse.json({
+      error: schemaMissing
+        ? 'The CRM calendar table is not set up yet. Apply the CRM calendar/documents/OAuth Supabase migration, then reload the calendar.'
+        : 'Calendar events could not be loaded. Check workspace access and database connectivity, then try again.',
+    }, { status: schemaMissing ? 503 : 500 })
   }
   return NextResponse.json({ events: data ?? [] })
 }
@@ -74,7 +79,12 @@ export async function POST(request: Request) {
 
   if (error) {
     console.error('[calendar] event creation failed', error)
-    return NextResponse.json({ error: 'The calendar event could not be saved.' }, { status: 500 })
+    const schemaMissing = error.code === 'PGRST205' || error.code === '42P01' || /crm_calendar_events/i.test(error.message)
+    return NextResponse.json({
+      error: schemaMissing
+        ? 'The CRM calendar table is not set up yet. Apply the CRM calendar/documents/OAuth Supabase migration, then retry.'
+        : 'The calendar event could not be saved. Check workspace access and database connectivity, then try again.',
+    }, { status: schemaMissing ? 503 : 500 })
   }
   return NextResponse.json({ event: data }, { status: 201 })
 }

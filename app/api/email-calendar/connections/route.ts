@@ -16,7 +16,12 @@ export async function GET(request: Request) {
     .eq('user_id', auth.user.id)
   if (error) {
     console.error('[email-calendar] connection lookup failed', error)
-    return NextResponse.json({ error: 'Connected accounts could not be loaded.' }, { status: 500 })
+    const schemaMissing = error.code === 'PGRST205' || error.code === '42P01' || /workspace_oauth_connections/i.test(error.message)
+    return NextResponse.json({
+      error: schemaMissing
+        ? 'Account connections are not set up in the database yet. Apply the CRM calendar/documents/OAuth Supabase migration, then reload this page.'
+        : 'Connected accounts could not be loaded. Check workspace access and database connectivity, then try again.',
+    }, { status: schemaMissing ? 503 : 500 })
   }
 
   const providers: AccountProvider[] = ['google', 'microsoft']

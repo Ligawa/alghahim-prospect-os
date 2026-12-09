@@ -5,6 +5,7 @@ import { X, Sparkles, CalendarClock, Mail, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ActivityTimeline } from '@/components/activity-timeline'
 import { CallRecordForm } from '@/components/call-record-form'
+import { DecisionMakerLookup } from '@/components/decision-maker-lookup'
 
 type Lead = { id: string; company: string; industry: string | null; location: string | null; website: string | null; emails?: string[] | null }
 type Props = { lead: Lead; reason: string; onReason: (value: string) => void; dueAt: string; onDueAt: (value: string) => void; onDraft: () => void; onTask: () => void; draftBusy: boolean; taskBusy: boolean; onClose: () => void }
@@ -53,6 +54,7 @@ export function LeadNextSteps({ lead, reason, onReason, dueAt, onDueAt, onDraft,
         <div><p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Next steps</p><h2 className="mt-2 text-xl font-semibold">Turn {lead.company} into an actionable opportunity.</h2><p className="mt-1 text-sm text-muted-foreground">The lead is saved. Draft outreach or schedule the next follow-up.</p></div>
         <button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted" aria-label="Close next steps"><X className="size-4" /></button>
       </div>
+      <DecisionMakerLookup lead={lead} />
       <div className="mt-5 rounded-xl border border-border bg-background p-4">
         <div className="flex items-center gap-2"><Mail className="size-4 text-primary" /><h3 className="font-semibold">Business email addresses</h3></div>
         <p className="mt-1 text-sm text-muted-foreground">Add a verified recipient manually for AI outreach.</p>

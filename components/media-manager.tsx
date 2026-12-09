@@ -23,11 +23,12 @@ import { EmailIntegrationWorkspace } from '@/components/email-integration-worksp
 import { ActivityFeed } from '@/components/activity-feed'
 import { ContactDirectory } from '@/components/contact-directory'
 import { AccountConnections } from '@/components/account-connections'
+import { CompanyDirectory } from '@/components/company-directory'
 
 type Lead = { id: string; place_id?: string | null; company: string; industry: string | null; location: string | null; rating: number | null; website: string | null; phone: string | null; emails: string[] | null; contact_links: string[] | null; maps_url: string | null }
-type Workspace = { id: string; name?: string | null }
-type Briefing = { title: string; sections: unknown[]; actionItems?: unknown[] }
-type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
+type Workspace = { id: string; name: string; company_name: string; description: string; offer: string; audience: string; geography: string; tone: string; goals: string[]; outreach_rules: string; crm_enabled?: boolean; role?: string | null; industry?: string | null; created_at?: string; updated_at?: string }
+type Briefing = { title: string; summary: string; sections: unknown[]; actionItems?: unknown[] }
+type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
 type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
 const nav: { label: View; icon: typeof Zap }[] = [
@@ -46,6 +47,7 @@ const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Team', icon: CircleUserRound },
   { label: 'Marketing', icon: Megaphone },
 ]
+const crmOnlyViews: View[] = ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Tasks', 'Tasks & activities', 'Reports', 'Reporting & analytics']
 
 export function MediaManager({ taskId, initialView }: { taskId?: string; initialView?: View } = {}) {
   const router = useRouter()
@@ -62,6 +64,10 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const returnWorkspaceId = useRef<string | null>(null)
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
+    const requestedView = search.get('view')
+    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Prospects', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Reporting & analytics']
+    const restoredView = restorableViews.find((view) => view === requestedView)
+    if (restoredView) setActive(restoredView)
     const adminReturn = search.get('restoreAdmin') === '1'
     if (adminReturn) {
       const context = window.sessionStorage.getItem('prospect-os-return-context')
@@ -91,10 +97,13 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       return
     }
     const status = search.get('billing')
-    if (!status) return
-    setBillingReturn(status)
-    setActive('Billing')
-    window.history.replaceState(null, '', window.location.pathname)
+    if (status) {
+      setBillingReturn(status)
+      setActive('Billing')
+      window.history.replaceState(null, '', window.location.pathname)
+    } else if (requestedView && restoredView && !integration && !marketing && !adminReturn) {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
   }, [])
   const [busy, setBusy] = useState(true)
   const [briefingLoading, setBriefingLoading] = useState(false)
@@ -123,10 +132,12 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [focus, setFocus] = useState<{ eyebrow: string; title: string; summary: string; actions: { label: string; detail: string; view: View }[] } | null>(null)
   const [focusLoading, setFocusLoading] = useState(false)
+  const crmEnabled = workspace?.crm_enabled !== false
 
   const loadDashboard = async (attempt = 0): Promise<void> => { setBusy(true); setError(''); try { const response = await fetch('/api/dashboard', { cache: 'no-store' }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: `Dashboard returned an unexpected response (${response.status}).` }; if (!response.ok) { if (attempt < 1 && [401, 502, 503].includes(response.status)) { await new Promise((resolve) => setTimeout(resolve, 350)); return loadDashboard(attempt + 1) } throw new Error(body.error) } setData(body); if (body.workspace) setWorkspace(body.workspace); if (body.focusUser) { const nextAccount = { email: body.focusUser.email ?? '', displayName: body.focusUser.displayName ?? '', role: body.focusUser.role ?? 'sdr', userId: body.focusUser.id }; setAccount(nextAccount) }; setLastUpdated(new Date()) } catch (reason) { if (attempt < 1) { await new Promise((resolve) => setTimeout(resolve, 350)); return loadDashboard(attempt + 1) } setError(reason instanceof Error ? reason.message : 'Dashboard data is unavailable.') } finally { if (attempt === 0) setBusy(false) } }
-  useEffect(() => { loadDashboard(); fetch('/api/admin/overview', { cache: 'no-store' }).then((response) => setIsSuperAdmin(response.ok)).catch(() => setIsSuperAdmin(false)); fetch('/api/workspaces').then((r) => { if (!r.ok) throw new Error('Workspace settings unavailable.') ; return r.json() }).then((body) => setWorkspace((body.workspaces ?? []).find((item: Workspace) => item.id === returnWorkspaceId.current) ?? body.workspaces?.[0] ?? null)).catch(() => setWorkspace(null)); (async () => { const { createClient } = await import('@/lib/supabase/client'); const { data } = await createClient().auth.getUser(); if (data.user) { const displayName = String(data.user.user_metadata?.display_name ?? data.user.user_metadata?.full_name ?? ''); const nextAccount = { email: data.user.email ?? '', displayName, role: String(data.user.app_metadata?.role ?? 'sdr'), userId: data.user.id }; setAccount(nextAccount); setProfileForm({ displayName, email: nextAccount.email }) } })() }, [])
+  useEffect(() => { loadDashboard(); fetch('/api/admin/overview', { cache: 'no-store' }).then((response) => setIsSuperAdmin(response.ok)).catch(() => setIsSuperAdmin(false)); fetch('/api/workspaces').then((r) => { if (!r.ok) throw new Error('Workspace settings unavailable.') ; return r.json() }).then((body) => { const items: Workspace[] = body.workspaces ?? []; setWorkspace((current) => { const selectedId = returnWorkspaceId.current ?? current?.id; return items.find((item) => item.id === selectedId) ?? current ?? items[0] ?? null }) }).catch((reason) => { console.error('[workspace] failed to load workspace settings', reason) }); (async () => { const { createClient } = await import('@/lib/supabase/client'); const { data } = await createClient().auth.getUser(); if (data.user) { const displayName = String(data.user.user_metadata?.display_name ?? data.user.user_metadata?.full_name ?? ''); const nextAccount = { email: data.user.email ?? '', displayName, role: String(data.user.app_metadata?.role ?? 'sdr'), userId: data.user.id }; setAccount(nextAccount); setProfileForm({ displayName, email: nextAccount.email }) } })() }, [])
   useEffect(() => { const refreshDashboard = () => { void loadDashboard() }; window.addEventListener('crm-dashboard-refresh', refreshDashboard); return () => window.removeEventListener('crm-dashboard-refresh', refreshDashboard) }, [])
+  useEffect(() => { if (!crmEnabled && crmOnlyViews.includes(active)) setActive('Overview') }, [active, crmEnabled])
   async function generateFocus(nextData = data, nextWorkspace = workspace, nextAccount = account) { if (!nextData || !nextWorkspace || !nextAccount || focusLoading) return; setFocusLoading(true); try { const response = await fetch('/api/ai/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspace: nextWorkspace, user: nextAccount, recentSearches: nextData.activity.slice(0, 8), tasks: nextData.tasks.filter((task) => !['done', 'completed'].includes(task.status)).slice(0, 12), metrics: nextData.metrics }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Focus generation failed'); setFocus(body.focus) } catch { const openTasks = nextData.tasks.filter((task) => !['done', 'completed'].includes(task.status)); setFocus({ eyebrow: `${nextWorkspace.name ?? 'Workspace'} focus`, title: openTasks[0]?.title ?? (nextData.metrics.saved ? `Work the ${nextData.metrics.saved} saved prospects` : 'Start with a focused prospect search'), summary: openTasks[0]?.description ?? `You have ${nextData.metrics.businesses} discovered prospects, ${nextData.metrics.saved} saved prospects, and ${nextData.metrics.openTasks} open tasks.`, actions: [{ label: 'Review prospects', detail: `${nextData.metrics.businesses} discoveries are available in your workspace.`, view: 'Prospects' }, { label: 'Open tasks', detail: `${nextData.metrics.openTasks} tasks need attention.`, view: 'Tasks' }] }) } finally { setFocusLoading(false) } }
   const leads = data?.leads ?? []
   const savedIds = new Set((data?.savedLeads ?? []).flatMap((row) => [row.lead_id, row.place_id].filter((value): value is string => Boolean(value))))
@@ -134,7 +145,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
 
   async function searchPlaces() { if (!query.trim() || !location.trim()) { setError('Enter a business type and location to search for prospects.'); setActive('Prospects'); return } setSearching(true); setError(''); setNotice(''); setSearchSummary(''); try { const response = await fetch(`/api/places/search?query=${encodeURIComponent(query)}&location=${encodeURIComponent(location)}&limit=300`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: response.status === 404 ? 'The prospect search service is unavailable on this deployment. Please redeploy the latest version.' : `Prospect search returned an unexpected response (${response.status}).` }; if (!response.ok) throw new Error(body.error); const returned = Array.isArray(body.places) ? body.places as Lead[] : []; const unique = Array.from(new Map(returned.map((lead) => [lead.id, lead])).values()); setSearchResults(unique); if (unique.length && workspace?.id) { void fetch('/api/prospects/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, query, location, leadIds: unique.map((lead) => lead.id) }) }).then(async (discoveryResponse) => { if (!discoveryResponse.ok) throw new Error('Could not record search results in this workspace.'); await loadDashboard() }).catch((reason) => console.error('[v0] prospect discovery sync failed', reason)) } const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : []; setSearchSummary(unique.length ? `Search complete: ${unique.length} businesses discovered (${Number(body.datasetCount ?? 0)} from the East Africa dataset, ${Number(body.directoryCount ?? 0)} directory listings, ${Number(body.googleCount ?? 0)} from Google Places). Save individual prospects to your pipeline when ready.${warnings.length ? ` ${warnings.join(' ')}` : ''}` : `Search complete: no businesses found in ${location}.${warnings.length ? ` ${warnings.join(' ')}` : ''}`); setActive('Prospects'); if (!unique.length) setNotice('Try a broader business type or nearby location.') } catch (reason) { setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Prospect search timed out after 15 seconds. Please retry.' : reason instanceof Error ? reason.message : 'Business search failed.') } finally { setSearching(false) } }
   async function generateBriefing() { setBriefingLoading(true); setError(''); try { const response = await fetch('/api/ai/briefing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspace, leads: filteredLeads, tasks: data?.tasks ?? [], drafts: data?.drafts ?? [] }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Briefing generation failed.'); setBriefing(body.briefing); setNotice('Daily briefing generated successfully.'); setActive('Briefings'); if (workspace) await fetch('/api/briefings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, briefing: body.briefing, model: body.model, sourceSnapshot: { leads: filteredLeads.length, tasks: data?.tasks?.length ?? 0, drafts: data?.drafts?.length ?? 0 } }) }) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Briefing generation failed.') } finally { setBriefingLoading(false) } }
-  async function saveProspect(leadId: string) { setSavingId(leadId); setError(''); setNotice(''); try { const response = await fetch('/api/prospects/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId }) }); const body = await response.json(); if (!response.ok) throw new Error(body.requestId ? `${body.error || 'Unable to save prospect.'} Reference: ${body.requestId}.` : body.error || 'Unable to save prospect.'); const lead = [...searchResults, ...leads].find((item) => item.id === leadId) ?? null; setActionLead(lead ? { ...lead, id: body.savedLead?.lead_id ?? lead.id } : null); setNotice('Prospect saved. Choose the next step below.'); await loadDashboard() } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to save prospect.') } finally { setSavingId('') } }
+  async function saveProspect(leadId: string) { setSavingId(leadId); setError(''); setNotice(''); try { const response = await fetch('/api/prospects/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId }) }); const body = await response.json(); if (!response.ok) throw new Error(body.requestId ? `${body.error || 'Unable to save prospect.'} Reference: ${body.requestId}.` : body.error || 'Unable to save prospect.'); await loadDashboard(); openProspect(body.savedLead?.lead_id ?? leadId, 'Prospects') } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to save prospect.') } finally { setSavingId('') } }
   async function generateDraft() { if (!actionLead) return; setDraftBusy(true); setError(''); setNotice(''); try { const aiResponse = await fetch('/api/ai/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company: actionLead.company, industry: actionLead.industry, location: actionLead.location, website: actionLead.website, reason: draftReason }) }); const aiBody = await aiResponse.json(); if (!aiResponse.ok) throw new Error(aiBody.error); const saveResponse = await fetch('/api/outreach/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId: actionLead.id, workspaceId: workspace?.id, subject: aiBody.subject, draftBody: aiBody.body, model: aiBody.model }) }); const saveBody = await saveResponse.json(); if (!saveResponse.ok) throw new Error(saveBody.error); setNotice('Draft created and saved to Outreach.'); await loadDashboard(); setActive('Outreach') } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to create outreach draft.') } finally { setDraftBusy(false) } }
   async function createFollowUp() { if (!actionLead) return; setTaskBusy(true); setError(''); setNotice(''); try { const response = await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId: actionLead.id, title: `Offer ${draftReason.trim() || 'a tailored solution'} to ${actionLead.company}`, description: `Use AI to prepare the offer, engage the customer, record the conversation outcome, and move the deal forward.`, dueAt: taskDueAt ? new Date(taskDueAt).toISOString() : null, priority: 'medium', taskType: 'email', workspaceId: workspace?.id }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error); setNotice('Follow-up task scheduled.'); await loadDashboard(); setActive('Tasks & activities') } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to schedule follow-up.') } finally { setTaskBusy(false) } }
   async function updateProfile(event: FormEvent) { event.preventDefault(); setAccountBusy(true); setError(''); setNotice(''); try { const { createClient } = await import('@/lib/supabase/client'); const { data, error: updateError } = await createClient().auth.updateUser({ email: profileForm.email.trim(), data: { display_name: profileForm.displayName.trim() } }); if (updateError) throw updateError; if (data.user) { const next = { email: data.user.email ?? profileForm.email, displayName: profileForm.displayName.trim(), role: account?.role ?? 'sdr', userId: data.user.id }; setAccount(next); setProfileForm({ displayName: next.displayName, email: next.email }) } setNotice('Profile updated successfully.') } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to update your profile.') } finally { setAccountBusy(false) } }
@@ -148,8 +159,25 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
           : view === 'Reports' ? 'Reporting & analytics'
             : view === 'Email' ? 'Email integration'
               : view
+    if (!crmEnabled && crmOnlyViews.includes(mapped)) {
+      setError('CRM is turned off for this workspace. An owner or admin can enable it in Settings.')
+      setMobileOpen(false)
+      return
+    }
+    if (mapped === 'Prospects') {
+      router.push('/prospects')
+      setMobileOpen(false)
+      return
+    }
     setActive(mapped)
     if (view === 'Campaigns') setOutreachTab('campaigns')
+    setMobileOpen(false)
+  }
+  const openProspect = (leadId: string, from: View = active) => {
+    const params = new URLSearchParams({ from })
+    const workspaceId = workspace?.id ?? data?.workspace?.id
+    if (workspaceId) params.set('workspaceId', workspaceId)
+    router.push(`/prospects/${encodeURIComponent(leadId)}?${params}`)
     setMobileOpen(false)
   }
 
@@ -163,10 +191,10 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     return item ? [item] : []
   })
   const navGroups = [
-    { title: 'Sell', items: navItems('Overview', 'Prospects', 'Contacts', 'Companies', 'Pipeline', 'Outreach') },
-    { title: 'Understand', items: navItems('Briefings', 'Reporting & analytics') },
+    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Outreach'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
+    { title: 'Understand', items: [...navItems('Briefings'), ...(crmEnabled ? navItems('Reporting & analytics') : [])] },
     { title: 'Grow', items: navItems('Marketing') },
-    { title: 'Manage', items: navItems('Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Team') },
+    { title: 'Manage', items: [...(crmEnabled ? navItems('Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
   ]
 
   return (
@@ -223,19 +251,19 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {selectedDraft && <DraftDetail draft={selectedDraft} company={leads.find((lead) => lead.id === selectedDraft.lead_id)?.company} onClose={() => setSelectedDraft(null)} />}
             {selectedTask && <TaskDetail task={selectedTask} company={leads.find((lead) => lead.id === selectedTask.lead_id)?.company} onClose={() => setSelectedTask(null)} />}
 
-            {active === 'Contacts' && <ContactDirectory contacts={data?.savedLeads ?? []} onDiscover={() => switchView('Prospects')} />}
-            {(active === 'CRM' || active === 'Contacts & companies' || active === 'Companies') && <CrmWorkspace contacts={data?.savedLeads ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} view="companies" initialLayout="table" />}
-            {active === 'Pipeline' && <CrmWorkspace contacts={data?.savedLeads ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} view="pipeline" initialLayout="board" />}
+            {crmEnabled && active === 'Contacts' && <ContactDirectory contacts={data?.contacts ?? []} companies={data?.savedLeads ?? []} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Contacts')} />}
+            {crmEnabled && (active === 'CRM' || active === 'Contacts & companies' || active === 'Companies') && <CompanyDirectory companies={data?.savedLeads ?? []} onDiscover={() => switchView('Prospects')} onOpenCompany={(leadId) => openProspect(leadId, 'Companies')} />}
+            {crmEnabled && active === 'Pipeline' && <CrmWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? ''} contacts={data?.savedLeads ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Pipeline')} view="pipeline" initialLayout="board" />}
             {active === 'Calendar' && <div className="space-y-5"><AccountConnections workspaceId={workspace?.id ?? data?.workspace?.id ?? null} area="calendar" /><CalendarWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} tasks={data?.tasks ?? []} outcomes={data?.outcomes ?? []} contacts={data?.savedLeads ?? []} /></div>}
             {(active === 'Email' || active === 'Email integration') && <EmailIntegrationWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onNotice={setNotice} onError={setError} />}
             {active === 'Documents' && <DocumentsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} userId={account?.userId} role={account?.role} />}
             {active === 'Briefings' && <BriefingWorkspace workspace={workspace} onWorkspace={setWorkspace} onGenerate={generateBriefing} briefing={briefing} loading={briefingLoading} />}
-            {(active === 'Tasks' || active === 'Tasks & activities') && <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]"><TaskWorkspace tasks={data?.tasks ?? []} members={data?.members ?? []} userId={account?.userId} role={account?.role} onRefresh={loadDashboard} taskId={taskId} /><ActivityFeed events={data?.activity ?? []} /></div>}
-            {active === 'Team' && <><TeamProductivity tasks={data?.tasks ?? []} members={data?.members ?? []} metrics={data?.metrics ?? { openTasks: 0, completedTasks: 0, completionRate: 0, overdueTasks: 0, unassignedTasks: 0 }} onOpenTask={(task) => { setSelectedTask(task); setActive('Tasks & activities') }} /><Team members={data?.members ?? []} invite={invite} onInviteChange={setInvite} onInvite={inviteUser} inviteBusy={inviteBusy} /></>}
-            {(active === 'Reports' || active === 'Reporting & analytics') && data && <ReportsView data={data} contacts={data.savedLeads} outcomes={data.outcomes} />}
-            {active === 'Overview' && <Overview data={data} briefing={briefing} onGenerate={generateBriefing} onNavigate={switchView} />}
-            {active === 'Prospects' && <Prospects leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} />}
-            {active === 'Outreach' && <Outreach tab={outreachTab} onTab={setOutreachTab} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} drafts={data?.drafts ?? []} savedLeads={data?.savedLeads ?? []} leads={leads} onError={setError} onNotice={setNotice} onOpenLead={(lead) => { setActionLead(lead); setNotice('Prospect opened. Choose the next step below.') }} onOpenDraft={setSelectedDraft} />}
+            {crmEnabled && (active === 'Tasks' || active === 'Tasks & activities') && <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]"><TaskWorkspace tasks={data?.tasks ?? []} members={data?.members ?? []} userId={account?.userId} role={account?.role} onRefresh={loadDashboard} taskId={taskId} /><ActivityFeed events={data?.activity ?? []} /></div>}
+            {active === 'Team' && <>{crmEnabled && <TeamProductivity tasks={data?.tasks ?? []} members={data?.members ?? []} metrics={data?.metrics ?? { openTasks: 0, completedTasks: 0, completionRate: 0, overdueTasks: 0, unassignedTasks: 0 }} onOpenTask={(task) => { setSelectedTask(task); setActive('Tasks & activities') }} />}<Team members={data?.members ?? []} invite={invite} onInviteChange={setInvite} onInvite={inviteUser} inviteBusy={inviteBusy} /></>}
+            {crmEnabled && (active === 'Reports' || active === 'Reporting & analytics') && data && <ReportsView data={data} contacts={data.savedLeads} outcomes={data.outcomes} />}
+            {active === 'Overview' && <Overview data={data} briefing={briefing} onGenerate={generateBriefing} onNavigate={switchView} onOpenProspect={(leadId) => openProspect(leadId, 'Overview')} crmEnabled={crmEnabled} />}
+            {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} />}
+            {active === 'Outreach' && <Outreach tab={outreachTab} onTab={setOutreachTab} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} drafts={data?.drafts ?? []} savedLeads={data?.savedLeads ?? []} leads={leads} onError={setError} onNotice={setNotice} onOpenLead={(lead) => openProspect(lead.id, 'Outreach')} onOpenDraft={setSelectedDraft} crmEnabled={crmEnabled} />}
             {accountReturn && active === 'Email integration' && <p role={accountReturn.status === 'connected' ? 'status' : 'alert'} className={`rounded-lg border px-4 py-3 text-sm ${accountReturn.status === 'connected' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>{accountReturn.status === 'connected' ? `${accountReturn.provider} account connected successfully.` : accountReturn.detail || 'Account connection could not be completed.'}</p>}
             {active === 'Settings' && <WorkspaceSettings workspace={workspace} onWorkspace={setWorkspace} onNotice={setNotice} onError={setError} />}
             {active === 'Marketing' && <MarketingWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} returnStatus={marketingReturn} />}
@@ -250,11 +278,77 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
 
 function SidebarItem({ label, icon: Icon, active, onClick, badge }: { label: View; icon: typeof Zap; active: boolean; onClick: () => void; badge?: number }) { return <button key={label} onClick={onClick} aria-current={active ? 'page' : undefined} className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${active ? 'bg-primary/10 font-semibold text-primary shadow-sm ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><span className={`flex size-8 items-center justify-center rounded-lg ${active ? 'bg-primary text-primary-foreground' : 'bg-muted/70 group-hover:bg-background'}`}><Icon className="size-4" /></span><span className="flex-1">{label}</span>{badge !== undefined && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${active ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>{badge}</span>}<ChevronRight className={`size-3.5 transition-transform ${active ? 'translate-x-0.5' : 'opacity-0 group-hover:opacity-60'}`} /></button> }
 
-function Overview({ data, onNavigate }: { data: DashboardData | null; briefing: string; onGenerate: () => void; onNavigate: (view: View) => void; focus: { eyebrow: string; title: string; summary: string; actions: { label: string; detail: string; view: View }[] } | null; focusLoading: boolean }) {
-  return <SalesDashboard data={data} onNavigate={onNavigate} />
+function Overview({ data, onNavigate, onOpenProspect, crmEnabled }: { data: DashboardData | null; briefing: string; onGenerate: () => void; onNavigate: (view: View) => void; onOpenProspect: (leadId: string) => void; crmEnabled: boolean; focus: { eyebrow: string; title: string; summary: string; actions: { label: string; detail: string; view: View }[] } | null; focusLoading: boolean }) {
+  return <SalesDashboard data={data} onNavigate={onNavigate} onOpenProspect={onOpenProspect} crmEnabled={crmEnabled} />
 }
 function Prospects({ leads, searchSummary = '', savedIds, savingId, onSave, query, location, onQuery, onLocation, onSearch, searching }: { leads: Lead[]; searchSummary?: string; savedIds: Set<string>; savingId: string; onSave: (leadId: string) => void; query: string; location: string; onQuery: (v: string) => void; onLocation: (v: string) => void; onSearch: () => void; searching: boolean }) { const [page, setPage] = useState(1); useEffect(() => setPage(1), [leads]); const pageSize = 50; const totalPages = Math.ceil(leads.length / pageSize); const visibleLeads = leads.slice((page - 1) * pageSize, page * pageSize); return <div className="flex flex-col gap-6"><div><p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Business discovery</p><h2 className="mt-2 text-3xl font-semibold tracking-tight">Find businesses that need what you sell.</h2><p className="mt-2 text-sm text-muted-foreground">Search by business type and location. Save promising businesses to build your outreach pipeline.</p></div><div className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-[1fr_1fr_auto]"><label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Business type<input className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="e.g. dental clinics" /></label><label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Location<input className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={location} onChange={(event) => onLocation(event.target.value)} placeholder="e.g. Lagos, Nigeria" /></label><Button className="self-end" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />} Search places</Button></div>{searchSummary && <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-primary" role="status">{searchSummary}</div>}{leads.length === 0 ? <Empty title="No businesses discovered yet" description="Run a Google Places search above to start building your prospect pipeline." /> : <div className="grid gap-4 md:grid-cols-2">{visibleLeads.map((lead) => <article key={lead.id} className="rounded-2xl border border-border bg-card p-5"><div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold">{lead.company}</h3><p className="mt-1 text-xs text-muted-foreground">{lead.industry || 'Business'} · {lead.location || 'Location unavailable'}</p></div><span className="rounded-full bg-accent px-2 py-1 text-xs font-medium text-primary">{savedIds.has(lead.id) ? 'Saved' : 'Discovered'}</span></div><div className="mt-4 flex flex-wrap gap-2 text-xs text-muted-foreground"><span>{lead.phone || 'Phone unavailable'}</span>{lead.website && <a className="text-primary hover:underline" href={lead.website} target="_blank" rel="noreferrer">Website</a>}{lead.maps_url && <a className="text-primary hover:underline" href={lead.maps_url} target="_blank" rel="noreferrer">Maps</a>}</div><div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4"><span className="text-xs text-muted-foreground">{lead.emails?.length ?? 0} emails · {lead.contact_links?.length ?? 0} links</span>{savedIds.has(lead.id) ? <span className="inline-flex items-center gap-1 text-xs font-medium text-primary"><CheckCircle2 className="size-4" /> Saved</span> : <Button size="sm" variant="outline" onClick={() => !savedIds.has(lead.id) && onSave(lead.id)} disabled={savingId === lead.id || savedIds.has(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" data-icon="inline-start" /> : null} Save prospect</Button>}</div></article>)}</div>}{totalPages > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4" aria-label="Prospect result pages"><p className="text-sm text-muted-foreground">Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, leads.length)} of {leads.length}</p><div className="flex items-center gap-1"><Button type="button" variant="outline" size="sm" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Previous</Button>{Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => <Button key={pageNumber} type="button" variant={pageNumber === page ? 'default' : 'outline'} size="sm" aria-current={pageNumber === page ? 'page' : undefined} aria-label={`Page ${pageNumber}`} onClick={() => setPage(pageNumber)}>{pageNumber}</Button>)}<Button type="button" variant="outline" size="sm" onClick={() => setPage((current) => Math.min(totalPages, current + 1))} disabled={page === totalPages}>Next</Button></div></nav>}</div> }
-function Outreach({ tab, onTab, workspaceId, drafts, savedLeads, leads, onError, onNotice, onOpenLead, onOpenDraft }: {
+function ProspectSearchWorkspace({
+  leads,
+  searchSummary,
+  savedIds,
+  savingId,
+  onSave,
+  onOpenProspect,
+  query,
+  location,
+  onQuery,
+  onLocation,
+  onSearch,
+  searching,
+  crmEnabled,
+}: {
+  leads: Lead[]
+  searchSummary: string
+  savedIds: Set<string>
+  savingId: string
+  onSave: (leadId: string) => void
+  onOpenProspect: (leadId: string) => void
+  query: string
+  location: string
+  onQuery: (value: string) => void
+  onLocation: (value: string) => void
+  onSearch: () => void
+  searching: boolean
+  crmEnabled: boolean
+}) {
+  const [page, setPage] = useState(1)
+  useEffect(() => setPage(1), [leads])
+  const pageSize = 24
+  const pageCount = Math.ceil(leads.length / pageSize)
+  const visible = leads.slice((page - 1) * pageSize, page * pageSize)
+  return <div className="space-y-6">
+    <header className="rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-600 p-6 text-white shadow-lg shadow-indigo-900/10 sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">Discover and qualify</p>
+      <h2 className="mt-2 text-3xl font-semibold tracking-tight">Prospecting</h2>
+      <p className="mt-2 max-w-2xl text-sm text-blue-100">Search for businesses, open their full records, and add qualified prospects to your CRM.</p>
+    </header>
+    <div className="grid gap-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50 p-4 md:grid-cols-[1fr_1fr_auto] dark:border-slate-800 dark:from-slate-900 dark:to-indigo-950/30">
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Business type<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="e.g. dental clinics" /></label>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Location<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={location} onChange={(event) => onLocation(event.target.value)} placeholder="e.g. Nairobi, Kenya" /></label>
+      <Button className="self-end bg-indigo-600 text-white hover:bg-indigo-700" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />}Search prospects</Button>
+    </div>
+    {searchSummary && <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">{searchSummary}</p>}
+    {leads.length === 0 ? <Empty title="No prospects to show yet" description="Search for a business type and location to start discovering companies." /> : <>
+      <div className="flex items-center justify-between"><h3 className="font-semibold">Prospect results</h3><span className="text-xs text-muted-foreground">{leads.length} businesses</span></div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {visible.map((lead, index) => {
+          const saved = savedIds.has(lead.id) || Boolean(lead.place_id && savedIds.has(lead.place_id))
+          const tones = ['from-sky-50 to-white border-sky-100', 'from-violet-50 to-white border-violet-100', 'from-emerald-50 to-white border-emerald-100']
+          return <article key={lead.id} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-slate-900 dark:to-card dark:border-slate-800 ${tones[index % tones.length]}`}>
+            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{lead.company}</h3><p className="mt-1 text-xs text-muted-foreground">{lead.industry || 'Business'}{lead.location ? ` · ${lead.location}` : ''}</p></div>            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${saved ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200'}`}>{saved ? crmEnabled ? 'In CRM' : 'Saved' : 'New'}</span></div>
+            <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{lead.phone && <a href={`tel:${lead.phone}`} className="hover:text-foreground">{lead.phone}</a>}{lead.website && <a href={lead.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">Website</a>}{lead.maps_url && <a href={lead.maps_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Map</a>}</div>
+            <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
+              <Button size="sm" variant="outline" className="flex-1 border-blue-200 text-blue-800 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-200 dark:hover:bg-blue-950" onClick={() => onOpenProspect(lead.id)}>Open prospect</Button>
+              {saved ? crmEnabled ? <Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-200" onClick={() => onOpenProspect(lead.id)}>Manage in CRM</Button> : null : <Button size="sm" className="bg-indigo-600 text-white hover:bg-indigo-700" disabled={savingId === lead.id} onClick={() => onSave(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" /> : crmEnabled ? 'Add to CRM' : 'Save for outreach'}</Button>}
+            </div>
+          </article>
+        })}
+      </div>
+      {pageCount > 1 && <div className="flex items-center justify-between border-t border-border pt-4"><p className="text-xs text-muted-foreground">Page {page} of {pageCount}</p><div className="flex gap-2"><Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</Button><Button variant="outline" size="sm" disabled={page === pageCount} onClick={() => setPage((current) => current + 1)}>Next</Button></div></div>}
+    </>}
+  </div>
+}
+function Outreach({ tab, onTab, workspaceId, drafts, savedLeads, leads, onError, onNotice, onOpenLead, onOpenDraft, crmEnabled }: {
   tab: 'overview' | 'campaigns'
   onTab: (tab: 'overview' | 'campaigns') => void
   workspaceId: string | null
@@ -265,6 +359,7 @@ function Outreach({ tab, onTab, workspaceId, drafts, savedLeads, leads, onError,
   onNotice: (message: string) => void
   onOpenLead: (lead: Lead) => void
   onOpenDraft: (draft: DashboardData['drafts'][number]) => void
+  crmEnabled: boolean
 }) {
   const saved = savedLeads.map((row) => ({
     row,
@@ -284,7 +379,7 @@ function Outreach({ tab, onTab, workspaceId, drafts, savedLeads, leads, onError,
     {tab === 'campaigns'
       ? <CampaignWorkspace workspaceId={workspaceId} onError={onError} onNotice={onNotice} />
       : <div className="flex flex-col gap-8">
-        <section><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-semibold">Saved prospects</h3><span className="text-sm text-muted-foreground">{saved.length} ready</span></div>{saved.length === 0 ? <Empty title="No saved prospects yet" description="Save promising businesses from Prospects to start your outreach workflow." /> : <div className="flex flex-col gap-3">{saved.map(({ row, lead }) => <div key={row.id} className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5"><div className="min-w-0"><p className="font-medium">{lead.company}</p><p className="mt-1 text-sm text-muted-foreground">{lead.industry || 'Business'} · {lead.location || 'Location unavailable'}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">{lead.phone ? <a href={`tel:${lead.phone}`} className="hover:text-foreground">{lead.phone}</a> : null}{lead.emails?.length ? lead.emails.map((email) => <a key={email} href={`mailto:${email}`} className="hover:text-foreground">{email}</a>) : <span>No email listed</span>}{lead.website ? <a href={lead.website} target="_blank" rel="noreferrer" className="truncate hover:text-foreground">{lead.website}</a> : <span>No website listed</span>}</div><p className="mt-2 text-xs uppercase tracking-wide text-primary">{row.status}</p></div><Button variant="outline" size="sm" onClick={() => onOpenLead(lead)}>Open prospect</Button></div>)}</div>}</section>
+        <section><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-semibold">Saved prospects</h3><span className="text-sm text-muted-foreground">{saved.length} ready</span></div>{saved.length === 0 ? <Empty title="No saved prospects yet" description="Save promising businesses from Prospects to start your outreach workflow." /> : <div className="flex flex-col gap-3">{saved.map(({ row, lead }) => <div key={row.id} className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5"><div className="min-w-0"><p className="font-medium">{lead.company}</p><p className="mt-1 text-sm text-muted-foreground">{lead.industry || 'Business'} · {lead.location || 'Location unavailable'}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">{lead.phone ? <a href={`tel:${lead.phone}`} className="hover:text-foreground">{lead.phone}</a> : null}{lead.emails?.length ? lead.emails.map((email) => <a key={email} href={`mailto:${email}`} className="hover:text-foreground">{email}</a>) : <span>No email listed</span>}{lead.website ? <a href={lead.website} target="_blank" rel="noreferrer" className="truncate hover:text-foreground">{lead.website}</a> : <span>No website listed</span>}</div>{crmEnabled && <p className="mt-2 text-xs uppercase tracking-wide text-primary">{row.status}</p>}</div><Button variant="outline" size="sm" onClick={() => onOpenLead(lead)}>Open prospect</Button></div>)}</div>}</section>
         <section><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-semibold">Drafts to review</h3><span className="text-sm text-muted-foreground">{drafts.length}</span></div>{drafts.length === 0 ? <Empty title="No outreach drafts yet" description="Open a saved prospect and generate a personalized email draft." /> : <div className="flex flex-col gap-3">{drafts.map((draft) => <div key={draft.id} className="flex items-center justify-between rounded-2xl border border-border bg-card p-5"><div><p className="font-medium">{draft.subject}</p><p className="mt-1 text-xs text-muted-foreground">{draft.status} · Updated {new Date(draft.updated_at).toLocaleDateString()}</p></div><Button variant="outline" size="sm" onClick={() => onOpenDraft(draft)}>View draft</Button></div>)}</div>}</section>
       </div>}
   </div>

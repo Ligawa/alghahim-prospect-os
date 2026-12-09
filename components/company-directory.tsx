@@ -1,0 +1,64 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { Building2, ExternalLink, MapPin, Phone, Plus, Search } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+
+type Company = {
+  lead_id: string
+  company?: string | null
+  industry?: string | null
+  location?: string | null
+  website?: string | null
+  phone?: string | null
+  status?: string | null
+}
+
+export function CompanyDirectory({ companies, onDiscover, onOpenCompany }: {
+  companies: Company[]
+  onDiscover: () => void
+  onOpenCompany: (leadId: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const filtered = useMemo(() => companies.filter((company) =>
+    `${company.company ?? ''} ${company.industry ?? ''} ${company.location ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
+  ), [companies, query])
+
+  return <div className="space-y-6">
+    <header className="rounded-3xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 p-6 text-white shadow-lg shadow-emerald-900/10 sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-100">CRM accounts</p>
+      <h2 className="mt-2 text-3xl font-semibold tracking-tight">Companies</h2>
+      <p className="mt-2 text-sm text-emerald-100">Manage the businesses your team has added to the CRM. People and their contact details live in Contacts.</p>
+    </header>
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <label className="relative block w-full max-w-lg">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <span className="sr-only">Search companies</span>
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, industry, or location" className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+      </label>
+      <span className="text-xs text-muted-foreground">{filtered.length} {filtered.length === 1 ? 'company' : 'companies'} in CRM</span>
+    </div>
+    {filtered.length === 0 ? <section className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 px-6 py-14 text-center dark:border-emerald-950 dark:bg-emerald-950/20">
+      <Building2 className="mx-auto size-9 text-emerald-600" />
+      <h3 className="mt-3 font-semibold">{companies.length ? 'No matching companies' : 'Your company list is ready to grow'}</h3>
+      <p className="mt-1 text-sm text-muted-foreground">{companies.length ? 'Try another search.' : 'Add a prospect to create a company record and start managing its CRM details.'}</p>
+      {!companies.length && <Button className="mt-4 bg-emerald-600 text-white hover:bg-emerald-700" onClick={onDiscover}><Plus data-icon="inline-start" />Find companies</Button>}
+    </section> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {filtered.map((company, index) => {
+        const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-violet-100 bg-violet-50/70 dark:border-violet-950 dark:bg-violet-950/20']
+        return <article key={company.lead_id} className={`rounded-2xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${colors[index % colors.length]}`}>
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-200"><Building2 className="size-5" /></span>
+            <div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{company.company || 'Unnamed company'}</h3><p className="mt-1 text-xs text-muted-foreground">{company.industry || 'Business'}{company.location ? ` · ${company.location}` : ''}</p></div>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+            {company.phone && <a href={`tel:${company.phone}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Phone className="size-3.5" />{company.phone}</a>}
+            {company.location && <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />{company.location}</span>}
+            {company.website && <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><ExternalLink className="size-3.5" />Website</a>}
+          </div>
+          <div className="mt-5 border-t border-border/70 pt-4"><Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:text-emerald-200 dark:hover:bg-emerald-950" onClick={() => onOpenCompany(company.lead_id)}>Open company record</Button></div>
+        </article>
+      })}
+    </div>}
+  </div>
+}

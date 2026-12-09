@@ -30,6 +30,10 @@ function safeFileName(name: string) {
   return name.replace(/[\\/\u0000-\u001f\u007f]/g, '_').trim().slice(0, 255)
 }
 
+function missingDocumentsSchema(error: { code?: string; message?: string }) {
+  return error.code === 'PGRST205' || error.code === '42P01' || /workspace_documents.*(?:does not exist|not found|schema cache)/i.test(error.message ?? '')
+}
+
 export async function GET(request: Request) {
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
@@ -45,7 +49,12 @@ export async function GET(request: Request) {
     .limit(200)
   if (error) {
     console.error('[documents] listing failed', error)
-    return NextResponse.json({ error: 'Workspace documents could not be loaded.' }, { status: 500 })
+    const schemaMissing = missingDocumentsSchema(error)
+    return NextResponse.json({
+      error: schemaMissing
+        ? 'Workspace documents are not set up in the database yet. Apply the Supabase migration 202612090003_crm_calendar_and_documents.sql, then reload this page.'
+        : 'Workspace documents could not be loaded. Check workspace access and database connectivity, then try again.',
+    }, { status: schemaMissing ? 503 : 500 })
   }
 
   return NextResponse.json({ documents: data ?? [] })

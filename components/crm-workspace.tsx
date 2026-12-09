@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, Building2, CalendarClock, Check, CircleDollarSign, LayoutGrid, List, MapPin, Phone, Plus, Search, Users } from 'lucide-react'
-import { ActivityTimeline } from '@/components/activity-timeline'
+import { Building2, CalendarClock, Check, CircleDollarSign, LayoutGrid, List, Plus, Search, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 type Contact = {
@@ -51,24 +50,22 @@ function stageFor(id: string) {
   return stages.find((stage) => stage.id === id) ?? stages[0]
 }
 
-function dateTimeLocal(value: string) {
-  const date = new Date(value)
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
-  return date.toISOString().slice(0, 16)
-}
-
 export function CrmWorkspace({
+  workspaceId,
   contacts,
   deals,
   onRefresh,
   onDiscover,
+  onOpenProspect,
   view = 'pipeline',
   initialLayout = 'board',
 }: {
+  workspaceId: string
   contacts: Contact[]
   deals: Deal[]
   onRefresh: () => Promise<void>
   onDiscover: () => void
+  onOpenProspect: (leadId: string) => void
   view?: 'companies' | 'pipeline'
   initialLayout?: 'board' | 'table'
 }) {
@@ -76,15 +73,9 @@ export function CrmWorkspace({
   const [stageFilter, setStageFilter] = useState('all')
   const [layout, setLayout] = useState<'board' | 'table'>(initialLayout)
   const [dealOverrides, setDealOverrides] = useState<Map<string, Deal>>(new Map())
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [stage, setStage] = useState('new')
-  const [value, setValue] = useState('0')
-  const [nextAction, setNextAction] = useState('')
-  const [nextActionAt, setNextActionAt] = useState('')
-  const [note, setNote] = useState('')
 
   const outcomeById = useMemo(() => new Map([
     ...deals.map((deal) => [deal.lead_id, deal] as const),
@@ -104,21 +95,10 @@ export function CrmWorkspace({
     const matchesText = `${contact.company ?? ''} ${contact.industry ?? ''} ${contact.location ?? ''}`.toLowerCase().includes(query.toLowerCase())
     return matchesText && (stageFilter === 'all' || (deal?.stage ?? 'new') === stageFilter)
   }), [records, query, stageFilter])
-  const selected = records.find(({ contact }) => contact.lead_id === selectedId) ?? null
   const activeDeals = records.filter(({ deal }) => !['won', 'lost'].includes(deal?.stage ?? 'new'))
   const pipelineValue = activeDeals.reduce((sum, { deal }) => sum + Number(deal?.deal_value ?? 0), 0)
   const dueCount = records.filter(({ deal }) => deal?.next_action_at && new Date(deal.next_action_at) <= new Date() && !['won', 'lost'].includes(deal.stage)).length
   const wonCount = records.filter(({ deal }) => deal?.stage === 'won').length
-
-  function selectRecord(record: RecordRow) {
-    setSelectedId(record.contact.lead_id)
-    setStage(record.deal?.stage ?? 'new')
-    setValue(String(record.deal?.deal_value ?? 0))
-    setNextAction(record.deal?.next_action ?? '')
-    setNextActionAt(record.deal?.next_action_at ? dateTimeLocal(record.deal.next_action_at) : '')
-    setError('')
-    setNotice('')
-  }
 
   async function saveRecord(record: RecordRow, patch: Partial<Pick<Deal, 'stage' | 'deal_value' | 'next_action' | 'next_action_at'>>) {
     const current = record.deal
@@ -135,7 +115,7 @@ export function CrmWorkspace({
       const response = await fetch('/api/pipeline', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadId: record.contact.lead_id, ...updated }),
+        body: JSON.stringify({ workspaceId, leadId: record.contact.lead_id, ...updated }),
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Unable to update this deal.')
@@ -147,44 +127,6 @@ export function CrmWorkspace({
       await onRefresh()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to update this deal.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function saveDetails() {
-    if (!selected) return
-    const parsedValue = Number(value)
-    if (!Number.isFinite(parsedValue) || parsedValue < 0) {
-      setError('Enter a valid deal value of zero or more.')
-      return
-    }
-    await saveRecord(selected, {
-      stage,
-      deal_value: parsedValue,
-      next_action: nextAction.trim() || null,
-      next_action_at: nextActionAt ? new Date(nextActionAt).toISOString() : null,
-    })
-  }
-
-  async function addNote() {
-    if (!selected || !note.trim()) return
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      const response = await fetch('/api/activities', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadId: selected.contact.lead_id, eventType: 'note', details: { summary: note.trim() } }),
-      })
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.error ?? 'Unable to save this note.')
-      setNote('')
-      setNotice('Note added to the contact timeline.')
-      window.dispatchEvent(new CustomEvent('prospect-activity-recorded', { detail: { leadId: selected.contact.lead_id } }))
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to save this note.')
     } finally {
       setBusy(false)
     }
@@ -248,7 +190,7 @@ export function CrmWorkspace({
             </div>
             <div className="space-y-2">
               {stageRecords.map((record) => <article key={record.contact.lead_id} className="rounded-md border border-border/80 bg-card p-3 shadow-sm">
-                <button type="button" onClick={() => selectRecord(record)} className="w-full text-left">
+                <button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="w-full text-left">
                   <p className="line-clamp-2 text-sm font-medium hover:text-primary">{record.contact.company ?? 'Unnamed contact'}</p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}{record.contact.location ? ` · ${record.contact.location}` : ''}</p>
                 </button>
@@ -268,55 +210,18 @@ export function CrmWorkspace({
           <thead className="bg-muted/40 text-xs font-medium text-muted-foreground"><tr><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Stage</th><th className="px-4 py-3 text-right">Deal value</th><th className="px-4 py-3">Next action</th><th className="px-4 py-3">Updated</th><th className="px-4 py-3" /></tr></thead>
           <tbody className="divide-y divide-border">
             {filtered.map((record) => <tr key={record.contact.lead_id} className="hover:bg-muted/30">
-              <td className="px-4 py-3"><button type="button" onClick={() => selectRecord(record)} className="flex items-center gap-3 text-left"><span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-secondary-foreground">{initials(record.contact.company ?? 'B')}</span><span><span className="block font-medium">{record.contact.company ?? 'Unnamed contact'}</span><span className="block text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}</span></span></button></td>
+              <td className="px-4 py-3"><button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="flex items-center gap-3 text-left"><span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-secondary-foreground">{initials(record.contact.company ?? 'B')}</span><span><span className="block font-medium">{record.contact.company ?? 'Unnamed contact'}</span><span className="block text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}</span></span></button></td>
               <td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 text-xs"><span className={`size-1.5 rounded-full ${stageFor(record.deal?.stage ?? 'new').tone}`} />{stageFor(record.deal?.stage ?? 'new').label}</span></td>
               <td className="px-4 py-3 text-right font-medium">{currency(Number(record.deal?.deal_value ?? 0))}</td>
               <td className="px-4 py-3"><span className="block max-w-48 truncate">{record.deal?.next_action || 'No next action'}</span>{record.deal?.next_action_at && <span className="text-xs text-muted-foreground">{new Date(record.deal.next_action_at).toLocaleDateString()}</span>}</td>
               <td className="px-4 py-3 text-xs text-muted-foreground">{record.deal?.updated_at ? new Date(record.deal.updated_at).toLocaleDateString() : '—'}</td>
-              <td className="px-4 py-3"><button type="button" onClick={() => selectRecord(record)} className="text-xs font-medium text-primary hover:underline">Open</button></td>
+              <td className="px-4 py-3"><button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="text-xs font-medium text-primary hover:underline">Open prospect</button></td>
             </tr>)}
           </tbody>
         </table>
       </div>}
     </section>
 
-    {selected && <div className="fixed inset-0 z-30 flex justify-end bg-slate-950/25" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(null) }}>
-      <aside className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-background shadow-xl" role="dialog" aria-modal="true" aria-labelledby="contact-panel-title">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background/95 px-5 py-4 backdrop-blur">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Contact record</p>
-          <button type="button" onClick={() => setSelectedId(null)} className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">Close</button>
-        </div>
-        <div className="space-y-6 p-5">
-          <div className="flex items-start gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-secondary text-sm font-semibold text-secondary-foreground">{initials(selected.contact.company ?? 'B')}</span>
-            <div className="min-w-0"><h2 id="contact-panel-title" className="text-xl font-semibold">{selected.contact.company ?? 'Unnamed contact'}</h2><p className="mt-1 text-sm text-muted-foreground">{selected.contact.industry ?? 'Business'}{selected.contact.location ? ` · ${selected.contact.location}` : ''}</p></div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {selected.contact.phone && <a href={`tel:${selected.contact.phone}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-muted"><Phone className="size-3.5" />Call</a>}
-            {selected.contact.website && <a href={selected.contact.website} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-muted"><Building2 className="size-3.5" />Website</a>}
-            {selected.contact.location && <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground"><MapPin className="size-3.5" />{selected.contact.location}</span>}
-          </div>
-          <section className="rounded-lg border border-border bg-card p-4">
-            <div className="mb-4 flex items-center justify-between"><h3 className="font-semibold">Deal details</h3><span className="text-[11px] text-muted-foreground">Changes save to your pipeline</span></div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-medium">Deal stage<select value={stage} onChange={(event) => setStage(event.target.value)} className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm">{stages.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-              <label className="text-xs font-medium">Deal value (KES)<input type="number" min="0" step="1" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm" /></label>
-              <label className="text-xs font-medium sm:col-span-2">Next action<input value={nextAction} onChange={(event) => setNextAction(event.target.value)} placeholder="Call back, send proposal..." className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm" /></label>
-              <label className="text-xs font-medium sm:col-span-2">Next action due<input type="datetime-local" value={nextActionAt} onChange={(event) => setNextActionAt(event.target.value)} className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm" /></label>
-            </div>
-            <Button className="mt-4" onClick={() => void saveDetails()} disabled={busy}><Check data-icon="inline-start" />{busy ? 'Saving...' : 'Save deal'}</Button>
-          </section>
-          <section className="rounded-lg border border-border bg-card p-4">
-            <div className="flex items-center gap-2"><Activity className="size-4 text-primary" /><h3 className="font-semibold">Add a note</h3></div>
-            <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Record a conversation, decision, or useful context..." className="mt-3 min-h-20 w-full resize-y rounded-md border border-input bg-background p-3 text-sm" />
-            <Button size="sm" variant="outline" className="mt-2" onClick={() => void addNote()} disabled={busy || !note.trim()}><Plus data-icon="inline-start" />Add to timeline</Button>
-          </section>
-          {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
-          {notice && <p role="status" className="rounded-md border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
-          <ActivityTimeline leadId={selected.contact.lead_id} />
-        </div>
-      </aside>
-    </div>}
   </div>
 }
 

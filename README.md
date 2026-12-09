@@ -65,6 +65,7 @@ Add these in Vercel Project Settings → Variables for **Production** and **Prev
 - `GOOGLE_GENERATIVE_AI_API_KEY`
 - `GOOGLE_MAPS_API_KEY`
 - `ELEVENLABS_API_KEY`
+- `HUNTER_API_KEY` (optional; enables user-triggered decision-maker contact search)
 
 #### Social and storage integrations
 

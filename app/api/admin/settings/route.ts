@@ -12,6 +12,7 @@ const INTEGRATIONS = [
   { group: 'AI assistant', description: 'Briefings, outreach drafts and the workspace assistant.', required: true, vars: ['GOOGLE_GENERATIVE_AI_API_KEY'] },
   { group: 'Voice support', description: 'Spoken support assistant on the public website.', required: false, vars: ['ELEVENLABS_API_KEY'] },
   { group: 'Prospect search', description: 'Google Maps powers business discovery.', required: true, vars: ['GOOGLE_MAPS_API_KEY'] },
+  { group: 'Contact discovery', description: 'Hunter finds public decision-maker contacts for saved prospects.', required: false, vars: ['HUNTER_API_KEY'] },
   { group: 'Marketing: Meta', description: 'Facebook and Instagram connections for workspaces.', required: false, vars: ['META_APP_ID', 'META_APP_SECRET'] },
   { group: 'Marketing: LinkedIn', description: 'LinkedIn connections for workspaces.', required: false, vars: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'] },
   { group: 'File storage', description: 'Media library uploads.', required: false, vars: ['BLOB_READ_WRITE_TOKEN'] },

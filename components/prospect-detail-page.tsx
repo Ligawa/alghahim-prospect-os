@@ -1,0 +1,329 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
+import { ActivityTimeline } from '@/components/activity-timeline'
+import { Button } from '@/components/ui/button'
+
+type Prospect = {
+  lead_id: string
+  company: string
+  industry: string | null
+  location: string | null
+  website: string | null
+  phone: string | null
+  emails: string[] | null
+  contact_links: string[] | null
+  rating?: number | null
+  reviews_count?: number | null
+  maps_url?: string | null
+  status: string
+  notes: string | null
+}
+type Outcome = { stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string } | null
+type Contact = { contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null } | null
+type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; crmEnabled: boolean }
+
+const stages = [
+  ['new', 'New'],
+  ['contacted', 'Contacted'],
+  ['qualified', 'Qualified'],
+  ['proposal', 'Proposal'],
+  ['negotiation', 'Negotiation'],
+  ['won', 'Won'],
+  ['lost', 'Lost'],
+] as const
+
+const fieldClass = 'mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-ring'
+const labelClass = 'flex flex-col text-xs font-medium text-muted-foreground'
+
+function localDate(value: string | null | undefined) {
+  if (!value) return ''
+  const date = new Date(value)
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 16)
+}
+
+export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEnabled }: { prospectId: string; returnView: string; workspaceId: string; crmEnabled: boolean }) {
+  const [data, setData] = useState<PageData | null>(null)
+  const [fields, setFields] = useState({ company: '', industry: '', location: '', website: '', phone: '', emails: '', contactLinks: '', notes: '' })
+  const [deal, setDeal] = useState({ stage: 'new', value: '0', nextAction: '', dueAt: '' })
+  const [contact, setContact] = useState({ name: '', title: '', email: '', phone: '' })
+  const [replaceContact, setReplaceContact] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [savingDeal, setSavingDeal] = useState(false)
+  const [savingContact, setSavingContact] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const returnHref = returnView === 'Prospects' ? '/prospects' : `/?view=${encodeURIComponent(returnView)}`
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const params = new URLSearchParams({ workspaceId })
+      const response = await fetch(`/api/prospects/${encodeURIComponent(prospectId)}?${params}`, { cache: 'no-store' })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Prospect details could not be loaded.')
+      const next = body as PageData
+      setData(next)
+      setFields({
+        company: next.prospect.company ?? '',
+        industry: next.prospect.industry ?? '',
+        location: next.prospect.location ?? '',
+        website: next.prospect.website ?? '',
+        phone: next.prospect.phone ?? '',
+        emails: (next.prospect.emails ?? []).join('\n'),
+        contactLinks: (next.prospect.contact_links ?? []).join('\n'),
+        notes: next.prospect.notes ?? '',
+      })
+      setDeal({
+        stage: next.outcome?.stage ?? 'new',
+        value: String(next.outcome?.deal_value ?? 0),
+        nextAction: next.outcome?.next_action ?? '',
+        dueAt: localDate(next.outcome?.next_action_at),
+      })
+      setContact({
+        name: next.contact?.contact_name ?? '',
+        title: next.contact?.job_title ?? '',
+        email: next.contact?.email ?? '',
+        phone: next.contact?.phone ?? '',
+      })
+      setReplaceContact(false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Prospect details could not be loaded.')
+    } finally {
+      setLoading(false)
+    }
+  }, [prospectId, workspaceId])
+
+  useEffect(() => { void load() }, [load])
+
+  const isContactChanged = Boolean(data?.contact?.email && contact.email.trim().toLowerCase() !== data.contact.email.toLowerCase())
+  const canSaveContact = useMemo(() => Boolean(data?.saved && (contact.name.trim() || contact.title.trim() || contact.email.trim() || contact.phone.trim())), [contact, data?.saved])
+
+  async function saveToCrm() {
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      if (!data?.saved) {
+        const response = await fetch('/api/prospects/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ leadId: prospectId }),
+        })
+        const body = await response.json()
+        if (!response.ok) throw new Error(body.error ?? 'This prospect could not be added to your CRM.')
+      }
+
+      if (!crmEnabled) {
+        await load()
+        window.dispatchEvent(new Event('crm-dashboard-refresh'))
+        setNotice('Prospect saved for outreach.')
+        return
+      }
+
+      const params = new URLSearchParams({ workspaceId })
+      const response = await fetch(`/api/prospects/${encodeURIComponent(prospectId)}?${params}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          company: fields.company,
+          industry: fields.industry,
+          location: fields.location,
+          website: fields.website,
+          phone: fields.phone,
+          emails: fields.emails.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean),
+          contact_links: fields.contactLinks.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean),
+          notes: fields.notes,
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Prospect details could not be saved.')
+      await load()
+      window.dispatchEvent(new Event('crm-dashboard-refresh'))
+      setNotice('Prospect saved to your CRM with the latest details.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Prospect could not be saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveDeal() {
+    if (!data?.saved) return
+    const value = Number(deal.value)
+    if (!Number.isFinite(value) || value < 0) {
+      setError('Enter a valid deal value of zero or more.')
+      return
+    }
+    setSavingDeal(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/pipeline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId,
+          leadId: data.prospect.lead_id,
+          stage: deal.stage,
+          dealValue: value,
+          nextAction: deal.nextAction.trim() || null,
+          nextActionAt: deal.dueAt ? new Date(deal.dueAt).toISOString() : null,
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Pipeline details could not be saved.')
+      await load()
+      window.dispatchEvent(new Event('crm-dashboard-refresh'))
+      setNotice('Pipeline stage and next action updated.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Pipeline details could not be saved.')
+    } finally {
+      setSavingDeal(false)
+    }
+  }
+
+  async function saveContact() {
+    if (!data?.saved) return
+    if (isContactChanged && !replaceContact) {
+      setError('Confirm that you want to replace the current person before saving a different email.')
+      return
+    }
+    setSavingContact(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/enrichment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId,
+          leadId: data.prospect.lead_id,
+          contactName: contact.name,
+          jobTitle: contact.title,
+          email: contact.email || null,
+          phone: contact.phone,
+          emailVerified: false,
+          source: 'manual',
+          replaceExisting: replaceContact,
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Person details could not be saved.')
+      await load()
+      window.dispatchEvent(new Event('crm-dashboard-refresh'))
+      setNotice('Person contact saved. Verify their details and outreach permission before contacting them.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Person details could not be saved.')
+    } finally {
+      setSavingContact(false)
+    }
+  }
+
+  if (loading) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 p-6 dark:from-slate-950 dark:via-background dark:to-indigo-950/30"><div className="mx-auto flex max-w-5xl items-center gap-3 rounded-2xl border border-sky-200/70 bg-card/90 p-8 text-sm text-muted-foreground shadow-sm"><Loader2 className="size-4 animate-spin text-sky-600" />Loading prospect record…</div></main>
+  if (!data) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 p-6 dark:from-slate-950 dark:via-background dark:to-indigo-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm"><Link href={returnHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Back to {returnView}</Link><p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></main>
+
+  const record = data.prospect
+  return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 dark:from-slate-950 dark:via-background dark:to-indigo-950/30">
+    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-10">
+      <Link href={returnHref} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-slate-900 dark:text-sky-200 dark:hover:bg-slate-800"><ArrowLeft className="size-4" />Back to {returnView}</Link>
+      <header className="relative overflow-hidden rounded-3xl border border-sky-200/70 bg-gradient-to-br from-sky-600 via-blue-600 to-indigo-700 p-6 text-white shadow-xl shadow-blue-900/10 sm:p-8">
+        <div className="absolute -right-10 -top-20 size-64 rounded-full bg-white/10 blur-3xl" />
+        <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-100">{crmEnabled && data.saved ? 'CRM prospect record' : 'Discovered prospect'}</p>
+            <h1 className="mt-2 break-words text-3xl font-semibold tracking-tight sm:text-4xl">{record.company || 'Unnamed business'}</h1>
+            <p className="mt-2 text-sm text-sky-100">{[record.industry || 'Business', record.location].filter(Boolean).join(' · ')}</p>
+          </div>
+          <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${data.saved ? 'bg-emerald-300/20 text-emerald-50 ring-1 ring-emerald-100/30' : 'bg-amber-200/20 text-amber-50 ring-1 ring-amber-100/30'}`}>
+            {data.saved ? <CheckCircle2 className="size-3.5" /> : <Users className="size-3.5" />}{crmEnabled ? data.saved ? 'In CRM' : 'Not in CRM yet' : data.saved ? 'Saved for outreach' : 'Not saved yet'}
+          </span>
+        </div>
+        <div className="relative mt-6 flex flex-wrap gap-2">
+          {record.phone && <a href={`tel:${record.phone}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Phone className="size-3.5" />Call</a>}
+          {record.website && <a href={record.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Globe2 className="size-3.5" />Website<ExternalLink className="size-3" /></a>}
+          {record.maps_url && <a href={record.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><MapPin className="size-3.5" />Map</a>}
+          {record.rating != null && <span className="inline-flex items-center gap-2 rounded-xl bg-amber-300/20 px-3 py-2 text-xs font-medium text-amber-50 ring-1 ring-amber-100/20">★ {record.rating}{record.reviews_count ? ` · ${record.reviews_count} reviews` : ''}</span>}
+        </div>
+      </header>
+
+      {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
+      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</p>}
+
+      {crmEnabled ? <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.8fr)]">
+        <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-slate-800">
+          <div className="mb-5 flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Building2 className="size-5" /></span>
+            <div><h2 className="font-semibold">Company profile</h2><p className="text-xs text-muted-foreground">Keep the prospect details accurate for your team.</p></div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className={labelClass}>Company name<input className={fieldClass} maxLength={200} value={fields.company} onChange={(event) => setFields({ ...fields, company: event.target.value })} /></label>
+            <label className={labelClass}>Industry<input className={fieldClass} maxLength={120} value={fields.industry} onChange={(event) => setFields({ ...fields, industry: event.target.value })} /></label>
+            <label className={labelClass}>Location<input className={fieldClass} maxLength={200} value={fields.location} onChange={(event) => setFields({ ...fields, location: event.target.value })} /></label>
+            <label className={labelClass}>Website<input className={fieldClass} maxLength={2048} placeholder="https://example.com" value={fields.website} onChange={(event) => setFields({ ...fields, website: event.target.value })} /></label>
+            <label className={labelClass}>Business phone<input className={fieldClass} maxLength={80} value={fields.phone} onChange={(event) => setFields({ ...fields, phone: event.target.value })} /></label>
+            <label className={labelClass}>Business emails<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One email per line" value={fields.emails} onChange={(event) => setFields({ ...fields, emails: event.target.value })} /></label>
+            <label className={`${labelClass} sm:col-span-2`}>Contact links<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One URL per line" value={fields.contactLinks} onChange={(event) => setFields({ ...fields, contactLinks: event.target.value })} /></label>
+            <label className={`${labelClass} sm:col-span-2`}>CRM notes<textarea maxLength={5000} className="mt-1.5 min-h-28 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="Add context, qualification notes, or a useful next step..." value={fields.notes} onChange={(event) => setFields({ ...fields, notes: event.target.value })} /></label>
+          </div>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <Button onClick={() => void saveToCrm()} disabled={saving}><Save data-icon="inline-start" />{saving ? 'Saving…' : data.saved ? 'Save changes' : 'Add to CRM'}</Button>
+            {!data.saved && <span className="text-xs text-muted-foreground">Saving adds the prospect to Companies and Pipeline.</span>}
+          </div>
+        </section>
+
+        <div className="space-y-5">
+          <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm dark:border-indigo-950 dark:from-indigo-950/30 dark:to-card sm:p-6">
+            <div className="mb-5 flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200"><CheckCircle2 className="size-5" /></span>
+              <div><h2 className="font-semibold">Pipeline management</h2><p className="text-xs text-muted-foreground">Track ownership and the next move.</p></div>
+            </div>
+            {!data.saved ? <p className="rounded-xl border border-dashed border-indigo-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-indigo-900 dark:bg-slate-900/60">Add this prospect to the CRM to manage its stage, value, and follow-up.</p> : <div className="space-y-3">
+              <label className={labelClass}>Deal stage<select className={fieldClass} value={deal.stage} onChange={(event) => setDeal({ ...deal, stage: event.target.value })}>{stages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+              <label className={labelClass}>Deal value (KES)<input type="number" min="0" step="1" className={fieldClass} value={deal.value} onChange={(event) => setDeal({ ...deal, value: event.target.value })} /></label>
+              <label className={labelClass}>Next action<input className={fieldClass} maxLength={500} placeholder="Call, send proposal…" value={deal.nextAction} onChange={(event) => setDeal({ ...deal, nextAction: event.target.value })} /></label>
+              <label className={labelClass}>Due date<input type="datetime-local" className={fieldClass} value={deal.dueAt} onChange={(event) => setDeal({ ...deal, dueAt: event.target.value })} /></label>
+              <Button className="w-full bg-indigo-600 text-white hover:bg-indigo-700" onClick={() => void saveDeal()} disabled={savingDeal}>{savingDeal ? 'Updating…' : 'Update pipeline'}</Button>
+            </div>}
+          </section>
+
+          <section className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-white p-5 shadow-sm dark:border-emerald-950 dark:from-emerald-950/25 dark:to-card sm:p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200"><Users className="size-5" /></span>
+              <div><h2 className="font-semibold">Person contact</h2><p className="text-xs text-muted-foreground">Save a decision-maker for this company.</p></div>
+            </div>
+            {!data.saved ? <p className="text-sm text-muted-foreground">Add this company to the CRM before saving a person contact.</p> : <div className="space-y-3">
+              <label className={labelClass}>Full name<input className={fieldClass} maxLength={120} value={contact.name} onChange={(event) => setContact({ ...contact, name: event.target.value })} /></label>
+              <label className={labelClass}>Job title<input className={fieldClass} maxLength={120} value={contact.title} onChange={(event) => setContact({ ...contact, title: event.target.value })} /></label>
+              <label className={labelClass}>Email<input type="email" className={fieldClass} maxLength={254} value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} /></label>
+              <label className={labelClass}>Phone<input className={fieldClass} maxLength={80} value={contact.phone} onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></label>
+              {isContactChanged && <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"><input type="checkbox" className="mt-1" checked={replaceContact} onChange={(event) => setReplaceContact(event.target.checked)} />Replace the currently saved person contact with these details.</label>}
+              <p className="text-[11px] leading-5 text-muted-foreground">Saved email addresses are unverified. Confirm the contact and outreach permission before sending.</p>
+              <Button variant="outline" className="w-full border-emerald-300 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-200 dark:hover:bg-emerald-950" onClick={() => void saveContact()} disabled={savingContact || !canSaveContact}>{savingContact ? 'Saving contact…' : data.contact ? 'Update person contact' : 'Add person contact'}</Button>
+              {data.contact?.source && <p className="text-[10px] text-muted-foreground">Source: {data.contact.source}</p>}
+            </div>}
+          </section>
+        </div>
+      </div> : <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-slate-800">
+        <div className="mb-5 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Building2 className="size-5" /></span><div><h2 className="font-semibold">Prospect details</h2><p className="text-xs text-muted-foreground">Save a prospect to keep it available for outreach. CRM management is turned off for this workspace.</p></div></div>
+        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+          <div><dt className="text-xs font-medium text-muted-foreground">Location</dt><dd className="mt-1">{record.location || 'Not listed'}</dd></div>
+          <div><dt className="text-xs font-medium text-muted-foreground">Phone</dt><dd className="mt-1">{record.phone ? <a href={`tel:${record.phone}`} className="text-primary hover:underline">{record.phone}</a> : 'Not listed'}</dd></div>
+          <div><dt className="text-xs font-medium text-muted-foreground">Website</dt><dd className="mt-1">{record.website ? <a href={record.website} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{record.website}</a> : 'Not listed'}</dd></div>
+          <div><dt className="text-xs font-medium text-muted-foreground">Email</dt><dd className="mt-1">{record.emails?.length ? record.emails.map((email) => <a key={email} href={`mailto:${email}`} className="mr-3 break-all text-primary hover:underline">{email}</a>) : 'Not listed'}</dd></div>
+        </dl>
+        <div className="mt-5"><Button onClick={() => void saveToCrm()} disabled={saving || data.saved}><Save data-icon="inline-start" />{saving ? 'Saving…' : data.saved ? 'Saved for outreach' : 'Save prospect'}</Button></div>
+      </section>}
+
+      {crmEnabled && data.saved && <section className="rounded-2xl border border-violet-100 bg-card p-5 shadow-sm dark:border-violet-950 sm:p-6">
+        <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-200"><Mail className="size-5" /></span><div><h2 className="font-semibold">Activity timeline</h2><p className="text-xs text-muted-foreground">Notes and interactions for this prospect.</p></div></div>
+        <ActivityTimeline leadId={record.lead_id} />
+      </section>}
+    </div>
+  </main>
+}

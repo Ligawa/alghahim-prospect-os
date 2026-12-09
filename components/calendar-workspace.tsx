@@ -21,6 +21,12 @@ const eventLabels: Record<CalendarEvent['event_type'], string> = {
   follow_up: 'Follow-up',
   other: 'Other',
 }
+const eventColors: Record<CalendarEvent['event_type'], string> = {
+  meeting: 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200',
+  call: 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200',
+  follow_up: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200',
+  other: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200',
+}
 
 function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -231,7 +237,7 @@ export function CalendarWorkspace({
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Work management</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-sky-700 dark:text-sky-300">Work management</p>
         <h2 className="mt-1 text-2xl font-semibold tracking-tight">Calendar</h2>
         <p className="mt-1 text-sm text-muted-foreground">Keep customer meetings and follow-ups visible to your workspace.</p>
       </div>
@@ -265,7 +271,7 @@ export function CalendarWorkspace({
     </form>}
 
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]">
-      <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50/80 via-card to-indigo-50/60 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-card dark:to-indigo-950/20">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2"><CalendarDays className="size-4 text-primary" /><h3 className="text-sm font-semibold">{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3></div>
           <div className="flex gap-1">
@@ -291,16 +297,16 @@ export function CalendarWorkspace({
         {!workspaceId && <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">Select or create a workspace to use its calendar.</p>}
       </section>
 
-      <section className="rounded-lg border border-border bg-card">
+      <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-card to-violet-50/50 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-card dark:to-violet-950/20">
         <div className="border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold">{new Date(`${selectedDay}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</p>
         </div>
         <div className="max-h-[34rem] space-y-2 overflow-y-auto p-3">
           {selectedEvents.length === 0 && !loading && <p className="py-8 text-center text-sm text-muted-foreground">No events scheduled for this day.</p>}
-          {selectedEvents.map((event) => <article key={event.id} className="rounded-md border border-border p-3">
+          {selectedEvents.map((event) => <article key={event.id} className={`rounded-xl border p-3 ${eventColors[event.event_type]}`}>
             <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0"><span className="text-[10px] font-semibold uppercase tracking-wide text-primary">{eventLabels[event.event_type]}</span><h4 className="mt-1 break-words text-sm font-medium">{event.title}</h4></div>
+              <div className="min-w-0"><span className="text-[10px] font-semibold uppercase tracking-wide">{eventLabels[event.event_type]}{event.source !== 'calendar' ? ` · ${event.source}` : ''}</span><h4 className="mt-1 break-words text-sm font-medium text-foreground">{event.title}</h4></div>
               {event.source === 'calendar' && <Button variant="ghost" size="icon-sm" aria-label={`Delete ${event.title}`} disabled={deletingId === event.id} onClick={() => void deleteEvent(event.id)}><Trash2 className="size-4 text-muted-foreground" /></Button>}
             </div>
             <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Clock3 className="size-3.5" />{formatTime(event.starts_at)}–{formatTime(event.ends_at)}</p>

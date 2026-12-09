@@ -1,37 +1,71 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
+import { authorizeWorkspace } from '@/lib/workspace-authorization'
 
 const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
 
-export async function GET() {
-  const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+async function crmAccessError(service: Awaited<ReturnType<typeof createServerClient>>, workspaceId: string) {
+  const { data: workspace, error } = await service.from('workspaces').select('crm_enabled').eq('id', workspaceId).maybeSingle()
+  if (error) {
+    console.error('[pipeline] workspace module lookup failed', error)
+    const schemaMissing = error.code === '42703' || error.code === 'PGRST204'
+    return NextResponse.json({
+      error: schemaMissing
+        ? 'CRM module settings are not set up yet. Apply the optional CRM foundation migration, then reload.'
+        : 'Workspace CRM settings could not be loaded.',
+    }, { status: schemaMissing ? 503 : 500 })
+  }
+  if (!workspace) return NextResponse.json({ error: 'Workspace not found.' }, { status: 404 })
+  if (workspace.crm_enabled === false) return NextResponse.json({ error: 'Enable CRM for this workspace to manage its pipeline.' }, { status: 403 })
+  return null
+}
+
+export async function GET(request: Request) {
+  const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
+  if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
+  const auth = await authorizeWorkspace(workspaceId)
+  if ('response' in auth) return auth.response
+  const moduleError = await crmAccessError(auth.service, workspaceId)
+  if (moduleError) return moduleError
+  const user = auth.user
   const [{ data: outcomes }, { data: tasks }, { data: scores }] = await Promise.all([
-    supabase.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
-    supabase.from('tasks').select('id, lead_id, title, status, priority, due_at').eq('assigned_to', user.id).not('status', 'in', '(completed,done)').order('due_at', { ascending: true }).limit(50),
-    supabase.from('lead_scores').select('lead_id, score, qualification, reasons').eq('user_id', user.id).order('score', { ascending: false }).limit(50),
+    auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
+    auth.service.from('tasks').select('id, lead_id, title, status, priority, due_at').eq('assigned_to', user.id).not('status', 'in', '(completed,done)').order('due_at', { ascending: true }).limit(50),
+    auth.service.from('lead_scores').select('lead_id, score, qualification, reasons').eq('user_id', user.id).order('score', { ascending: false }).limit(50),
   ])
   const nextActions = (outcomes ?? []).filter((item) => item.next_action || item.next_action_at).slice(0, 20)
   return NextResponse.json({ nextActions, tasks: tasks ?? [], scores: scores ?? [] })
 }
 
 export async function POST(request: Request) {
-  const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
-  const body = await request.json()
-  const dealValue = Number(body.dealValue ?? 0)
-  if (typeof body.leadId !== 'string' || !body.leadId) return NextResponse.json({ error: 'Lead id is required.' }, { status: 400 })
-  if (typeof body.stage !== 'string' || !STAGES.has(body.stage)) return NextResponse.json({ error: 'Choose a valid pipeline stage.' }, { status: 400 })
+  const body: unknown = await request.json().catch(() => null)
+  if (!isRecord(body)) return NextResponse.json({ error: 'Pipeline details are required.' }, { status: 400 })
+  const input = body
+  const workspaceId = typeof input.workspaceId === 'string' ? input.workspaceId.trim() : ''
+  if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
+  const auth = await authorizeWorkspace(workspaceId)
+  if ('response' in auth) return auth.response
+  const moduleError = await crmAccessError(auth.service, workspaceId)
+  if (moduleError) return moduleError
+  const user = auth.user
+  const dealValue = Number(input.dealValue ?? 0)
+  if (typeof input.leadId !== 'string' || !input.leadId) return NextResponse.json({ error: 'Lead id is required.' }, { status: 400 })
+  if (typeof input.stage !== 'string' || !STAGES.has(input.stage)) return NextResponse.json({ error: 'Choose a valid pipeline stage.' }, { status: 400 })
   if (!Number.isFinite(dealValue) || dealValue < 0) return NextResponse.json({ error: 'Deal value must be zero or more.' }, { status: 400 })
-  if (body.nextAction != null && typeof body.nextAction !== 'string') return NextResponse.json({ error: 'Next action must be text.' }, { status: 400 })
-  if (body.nextActionAt != null && (typeof body.nextActionAt !== 'string' || !Number.isFinite(Date.parse(body.nextActionAt)))) {
+  if (input.nextAction != null && typeof input.nextAction !== 'string') return NextResponse.json({ error: 'Next action must be text.' }, { status: 400 })
+  if (input.nextActionAt != null && (typeof input.nextActionAt !== 'string' || !Number.isFinite(Date.parse(input.nextActionAt)))) {
     return NextResponse.json({ error: 'Next action date is invalid.' }, { status: 400 })
   }
-  const payload = { lead_id: body.leadId, user_id: user.id, stage: body.stage, deal_value: dealValue, source: body.source ?? null, next_action: body.nextAction ?? null, next_action_at: body.nextActionAt ?? null, lost_reason: body.lostReason ?? null, updated_at: new Date().toISOString() }
-  const { data, error } = await supabase.from('lead_outcomes').upsert(payload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, source, next_action, next_action_at, updated_at').single()
+  const { data: savedLead, error: savedLeadError } = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
+  if (savedLeadError) return NextResponse.json({ error: 'Could not verify this prospect belongs to your CRM.' }, { status: 500 })
+  if (!savedLead) return NextResponse.json({ error: 'Save this prospect to your workspace before adding it to the pipeline.' }, { status: 404 })
+  const payload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
+  const { data, error } = await auth.service.from('lead_outcomes').upsert(payload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, source, next_action, next_action_at, updated_at').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await supabase.from('activity_events').insert({ lead_id: body.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${payload.stage}`, stage: payload.stage, deal_value: payload.deal_value, actor_id: user.id } })
+  await auth.service.from('activity_events').insert({ lead_id: input.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${payload.stage}`, stage: payload.stage, deal_value: payload.deal_value, actor_id: user.id } })
   return NextResponse.json({ outcome: data })
 }

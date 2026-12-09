@@ -34,12 +34,21 @@ export async function GET() {
     const domainMembership = Array.isArray(membership) ? membership.find((item) => workspaceSlug(String((item as { workspaces?: { name?: string } }).workspaces?.name ?? '')) === domainSlug) : null
     const workspaceId = domainMembership?.workspace_id ?? (Array.isArray(membership) ? membership[0]?.workspace_id : (membership as { workspace_id?: string } | null)?.workspace_id)
     if (!workspaceId) return NextResponse.json({ error: 'Join a workspace to load dashboard data.' }, { status: 403 })
-    const { data: workspace } = await supabase.from('workspaces').select('id, name, industry, description').eq('id', workspaceId).maybeSingle()
+    const { data: workspace, error: workspaceError } = await supabase.from('workspaces').select('id, name, company_name, industry, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled').eq('id', workspaceId).maybeSingle()
+    if (workspaceError) {
+      console.error('[dashboard] workspace settings lookup failed', workspaceError)
+      const schemaMissing = workspaceError.code === '42703' || workspaceError.code === 'PGRST204'
+      return NextResponse.json({
+        error: schemaMissing
+          ? 'Workspace module settings are not set up yet. Apply the optional CRM foundation migration, then reload.'
+          : 'Workspace details could not be loaded.',
+      }, { status: schemaMissing ? 503 : 500 })
+    }
     const focusUser = { id: user.id, email: user.email, role: user.app_metadata?.role ?? 'sdr', displayName: user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? '' }
     const { data: discoveries, error: discoveryError } = await supabase.from('prospect_discoveries').select('lead_id').eq('user_id', user.id).eq('workspace_id', workspaceId)
     if (discoveryError) throw discoveryError
     const discoveredLeadIds = [...new Set((discoveries ?? []).map((row) => row.lead_id))]
-    const [leads, savedRows, tasks, drafts, activity, members, scores, outcomes] = await Promise.all([
+    const [leads, savedRows, tasks, drafts, activity, members, scores, outcomes, contacts] = await Promise.all([
       supabase.from('leads').select('id, place_id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').in('id', discoveredLeadIds.length ? discoveredLeadIds : ['00000000-0000-0000-0000-000000000000']).order('updated_at', { ascending: false }).limit(100),
       getAllSavedProspects(supabase, user.id),
       supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, created_by, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').or(`workspace_id.eq.${workspaceId},assigned_to.eq.${user.id},created_by.eq.${user.id}`).order('due_at', { ascending: true }).limit(100),
@@ -48,8 +57,9 @@ export async function GET() {
       supabase.from('workspace_members').select('user_id, role, created_at').eq('workspace_id', workspaceId).order('created_at', { ascending: true }),
       supabase.from('lead_scores').select('lead_id, score, qualification, reasons, updated_at').eq('user_id', user.id).order('score', { ascending: false }).limit(100),
       supabase.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).limit(100),
+      supabase.from('contact_enrichment').select('lead_id, contact_name, job_title, email, phone, email_verified, source, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(500),
     ])
-    const error = [leads, tasks, drafts, activity, members, scores, outcomes].find((result) => result.error)?.error
+    const error = [leads, tasks, drafts, activity, members, scores, outcomes, contacts].find((result) => result.error)?.error
     if (error) throw error
     const { data: authUsers, error: authUsersError } = await createServiceClient().auth.admin.listUsers({ perPage: 1000 })
     if (authUsersError) throw authUsersError
@@ -59,7 +69,7 @@ export async function GET() {
     })
     return NextResponse.json({
       workspace, focusUser,
-      leads: leads.data ?? [], savedLeads: savedRows, scores: scores.data ?? [], outcomes: outcomes.data ?? [], tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [], members: memberDetails,
+      leads: leads.data ?? [], savedLeads: savedRows, contacts: contacts.data ?? [], scores: scores.data ?? [], outcomes: outcomes.data ?? [], tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [], members: memberDetails,
       metrics: { businesses: leads.data?.length ?? 0, saved: savedRows.length, openTasks: (tasks.data ?? []).filter((task) => !['done', 'completed'].includes(task.status)).length, completedTasks: (tasks.data ?? []).filter((task) => ['done', 'completed'].includes(task.status)).length, completionRate: (tasks.data?.length ?? 0) ? Math.round(((tasks.data ?? []).filter((task) => ['done', 'completed'].includes(task.status)).length / (tasks.data?.length ?? 1)) * 100) : 0, overdueTasks: (tasks.data ?? []).filter((task) => task.due_at && new Date(task.due_at) < new Date() && !['done', 'completed'].includes(task.status)).length, unassignedTasks: (tasks.data ?? []).filter((task) => !task.assigned_to && !['done', 'completed'].includes(task.status)).length, prospectsWithoutNextStep: savedRows.filter((row) => !(tasks.data ?? []).some((task) => task.lead_id === row.lead_id && !['done', 'completed'].includes(task.status))).length, drafts: (drafts.data ?? []).filter((draft) => draft.status === 'draft').length },
       reports: { taskTypes: Object.entries((tasks.data ?? []).reduce<Record<string, number>>((counts, task) => { const type = task.task_type || 'internal'; counts[type] = (counts[type] || 0) + 1; return counts }, {})), activityByType: Object.entries((activity.data ?? []).reduce<Record<string, number>>((counts, event) => { counts[event.event_type] = (counts[event.event_type] || 0) + 1; return counts }, {})), recentActivity: activity.data?.length ?? 0, outreachDrafts: drafts.data?.length ?? 0 },
     })

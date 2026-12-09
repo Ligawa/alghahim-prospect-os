@@ -7,12 +7,21 @@ export async function GET() {
   const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
-  const { data: memberships, error: membershipError } = await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id)
+  const { data: memberships, error: membershipError } = await supabase.from('workspace_members').select('workspace_id, role').eq('user_id', user.id)
   if (membershipError) return NextResponse.json({ error: membershipError.message }, { status: 500 })
   const workspaceIds = (memberships ?? []).map((membership) => membership.workspace_id)
-  const { data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, created_at, updated_at').in('id', workspaceIds.length ? workspaceIds : ['00000000-0000-0000-0000-000000000000']).order('created_at', { ascending: true })
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ workspaces: data ?? [] })
+  const { data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled, created_at, updated_at').in('id', workspaceIds.length ? workspaceIds : ['00000000-0000-0000-0000-000000000000']).order('created_at', { ascending: true })
+  if (error) {
+    console.error('[workspaces] list failed', error)
+    const schemaMissing = error.code === '42703' || error.code === 'PGRST204'
+    return NextResponse.json({
+      error: schemaMissing
+        ? 'Workspace module settings are not set up yet. Apply the optional CRM foundation migration, then reload.'
+        : 'Workspace settings could not be loaded.',
+    }, { status: schemaMissing ? 503 : 500 })
+  }
+  const roleByWorkspace = new Map((memberships ?? []).map((membership) => [membership.workspace_id, membership.role]))
+  return NextResponse.json({ workspaces: (data ?? []).map((workspace) => ({ ...workspace, role: roleByWorkspace.get(workspace.id) ?? null })) })
 }
 
 export async function POST(request: Request) {
@@ -33,5 +42,5 @@ export async function POST(request: Request) {
   const { error: memberError } = await supabase.from('workspace_members').insert({ workspace_id: data.id, user_id: user.id, role: 'workspace_admin' })
   if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
   await recordAuditEvent(createServiceClient(), { actorId: user.id, workspaceId: data.id, eventType: 'workspace_created', metadata: { workspaceName: data.name, companyName: data.company_name } })
-  return NextResponse.json({ workspace: data }, { status: 201 })
+  return NextResponse.json({ workspace: { ...data, role: 'workspace_admin' } }, { status: 201 })
 }

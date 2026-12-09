@@ -1,7 +1,7 @@
 'use client'
 
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
-import { Activity, ArrowUpRight, BadgeCheck, Building2, CheckCircle2, CircleDollarSign, Clock3, MapPin, Search, Target, Users } from 'lucide-react'
+import { Activity, ArrowUpRight, BadgeCheck, Building2, CheckCircle2, CircleDollarSign, Clock3, Mail, MapPin, Search, Target, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 type Lead = {
@@ -110,7 +110,7 @@ function MetricCard({ title, value, caption, icon: Icon, tone }: { title: string
   </article>
 }
 
-export function SalesDashboard({ data, onNavigate }: { data: DashboardData | null; onNavigate: (view: 'CRM' | 'Prospects' | 'Tasks' | 'Team' | 'Reports') => void }) {
+export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = true }: { data: DashboardData | null; onNavigate: (view: 'CRM' | 'Prospects' | 'Tasks' | 'Team' | 'Reports') => void; onOpenProspect: (leadId: string) => void; crmEnabled?: boolean }) {
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
   const [searchResults, setSearchResults] = useState<Lead[] | null>(null)
@@ -264,8 +264,8 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
         <p className="mt-1 text-sm text-muted-foreground">Pipeline health and business discovery, together.</p>
       </div>
       <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => onNavigate('CRM')}>Open CRM<ArrowUpRight data-icon="inline-end" /></Button>
-        <Button size="sm" variant="outline" onClick={() => onNavigate('Reports')}>Reports</Button>
+        {crmEnabled && <Button size="sm" variant="outline" onClick={() => onNavigate('CRM')}>Open CRM<ArrowUpRight data-icon="inline-end" /></Button>}
+        {crmEnabled && <Button size="sm" variant="outline" onClick={() => onNavigate('Reports')}>Reports</Button>}
       </div>
     </div>
 
@@ -293,11 +293,14 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
               <p className="truncate text-sm font-medium">{lead.company}</p>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{lead.industry || 'Business'}{lead.location ? ` · ${lead.location}` : ''}</p>
             </div>
-            {isSaved
-              ? <span className="shrink-0 text-xs font-medium text-emerald-700">In CRM</span>
-              : <Button size="sm" variant="outline" disabled={Boolean(savingId)} onClick={() => void saveLead(lead)}>{savingId === lead.id ? 'Saving...' : 'Save'}</Button>}
+            <div className="flex shrink-0 items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => onOpenProspect(lead.id)}>Open</Button>
+              {isSaved
+                ? <span className="text-xs font-medium text-emerald-700">{crmEnabled ? 'In CRM' : 'Saved'}</span>
+                : <Button size="sm" variant="outline" disabled={Boolean(savingId)} onClick={() => void saveLead(lead)}>{savingId === lead.id ? 'Saving...' : 'Save'}</Button>}
+            </div>
           </article>
-        }) : <p className="text-sm text-muted-foreground md:col-span-3">{searchResults ? 'No matching prospects yet. Try a broader search.' : 'Run a search to find businesses to add to your CRM.'}</p>}
+        }) : <p className="text-sm text-muted-foreground md:col-span-3">{searchResults ? 'No matching prospects yet. Try a broader search.' : `Run a search to find businesses${crmEnabled ? ' to add to your CRM' : ''}.`}</p>}
       </div>
       {searchResults && resultPageCount > 1 && <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
         <p className="text-xs text-muted-foreground">Showing {resultsPage * 3 + 1}–{Math.min(resultsPage * 3 + visibleLeads.length, searchResults.length)} of {searchResults.length}</p>
@@ -308,16 +311,21 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
       </div>}
     </Panel>
 
-    <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Sales performance metrics">
+    {crmEnabled ? <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Sales performance metrics">
       <MetricCard title="New prospects" value={String(data?.metrics.businesses ?? 0)} caption="Discovered in your workspace" icon={Building2} tone="#3972e6" />
       <MetricCard title="Opportunities" value={String(activeDeals.length)} caption="Saved contacts still in progress" icon={Target} tone="#22a88a" />
       <MetricCard title="Pipeline value" value={money(pipelineValue)} caption="Open opportunities" icon={CircleDollarSign} tone="#8f58bd" />
       <MetricCard title="Won opportunities" value={String(wonDeals.length)} caption={`${money(wonValue)} closed revenue`} icon={BadgeCheck} tone="#1eaa8b" />
       <MetricCard title="Win rate" value={`${winRate}%`} caption={`${closedCount} closed opportunities`} icon={CheckCircle2} tone="#e8ad16" />
       <MetricCard title="Average deal size" value={money(averageDeal)} caption={`${valuedDeals.length} deals with a value`} icon={CircleDollarSign} tone="#eb853d" />
-    </section>
+    </section> : <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Prospecting and outreach metrics">
+      <MetricCard title="New prospects" value={String(data?.metrics.businesses ?? 0)} caption="Discovered in your workspace" icon={Building2} tone="#3972e6" />
+      <MetricCard title="Saved prospects" value={String(data?.metrics.saved ?? 0)} caption="Available for outreach" icon={Users} tone="#22a88a" />
+      <MetricCard title="Draft emails" value={String(data?.metrics.drafts ?? 0)} caption="Ready for review" icon={Mail} tone="#8f58bd" />
+      <MetricCard title="Recent activity" value={String(data?.activity.length ?? 0)} caption="Latest workspace events" icon={Activity} tone="#eb853d" />
+    </section>}
 
-    <div className="grid gap-3 xl:grid-cols-[1.1fr_1.1fr_.8fr]">
+    {crmEnabled && <div className="grid gap-3 xl:grid-cols-[1.1fr_1.1fr_.8fr]">
       <Panel title="Pipeline analysis" action={<button type="button" onClick={() => onNavigate('CRM')} className="text-xs font-medium text-primary hover:underline">View pipeline</button>}>
         <div className="space-y-2.5">
           {byStage.map((stage) => {
@@ -362,9 +370,9 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
         </div>
         {!closedCount && <p className="text-center text-xs text-muted-foreground">Close a deal to start measuring conversion.</p>}
       </Panel>
-    </div>
+    </div>}
 
-    <div className="grid gap-3 xl:grid-cols-[.9fr_1.1fr_1fr]">
+    <div className={`grid gap-3 ${crmEnabled ? 'xl:grid-cols-[.9fr_1.1fr_1fr]' : 'xl:grid-cols-2'}`}>
       <Panel title="Prospecting by industry" action={<button type="button" onClick={() => onNavigate('Prospects')} className="text-xs font-medium text-primary hover:underline">Explore</button>}>
         {topIndustries.length ? <div className="space-y-3">
           {topIndustries.map(([industry, count], index) => <div key={industry}>
@@ -375,7 +383,7 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
         </div> : <EmptyState text="Search for businesses to see your prospect mix." />}
       </Panel>
 
-      <Panel title="Team activity" action={<button type="button" onClick={() => onNavigate('Team')} className="text-xs font-medium text-primary hover:underline">Team</button>}>
+      {crmEnabled && <Panel title="Team activity" action={<button type="button" onClick={() => onNavigate('Team')} className="text-xs font-medium text-primary hover:underline">Team</button>}>
         {(data?.members ?? []).length ? <div className="overflow-x-auto">
           <table className="w-full min-w-[380px] text-left text-xs">
             <thead className="text-[10px] uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2 font-medium">Owner</th><th className="pb-2 font-medium">Open</th><th className="pb-2 font-medium">Done</th><th className="pb-2 font-medium">Overdue</th></tr></thead>
@@ -394,13 +402,13 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
             </tbody>
           </table>
         </div> : <EmptyState text="Team assignments will appear here when members join." />}
-      </Panel>
+      </Panel>}
 
       <Panel title="Recent activity">
-        <div className="mb-3 flex items-center justify-between rounded-md bg-muted/50 px-3 py-2">
+        {crmEnabled && <div className="mb-3 flex items-center justify-between rounded-md bg-muted/50 px-3 py-2">
           <span className="inline-flex items-center gap-2 text-xs"><Clock3 className="size-3.5 text-muted-foreground" />Overdue follow-ups</span>
           <span className={`rounded px-2 py-0.5 text-xs font-semibold ${(data?.metrics.overdueTasks ?? 0) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>{data?.metrics.overdueTasks ?? 0}</span>
-        </div>
+        </div>}
         {data?.activity.length ? <div className="space-y-2.5">
           {data.activity.slice(0, 4).map((item) => <div key={item.id} className="flex gap-2.5">
             <Activity className="mt-0.5 size-3.5 shrink-0 text-primary" />
@@ -410,14 +418,14 @@ export function SalesDashboard({ data, onNavigate }: { data: DashboardData | nul
       </Panel>
     </div>
 
-    <div className="grid gap-3 lg:grid-cols-2">
+    {crmEnabled && <div className="grid gap-3 lg:grid-cols-2">
       <Panel title="Top won opportunities" action={<span className="text-xs text-muted-foreground">{wonDeals.length} won</span>}>
-        <DealTable records={wonDeals.slice(0, 4)} empty="Won deals will appear here when a contact reaches the Won stage." />
+        <DealTable records={wonDeals.slice(0, 4)} empty="Won deals will appear here when a contact reaches the Won stage." onOpenProspect={onOpenProspect} />
       </Panel>
       <Panel title="Top lost opportunities" action={<span className="text-xs text-muted-foreground">{lostDeals.length} lost</span>}>
-        <DealTable records={lostDeals.slice(0, 4)} empty="Lost deals will appear here for review." />
+        <DealTable records={lostDeals.slice(0, 4)} empty="Lost deals will appear here for review." onOpenProspect={onOpenProspect} />
       </Panel>
-    </div>
+    </div>}
 
     <Panel title="Last 12 activity events by day">
       <div className="flex h-24 items-end gap-2 sm:gap-4">
@@ -435,14 +443,14 @@ function Legend({ color, label, value }: { color: string; label: string; value: 
   return <div className="flex items-center gap-2.5"><span className="size-2 rounded-sm" style={{ backgroundColor: color }} /><span className="text-muted-foreground">{label}</span><span className="font-medium text-foreground">{value}</span></div>
 }
 
-function DealTable({ records, empty }: { records: { lead: SavedLead; deal: Deal | null }[]; empty: string }) {
+function DealTable({ records, empty, onOpenProspect }: { records: { lead: SavedLead; deal: Deal | null }[]; empty: string; onOpenProspect: (leadId: string) => void }) {
   if (!records.length) return <p className="py-4 text-xs text-muted-foreground">{empty}</p>
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[340px] text-left text-xs">
       <thead className="text-[10px] uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2 font-medium">Company</th><th className="pb-2 font-medium">Industry</th><th className="pb-2 text-right font-medium">Value</th><th className="pb-2 text-right font-medium">Updated</th></tr></thead>
       <tbody className="divide-y divide-border">
         {records.map(({ lead, deal }) => <tr key={lead.lead_id}>
-          <td className="max-w-40 truncate py-2.5 pr-2 font-medium">{lead.company || 'Business'}</td>
+          <td className="max-w-40 truncate py-2.5 pr-2 font-medium"><button type="button" className="truncate text-left hover:text-primary" onClick={() => onOpenProspect(lead.lead_id)}>{lead.company || 'Business'}</button></td>
           <td className="max-w-32 truncate py-2.5 pr-2 text-muted-foreground">{lead.industry || '—'}</td>
           <td className="whitespace-nowrap py-2.5 text-right">{money(Number(deal?.deal_value ?? 0))}</td>
           <td className="whitespace-nowrap py-2.5 text-right text-muted-foreground">{deal?.updated_at ? new Date(deal.updated_at).toLocaleDateString() : '—'}</td>
