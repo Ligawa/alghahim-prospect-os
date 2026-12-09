@@ -46,6 +46,14 @@ export function sanitizeSearchTerm(value: string) {
   return value.replace(/[,()%*_\\:."']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
 }
 
+export function searchLocationTerms(value: string) {
+  return value
+    .split(/[;,|]+/)
+    .flatMap((part) => sanitizeSearchTerm(part).split(/\s+/))
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
 export function normalizeWebsite(value: string) {
   const trimmed = value.trim()
   if (!trimmed) return ''
@@ -80,29 +88,36 @@ export function leadRowFromListing(listing: BusinessListing) {
 /** Approved directory businesses matching a lead search, shaped like the Google Places results. */
 export async function searchDirectoryLeads(service: SupabaseClient, query: string, location: string) {
   const term = sanitizeSearchTerm(query)
-  const place = sanitizeSearchTerm(location)
-  if (!term || !place) return []
+  const placeTerms = searchLocationTerms(location)
+  if (!term || !placeTerms.length) return []
 
-  const { data: listings, error } = await service
+  let search = service
     .from('business_listings')
     .select('id, business_name, category, description, town, country, address, phone, email, website, lead_id')
     .eq('status', 'approved')
     .or(`business_name.ilike.%${term}%,category.ilike.%${term}%,description.ilike.%${term}%`)
-    .or(`town.ilike.%${place}%,country.ilike.%${place}%,address.ilike.%${place}%`)
+
+  for (const placeTerm of placeTerms) {
+    search = search.or(`town.ilike.%${placeTerm}%,country.ilike.%${placeTerm}%,address.ilike.%${placeTerm}%`)
+  }
+
+  const { data: listings, error } = await search
     .order('created_at', { ascending: false })
     .limit(20)
+    .abortSignal(AbortSignal.timeout(6000))
 
   if (error) {
-    console.error('[v0] directory search failed', error)
-    return []
+    console.error('[v0] directory search failed', { code: error.code, message: error.message })
+    throw new Error('Business directory search failed.')
   }
 
   return (listings ?? []).map((listing) => ({
     id: directoryPlaceId(listing.id),
+    place_id: directoryPlaceId(listing.id),
     company: listing.business_name,
     industry: listing.category,
     location: listing.address || `${listing.town}, ${listing.country}`,
-    website: listing.website ?? '',
+    website: normalizeWebsite(listing.website ?? ''),
     phone: listing.phone ?? '',
     emails: [listing.email],
     contactLinks: [] as string[],

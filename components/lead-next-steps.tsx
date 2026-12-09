@@ -15,7 +15,9 @@ export function LeadNextSteps({ lead, reason, onReason, dueAt, onDueAt, onDraft,
   const [emailBusy, setEmailBusy] = useState(false)
   const [emailNotice, setEmailNotice] = useState('')
 
-  useEffect(() => { fetch(`/api/prospects/save?leadId=${encodeURIComponent(lead.id)}`).then((response) => response.ok ? response.json() : null).then((body) => { if (Array.isArray(body?.emails)) setEmails(body.emails) }).catch(() => undefined) }, [lead.id])
+  useEffect(() => {
+    setEmails(lead.emails?.filter((value): value is string => typeof value === 'string' && value.includes('@')) ?? [])
+  }, [lead.id, lead.emails])
 
   async function updateEmails(nextEmails: string[]) {
     setEmailBusy(true)
@@ -24,16 +26,24 @@ export function LeadNextSteps({ lead, reason, onReason, dueAt, onDueAt, onDraft,
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)
       setEmails(body.emails ?? [])
-    } catch (error) { setEmailNotice(error instanceof Error ? error.message : 'Unable to update business email.') } finally { setEmailBusy(false) }
+      return true
+    } catch (error) {
+      setEmailNotice(error instanceof Error ? error.message : 'Unable to update business email.')
+      return false
+    } finally {
+      setEmailBusy(false)
+    }
   }
 
   async function saveEmail(event: FormEvent) {
     event.preventDefault()
     const value = email.trim().toLowerCase()
     if (!/^\S+@\S+\.\S+$/.test(value) || emails.includes(value)) return
-    await updateEmails([...emails, value])
-    setEmail('')
-    setEmailNotice('Business email saved.')
+    const saved = await updateEmails([...emails, value])
+    if (saved) {
+      setEmail('')
+      setEmailNotice('Business email saved.')
+    }
   }
 
   return <div>
