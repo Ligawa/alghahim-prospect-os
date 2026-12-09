@@ -1,3 +1,4 @@
+import { unstable_cache } from 'next/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { searchDirectoryLeads } from '@/lib/directory'
@@ -5,10 +6,13 @@ import { searchImportedBusinesses } from '@/lib/imported-businesses'
 
 const GOOGLE_PAGE_SIZE = 20
 const MAX_RESULTS = 300
-const ENRICH_TIMEOUT_MS = 3500
+const GOOGLE_TIMEOUT_MS = 7000
+const ENRICH_TIMEOUT_MS = 2500
+const SEARCH_CACHE_SECONDS = 300
 
 type Place = {
   id: string
+  place_id?: string
   company: string
   industry: string
   location: string
@@ -25,6 +29,8 @@ type Place = {
   source?: 'east_africa_dataset' | 'directory' | 'google'
 }
 
+type GoogleSearchResult = { places: Place[]; fetchedPages: number; hasMore: boolean }
+
 function getInitials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || 'LE'
 }
@@ -35,18 +41,21 @@ function absoluteUrl(value: string, base: string) {
 
 async function enrichWebsite(website: string) {
   if (!website) return { emails: [], contactLinks: [] as string[] }
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), ENRICH_TIMEOUT_MS)
   try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), ENRICH_TIMEOUT_MS)
     const response = await fetch(website, { signal: controller.signal, headers: { 'User-Agent': 'AlghahimProspect/1.0 contact-discovery' }, cache: 'no-store' })
-    clearTimeout(timeout)
     const contentType = response.headers.get('content-type') ?? ''
     if (!response.ok || !contentType.includes('text/html')) return { emails: [], contactLinks: [] as string[] }
     const html = (await response.text()).slice(0, 800_000)
     const emails = [...new Set((html.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []).map((email) => email.toLowerCase()).filter((email) => !email.endsWith('.png') && !email.endsWith('.jpg')))].slice(0, 5)
     const links = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((match) => ({ href: absoluteUrl(match[1], website), text: match[2].replace(/<[^>]+>/g, ' ').toLowerCase() })).filter(({ href, text }) => /contact|about|facebook\.com|instagram\.com|linkedin\.com|whatsapp|mailto:/i.test(`${href} ${text}`)).map(({ href }) => href).filter(Boolean)
     return { emails, contactLinks: [...new Set(links)].slice(0, 8) }
-  } catch { return { emails: [], contactLinks: [] as string[] } }
+  } catch {
+    return { emails: [], contactLinks: [] as string[] }
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 async function normalizePlace(place: any): Promise<Place> {
@@ -59,16 +68,50 @@ async function normalizePlace(place: any): Promise<Place> {
   const website = String(place.websiteUri ?? '')
   const contact = await enrichWebsite(website)
   const gap = !website ? 'No website found' : rating !== null && rating < 4 ? 'Reputation opportunity' : 'Growth opportunity'
-  return { id: String(place.id ?? ''), company: name, industry, location: address, website, phone: String(place.nationalPhoneNumber ?? place.internationalPhoneNumber ?? ''), emails: contact.emails, contactLinks: contact.contactLinks, rating, reviewsCount, mapsUrl: String(place.googleMapsUri ?? ''), initials: getInitials(name), reason: rating === null ? 'A local business worth qualifying for your next outreach campaign.' : `${rating.toFixed(1)} rating across ${reviewsCount.toLocaleString()} public reviews.`, gap }
+  return { id: String(place.id ?? ''), company: name, industry, location: address, website, phone: String(place.nationalPhoneNumber ?? place.internationalPhoneNumber ?? ''), emails: contact.emails, contactLinks: contact.contactLinks, rating, reviewsCount, mapsUrl: String(place.googleMapsUri ?? ''), initials: getInitials(name), reason: rating === null ? 'A local business worth qualifying for your next outreach campaign.' : `${rating.toFixed(1)} rating across ${reviewsCount.toLocaleString()} public reviews.`, gap, source: 'google' }
 }
 
 const fieldMask = 'places.id,places.displayName,places.formattedAddress,places.types,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,nextPageToken'
 
-async function fetchPlaces(apiKey: string, textQuery: string, pageToken?: string) {
-  const response = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': fieldMask }, body: JSON.stringify({ textQuery, pageSize: GOOGLE_PAGE_SIZE, languageCode: 'en', ...(pageToken ? { pageToken } : {}) }), cache: 'no-store' })
-  if (!response.ok) throw new Error(`Google Places returned ${response.status}`)
-  return response.json()
+async function fetchPlaces(apiKey: string, textQuery: string) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), GOOGLE_TIMEOUT_MS)
+  try {
+    const response = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': fieldMask }, body: JSON.stringify({ textQuery, pageSize: GOOGLE_PAGE_SIZE, languageCode: 'en' }), signal: controller.signal, cache: 'no-store' })
+    if (!response.ok) throw new Error(`Google Places returned ${response.status}`)
+    return await response.json()
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Google Places request timed out.')
+    throw error
+  } finally {
+    clearTimeout(timeout)
+  }
 }
+
+const cachedImportedSearch = unstable_cache(
+  async (query: string, location: string, limit: number) => searchImportedBusinesses(createServiceClient(), query, location, limit),
+  ['east-africa-import-search-v2'],
+  { revalidate: SEARCH_CACHE_SECONDS },
+)
+
+const cachedDirectorySearch = unstable_cache(
+  async (query: string, location: string) => searchDirectoryLeads(createServiceClient(), query, location),
+  ['business-directory-search-v2'],
+  { revalidate: SEARCH_CACHE_SECONDS },
+)
+
+const cachedGoogleSearch = unstable_cache(
+  async (query: string, location: string, limit: number): Promise<GoogleSearchResult> => {
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY
+    if (!apiKey) return { places: [], fetchedPages: 0, hasMore: false }
+    const data = await fetchPlaces(apiKey, `${query} in ${location}`)
+    const uniquePlaces = [...new Map((Array.isArray(data.places) ? data.places : []).filter((place: any) => place?.id).map((place: any) => [place.id, place])).values()]
+    const places = await Promise.all(uniquePlaces.slice(0, Math.min(limit, GOOGLE_PAGE_SIZE)).map(normalizePlace))
+    return { places, fetchedPages: 1, hasMore: Boolean(data.nextPageToken) }
+  },
+  ['google-places-search-v2'],
+  { revalidate: SEARCH_CACHE_SECONDS },
+)
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
@@ -80,67 +123,76 @@ export async function GET(request: NextRequest) {
   if (!location || location.length < 2) return NextResponse.json({ error: 'Enter a city, region, or country.' }, { status: 400 })
   if (query.length > 120 || location.length > 120) return NextResponse.json({ error: 'Search inputs are too long.' }, { status: 400 })
 
-  const supabase = createServiceClient()
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY
-  const [importedPlaces, directoryPlaces] = await Promise.all([
-    searchImportedBusinesses(supabase, query, location, limit),
-    searchDirectoryLeads(supabase, query, location),
+  const googlePromise = process.env.GOOGLE_MAPS_API_KEY
+    ? cachedGoogleSearch(query, location, limit)
+    : Promise.resolve<GoogleSearchResult>({ places: [], fetchedPages: 0, hasMore: false })
+  const [importedResult, directoryResult, googleResult] = await Promise.allSettled([
+    cachedImportedSearch(query, location, limit),
+    cachedDirectorySearch(query, location),
+    googlePromise,
   ])
 
-  let googlePlaces: Place[] = []
-  let pageCount = 0
-  let pageToken: string | undefined
-  if (apiKey) {
-    try {
-      const results: any[] = []
-      do {
-        const data = await fetchPlaces(apiKey, `${query} in ${location}`, pageToken)
-        if (Array.isArray(data.places)) results.push(...data.places)
-        pageToken = data.nextPageToken
-        pageCount += 1
-        if (pageToken && results.length < limit) await new Promise((resolve) => setTimeout(resolve, 2200))
-      } while (pageToken && results.length < limit && pageCount < 3)
-      const uniqueResults = [...new Map(results.filter((place) => place?.id).map((place) => [place.id, place])).values()]
-      googlePlaces = await Promise.all(uniqueResults.slice(0, limit).map(normalizePlace))
-    } catch (error) {
-      console.error('[v0] Google Places search failed:', error)
-    }
+  const warnings: string[] = []
+  const importedPlaces = importedResult.status === 'fulfilled' ? importedResult.value as Place[] : []
+  const directoryPlaces = directoryResult.status === 'fulfilled' ? directoryResult.value as Place[] : []
+  const googleSearch = googleResult.status === 'fulfilled' ? googleResult.value : { places: [], fetchedPages: 0, hasMore: false }
+  if (importedResult.status === 'rejected') {
+    console.error('[v0] East Africa dataset search failed', importedResult.reason)
+    warnings.push('The East Africa dataset could not be searched.')
+  }
+  if (directoryResult.status === 'rejected') {
+    console.error('[v0] business directory search failed', directoryResult.reason)
+    warnings.push('The business directory could not be searched.')
+  }
+  if (googleResult.status === 'rejected') {
+    console.error('[v0] Google Places search failed', googleResult.reason)
+    warnings.push('Google Places timed out or is temporarily unavailable.')
   }
 
-  let savedImportedPlaces: Place[] = []
-  if (importedPlaces.length) {
-    const rows = importedPlaces.map((place) => ({
-      place_id: place.place_id,
-      company: place.company,
-      industry: place.industry,
-      location: place.location,
-      address: place.location || null,
-      phone: place.phone || null,
-      website: place.website || null,
-      emails: place.emails,
-      contact_links: place.contactLinks,
-      rating: null,
-      reviews_count: 0,
-      maps_url: null,
-      source: 'east_africa_dataset',
-      last_enriched_at: new Date().toISOString(),
-    }))
-    const { data, error } = await supabase.from('leads').upsert(rows, { onConflict: 'place_id' }).select('place_id')
-    if (error) console.error('[v0] imported lead persistence failed', error)
-    else {
-      const persistedIds = new Set((data ?? []).map((row) => row.place_id))
-      savedImportedPlaces = importedPlaces.filter((place) => persistedIds.has(place.place_id)).map((place) => ({ ...place, source: 'east_africa_dataset' as const }))
-    }
+  const matches = [...importedPlaces, ...directoryPlaces, ...googleSearch.places].slice(0, limit)
+  if (!matches.length && warnings.length) {
+    return NextResponse.json({ error: `Prospect search could not complete. ${warnings.join(' ')}` }, { status: 503 })
   }
 
-  if (googlePlaces.length) {
-    const { error } = await supabase.from('leads').upsert(googlePlaces.map((place) => ({ place_id: place.id, company: place.company, industry: place.industry, location: place.location, address: place.location, phone: place.phone || null, website: place.website || null, emails: place.emails, contact_links: place.contactLinks, rating: place.rating, reviews_count: place.reviewsCount, maps_url: place.mapsUrl, source: 'google_places', last_enriched_at: new Date().toISOString() })), { onConflict: 'place_id' })
-    if (error) console.error('[v0] lead persistence failed', error)
+  if (!matches.length) {
+    return NextResponse.json({ places: [], total: 0, datasetCount: 0, directoryCount: 0, googleCount: 0, fetchedPages: googleSearch.fetchedPages, hasMore: googleSearch.hasMore, warnings })
   }
 
-  const places = [...savedImportedPlaces, ...directoryPlaces, ...googlePlaces.map((place) => ({ ...place, source: 'google' as const }))].slice(0, limit)
-  const visibleDatasetCount = places.filter((place) => place.source === 'east_africa_dataset').length
-  const visibleDirectoryCount = places.filter((place) => place.source === 'directory').length
-  const visibleGoogleCount = places.filter((place) => place.source === 'google').length
-  return NextResponse.json({ places, total: places.length, datasetCount: visibleDatasetCount, directoryCount: visibleDirectoryCount, googleCount: visibleGoogleCount, fetchedPages: pageCount, hasMore: Boolean(pageToken), nextPageToken: pageToken ?? null })
+  const supabase = createServiceClient()
+  const leadRows = matches.map((place) => ({
+    place_id: place.place_id ?? place.id,
+    company: place.company,
+    industry: place.industry,
+    location: place.location,
+    address: place.location || null,
+    phone: place.phone || null,
+    website: place.website || null,
+    emails: place.emails ?? [],
+    contact_links: place.contactLinks ?? [],
+    rating: place.rating,
+    reviews_count: place.reviewsCount ?? 0,
+    maps_url: place.mapsUrl || null,
+    source: place.source === 'east_africa_dataset' ? 'east_africa_dataset' : place.source === 'directory' ? 'directory' : 'google_places',
+    last_enriched_at: new Date().toISOString(),
+  }))
+  const { data: persistedRows, error: persistError } = await supabase.from('leads').upsert(leadRows, { onConflict: 'place_id' }).select('place_id')
+  if (persistError) {
+    console.error('[v0] search result persistence failed', { code: persistError.code, message: persistError.message })
+    return NextResponse.json({ error: 'Search found businesses, but could not prepare them for saving. Please retry.' }, { status: 503 })
+  }
+
+  const persistedIds = new Set((persistedRows ?? []).map((row) => row.place_id))
+  const places = matches.filter((place) => persistedIds.has(place.place_id ?? place.id))
+  if (places.length < matches.length) warnings.push('Some results could not be prepared and were omitted.')
+
+  return NextResponse.json({
+    places,
+    total: places.length,
+    datasetCount: places.filter((place) => place.source === 'east_africa_dataset').length,
+    directoryCount: places.filter((place) => place.source === 'directory').length,
+    googleCount: places.filter((place) => place.source === 'google').length,
+    fetchedPages: googleSearch.fetchedPages,
+    hasMore: googleSearch.hasMore,
+    warnings,
+  })
 }
