@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeWebsite, sanitizeSearchTerm } from '@/lib/directory'
 
-export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 60) {
+export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 300) {
   const term = sanitizeSearchTerm(query)
   const place = sanitizeSearchTerm(location)
   if (!term || !place) return []

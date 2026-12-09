@@ -4,7 +4,7 @@ import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
 
 const GOOGLE_PAGE_SIZE = 20
-const MAX_RESULTS = 60
+const MAX_RESULTS = 300
 const ENRICH_TIMEOUT_MS = 3500
 
 type Place = {
@@ -22,6 +22,7 @@ type Place = {
   initials: string
   reason: string
   gap: string
+  source?: 'east_africa_dataset' | 'directory' | 'google'
 }
 
 function getInitials(name: string) {
@@ -137,6 +138,9 @@ export async function GET(request: NextRequest) {
     if (error) console.error('[v0] lead persistence failed', error)
   }
 
-  const places = [...savedImportedPlaces, ...directoryPlaces, ...googlePlaces.map((place) => ({ ...place, source: 'google' as const }))]
-  return NextResponse.json({ places, total: places.length, datasetCount: savedImportedPlaces.length, directoryCount: directoryPlaces.length, googleCount: googlePlaces.length, fetchedPages: pageCount, hasMore: Boolean(pageToken), nextPageToken: pageToken ?? null })
+  const places = [...savedImportedPlaces, ...directoryPlaces, ...googlePlaces.map((place) => ({ ...place, source: 'google' as const }))].slice(0, limit)
+  const visibleDatasetCount = places.filter((place) => place.source === 'east_africa_dataset').length
+  const visibleDirectoryCount = places.filter((place) => place.source === 'directory').length
+  const visibleGoogleCount = places.filter((place) => place.source === 'google').length
+  return NextResponse.json({ places, total: places.length, datasetCount: visibleDatasetCount, directoryCount: visibleDirectoryCount, googleCount: visibleGoogleCount, fetchedPages: pageCount, hasMore: Boolean(pageToken), nextPageToken: pageToken ?? null })
 }
