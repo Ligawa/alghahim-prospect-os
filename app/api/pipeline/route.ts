@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
+const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
+
 export async function GET() {
   const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -19,8 +21,15 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
   const body = await request.json()
-  if (!body.leadId) return NextResponse.json({ error: 'Lead id is required.' }, { status: 400 })
-  const payload = { lead_id: body.leadId, user_id: user.id, stage: body.stage ?? 'new', deal_value: Math.max(0, Number(body.dealValue ?? 0)), source: body.source ?? null, next_action: body.nextAction ?? null, next_action_at: body.nextActionAt ?? null, lost_reason: body.lostReason ?? null, updated_at: new Date().toISOString() }
+  const dealValue = Number(body.dealValue ?? 0)
+  if (typeof body.leadId !== 'string' || !body.leadId) return NextResponse.json({ error: 'Lead id is required.' }, { status: 400 })
+  if (typeof body.stage !== 'string' || !STAGES.has(body.stage)) return NextResponse.json({ error: 'Choose a valid pipeline stage.' }, { status: 400 })
+  if (!Number.isFinite(dealValue) || dealValue < 0) return NextResponse.json({ error: 'Deal value must be zero or more.' }, { status: 400 })
+  if (body.nextAction != null && typeof body.nextAction !== 'string') return NextResponse.json({ error: 'Next action must be text.' }, { status: 400 })
+  if (body.nextActionAt != null && (typeof body.nextActionAt !== 'string' || !Number.isFinite(Date.parse(body.nextActionAt)))) {
+    return NextResponse.json({ error: 'Next action date is invalid.' }, { status: 400 })
+  }
+  const payload = { lead_id: body.leadId, user_id: user.id, stage: body.stage, deal_value: dealValue, source: body.source ?? null, next_action: body.nextAction ?? null, next_action_at: body.nextActionAt ?? null, lost_reason: body.lostReason ?? null, updated_at: new Date().toISOString() }
   const { data, error } = await supabase.from('lead_outcomes').upsert(payload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, source, next_action, next_action_at, updated_at').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   await supabase.from('activity_events').insert({ lead_id: body.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${payload.stage}`, stage: payload.stage, deal_value: payload.deal_value, actor_id: user.id } })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Activity, Building2, CalendarClock, Check, CircleDollarSign, LayoutGrid, List, MapPin, Phone, Plus, Search, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
 import { Button } from '@/components/ui/button'
@@ -62,15 +62,20 @@ export function CrmWorkspace({
   deals,
   onRefresh,
   onDiscover,
+  view = 'pipeline',
+  initialLayout = 'board',
 }: {
   contacts: Contact[]
   deals: Deal[]
   onRefresh: () => Promise<void>
   onDiscover: () => void
+  view?: 'companies' | 'pipeline'
+  initialLayout?: 'board' | 'table'
 }) {
   const [query, setQuery] = useState('')
   const [stageFilter, setStageFilter] = useState('all')
-  const [layout, setLayout] = useState<'board' | 'table'>('board')
+  const [layout, setLayout] = useState<'board' | 'table'>(initialLayout)
+  const [dealOverrides, setDealOverrides] = useState<Map<string, Deal>>(new Map())
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -81,7 +86,16 @@ export function CrmWorkspace({
   const [nextActionAt, setNextActionAt] = useState('')
   const [note, setNote] = useState('')
 
-  const outcomeById = useMemo(() => new Map(deals.map((deal) => [deal.lead_id, deal])), [deals])
+  const outcomeById = useMemo(() => new Map([
+    ...deals.map((deal) => [deal.lead_id, deal] as const),
+    ...dealOverrides,
+  ]), [dealOverrides, deals])
+  useEffect(() => {
+    setDealOverrides((current) => new Map([...current].filter(([leadId, override]) => {
+      const persisted = deals.find((deal) => deal.lead_id === leadId)
+      return !persisted || persisted.updated_at < override.updated_at
+    })))
+  }, [deals])
   const records = useMemo<RecordRow[]>(() => contacts.map((contact) => ({
     contact,
     deal: outcomeById.get(contact.lead_id) ?? null,
@@ -125,7 +139,11 @@ export function CrmWorkspace({
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Unable to update this deal.')
-      setNotice('Deal updated.')
+      if (!body.outcome || body.outcome.stage !== updated.stage) {
+        throw new Error('The server did not confirm the requested pipeline stage.')
+      }
+      setDealOverrides((currentOverrides) => new Map(currentOverrides).set(record.contact.lead_id, body.outcome))
+      setNotice(`Deal moved to ${stageFor(updated.stage).label}.`)
       await onRefresh()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to update this deal.')
@@ -176,11 +194,13 @@ export function CrmWorkspace({
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Customer relationship management</p>
-        <h2 className="mt-2 text-3xl font-semibold tracking-tight">CRM</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Keep every contact, deal, and follow-up moving in one place.</p>
+        <h2 className="mt-2 text-3xl font-semibold tracking-tight">{view === 'pipeline' ? 'Deals & pipeline' : 'Companies'}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{view === 'pipeline' ? 'Track deal stages, revenue, and the next step for every opportunity.' : 'Manage saved business records, company details, and their history.'}</p>
       </div>
       <Button onClick={onDiscover}><Plus data-icon="inline-start" />Add prospects</Button>
     </div>
+    {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+    {notice && <p role="status" className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-primary">{notice}</p>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="CRM summary">
       <Metric icon={CircleDollarSign} label="Open pipeline" value={currency(pipelineValue)} detail="Across active deals" />

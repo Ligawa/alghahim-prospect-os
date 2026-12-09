@@ -72,15 +72,20 @@ Add these in Vercel Project Settings → Variables for **Production** and **Prev
 - `LINKEDIN_CLIENT_SECRET`
 - `META_APP_ID`
 - `META_APP_SECRET`
+- `GOOGLE_OAUTH_CLIENT_ID`
+- `GOOGLE_OAUTH_CLIENT_SECRET`
+- `MICROSOFT_OAUTH_CLIENT_ID`
+- `MICROSOFT_OAUTH_CLIENT_SECRET`
 - `RESEND_API_KEY` (if Resend email features are enabled)
 - `BLOB_READ_WRITE_TOKEN` (if Vercel Blob features are enabled)
 
 After adding or changing variables, redeploy. Server-side variables are read at runtime; do not put secret values in client components or browser code.
+Google and Microsoft OAuth require `SUPABASE_SECRET_KEY` or `SUPABASE_JWT_SECRET` for signed OAuth state and encrypted token storage. Register `/api/email-calendar/callback/google` and `/api/email-calendar/callback/microsoft` on the application origin as provider redirect URIs.
 
 ### 3. Prepare Supabase
 
 1. Use the production Supabase project, not the development project.
-2. Apply the schema for workspaces, memberships, leads, campaigns, contact preferences, billing, audit logs and marketing connections.
+2. Apply the schema for workspaces, memberships, leads, campaigns, contact preferences, billing, audit logs and marketing connections, plus `supabase/migrations/202612090003_crm_calendar_and_documents.sql`.
 3. Confirm RLS is enabled on every exposed user-data table and test policies with two different workspace users.
 4. Create the initial super-admin role using a controlled server-side/database process.
 5. Configure Supabase Auth site URL and redirect allow-list with the production origin and the exact preview origin used by Vercel.
@@ -119,6 +124,7 @@ Then perform a production smoke test:
 - Start a meeting booking call and confirm details are requested one at a time.
 - Complete a Paystack test checkout and verify the signed webhook changes the plan.
 - Connect LinkedIn/Meta from the admin settings page.
+- Connect personal Google/Microsoft accounts from Email integration or Calendar. OAuth currently establishes and securely stores account connections; provider mail/calendar synchronization is not yet enabled.
 - Confirm audit events, error monitoring, backups and support contact details.
 
 ### 6. Launch safely

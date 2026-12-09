@@ -1,0 +1,105 @@
+import { randomUUID } from 'node:crypto'
+import { NextResponse } from 'next/server'
+import { authorizeWorkspace } from '@/lib/workspace-authorization'
+
+export const runtime = 'nodejs'
+
+const BUCKET = 'workspace-documents'
+const MAX_FILE_SIZE = 15 * 1024 * 1024
+const allowedTypes = new Map([
+  ['.pdf', 'application/pdf'],
+  ['.txt', 'text/plain'],
+  ['.csv', 'text/csv'],
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.doc', 'application/msword'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['.xls', 'application/vnd.ms-excel'],
+  ['.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ['.ppt', 'application/vnd.ms-powerpoint'],
+  ['.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+])
+
+function extensionOf(name: string) {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot).toLowerCase() : ''
+}
+
+function safeFileName(name: string) {
+  return name.replace(/[\\/\u0000-\u001f\u007f]/g, '_').trim().slice(0, 255)
+}
+
+export async function GET(request: Request) {
+  const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
+  if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
+
+  const auth = await authorizeWorkspace(workspaceId)
+  if ('response' in auth) return auth.response
+
+  const { data, error } = await auth.service
+    .from('workspace_documents')
+    .select('id, file_name, content_type, file_size, uploaded_by, created_at')
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: false })
+    .limit(200)
+  if (error) {
+    console.error('[documents] listing failed', error)
+    return NextResponse.json({ error: 'Workspace documents could not be loaded.' }, { status: 500 })
+  }
+
+  return NextResponse.json({ documents: data ?? [] })
+}
+
+export async function POST(request: Request) {
+  const form = await request.formData().catch(() => null)
+  if (!form) return NextResponse.json({ error: 'Invalid upload request.' }, { status: 400 })
+  const workspaceId = String(form.get('workspaceId') ?? '').trim()
+  const item = form.get('file')
+  if (!workspaceId || !(item instanceof File)) {
+    return NextResponse.json({ error: 'Choose a workspace and document to upload.' }, { status: 400 })
+  }
+  if (item.size <= 0 || item.size > MAX_FILE_SIZE) {
+    return NextResponse.json({ error: 'Files must be between 1 byte and 15 MB.' }, { status: 400 })
+  }
+
+  const fileName = safeFileName(item.name)
+  const extension = extensionOf(fileName)
+  const contentType = allowedTypes.get(extension)
+  if (!fileName || !contentType || (item.type && item.type !== contentType && item.type !== 'application/octet-stream')) {
+    return NextResponse.json({ error: 'Upload a PDF, text, CSV, image, Word, Excel, or PowerPoint file.' }, { status: 415 })
+  }
+
+  const auth = await authorizeWorkspace(workspaceId)
+  if ('response' in auth) return auth.response
+
+  const objectPath = `${workspaceId}/${randomUUID()}${extension}`
+  const { error: uploadError } = await auth.service.storage
+    .from(BUCKET)
+    .upload(objectPath, new Uint8Array(await item.arrayBuffer()), { contentType, upsert: false })
+  if (uploadError) {
+    console.error('[documents] storage upload failed', uploadError)
+    return NextResponse.json({ error: 'The document could not be uploaded.' }, { status: 500 })
+  }
+
+  const { data, error } = await auth.service
+    .from('workspace_documents')
+    .insert({
+      workspace_id: workspaceId,
+      uploaded_by: auth.user.id,
+      file_name: fileName,
+      object_path: objectPath,
+      content_type: contentType,
+      file_size: item.size,
+    })
+    .select('id, file_name, content_type, file_size, uploaded_by, created_at')
+    .single()
+  if (error) {
+    const { error: cleanupError } = await auth.service.storage.from(BUCKET).remove([objectPath])
+    if (cleanupError) console.error('[documents] failed to clean up uploaded file', cleanupError)
+    console.error('[documents] metadata insert failed', error)
+    return NextResponse.json({ error: 'The document could not be registered.' }, { status: 500 })
+  }
+
+  return NextResponse.json({ document: data }, { status: 201 })
+}
