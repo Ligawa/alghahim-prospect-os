@@ -119,6 +119,40 @@
   aside > div.flex.min-h-0.flex-1 > div[class*="bg-primary"] {
     display: none;
   }
+
+  main.min-h-screen > div.flex > aside.fixed {
+    background-color: oklch(0.2 0.035 255);
+    border-color: oklch(0.29 0.03 255);
+    color: oklch(0.94 0.01 255);
+  }
+
+  main.min-h-screen > div.flex > aside.fixed .text-muted-foreground {
+    color: oklch(0.72 0.025 255);
+  }
+
+  main.min-h-screen > div.flex > aside.fixed .border-border {
+    border-color: oklch(0.3 0.03 255);
+  }
+
+  main.min-h-screen > div.flex > aside.fixed .bg-muted {
+    background-color: oklch(0.27 0.035 255);
+  }
+
+  main.min-h-screen > div.flex > aside.fixed nav button[aria-current='page'] {
+    background-color: oklch(0.48 0.13 285);
+    color: white;
+    box-shadow: none;
+  }
+
+  main.min-h-screen > div.flex > aside.fixed nav button[aria-current='page'] > span:first-child {
+    background-color: oklch(0.56 0.15 285);
+    color: white;
+  }
+
+  main.min-h-screen > div.flex > aside.fixed nav button:not([aria-current='page']):hover {
+    background-color: oklch(0.28 0.04 255);
+    color: white;
+  }
 }
 
 @layer base {
