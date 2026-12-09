@@ -28,6 +28,7 @@ export function SiteFooter() {
           <div className="flex flex-col gap-2">
             <p className="font-medium text-foreground">Company</p>
             <Link href="/contact" className="text-muted-foreground hover:text-foreground">Contact sales</Link>
+            <Link href="/privacy" className="text-muted-foreground hover:text-foreground">Privacy &amp; opt-out</Link>
             <a href="mailto:info@alghahim.co.ke" className="text-muted-foreground hover:text-foreground">info@alghahim.co.ke</a>
           </div>
         </div>
