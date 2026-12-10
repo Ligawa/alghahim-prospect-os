@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Building2, ExternalLink, MapPin, Phone, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CopyEmail } from '@/components/copy-email'
 
 type Company = {
   lead_id: string
@@ -11,13 +12,15 @@ type Company = {
   location?: string | null
   website?: string | null
   phone?: string | null
+  emails?: string[] | null
   status?: string | null
 }
 
-export function CompanyDirectory({ companies, onDiscover, onOpenCompany }: {
+export function CompanyDirectory({ companies, onDiscover, onOpenCompany, loading = false }: {
   companies: Company[]
   onDiscover: () => void
   onOpenCompany: (leadId: string) => void
+  loading?: boolean
 }) {
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => companies.filter((company) =>
@@ -38,7 +41,7 @@ export function CompanyDirectory({ companies, onDiscover, onOpenCompany }: {
       </label>
       <span className="text-xs text-muted-foreground">{filtered.length} {filtered.length === 1 ? 'company' : 'companies'} in CRM</span>
     </div>
-    {filtered.length === 0 ? <section className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 px-6 py-14 text-center dark:border-emerald-950 dark:bg-emerald-950/20">
+    {loading && companies.length === 0 ? <div className="space-y-3" aria-label="Loading companies"><p className="text-sm text-muted-foreground">Loading companies…</p><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((index) => <div key={index} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div></div> : filtered.length === 0 ? <section className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 px-6 py-14 text-center dark:border-emerald-950 dark:bg-emerald-950/20">
       <Building2 className="mx-auto size-9 text-emerald-600" />
       <h3 className="mt-3 font-semibold">{companies.length ? 'No matching companies' : 'Your company list is ready to grow'}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{companies.length ? 'Try another search.' : 'Add a prospect to create a company record and start managing its CRM details.'}</p>
@@ -53,6 +56,7 @@ export function CompanyDirectory({ companies, onDiscover, onOpenCompany }: {
           </div>
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
             {company.phone && <a href={`tel:${company.phone}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Phone className="size-3.5" />{company.phone}</a>}
+            {company.emails?.length ? <CopyEmail email={company.emails[0]} /> : <span>No email listed</span>}
             {company.location && <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />{company.location}</span>}
             {company.website && <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><ExternalLink className="size-3.5" />Website</a>}
           </div>

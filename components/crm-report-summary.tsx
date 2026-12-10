@@ -14,12 +14,13 @@ type Summary = {
     averageResolutionHours: number | null
   }
   activityByType: Record<string, number>
-  activityLast30Days: number
+  activityInRange: number
+  range: number
   automations: { total: number; enabled: number }
   generatedAt: string
 }
 
-export function CrmReportSummary({ workspaceId }: { workspaceId: string | null }) {
+export function CrmReportSummary({ workspaceId, range }: { workspaceId: string | null; range: 7 | 30 | 90 }) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [error, setError] = useState('')
 
@@ -30,7 +31,7 @@ export function CrmReportSummary({ workspaceId }: { workspaceId: string | null }
       return () => { active = false }
     }
 
-    fetch(`/api/crm/reports?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
+    fetch(`/api/crm/reports?workspaceId=${encodeURIComponent(workspaceId)}&range=${range}`, { cache: 'no-store' })
       .then(async (response) => {
         const body = await response.json()
         if (!response.ok) throw new Error(body.error ?? 'CRM reporting could not be loaded.')
@@ -40,7 +41,7 @@ export function CrmReportSummary({ workspaceId }: { workspaceId: string | null }
         if (active) setError(reason instanceof Error ? reason.message : 'CRM reporting could not be loaded.')
       })
     return () => { active = false }
-  }, [workspaceId])
+  }, [workspaceId, range])
 
   return <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
     <div><p className="font-mono text-xs uppercase tracking-[0.16em] text-primary">Support & operations</p><h3 className="mt-1 text-lg font-semibold">CRM health</h3><p className="mt-1 text-sm text-muted-foreground">Ticket service levels, workload, and rule activity for this workspace.</p></div>
@@ -56,7 +57,7 @@ export function CrmReportSummary({ workspaceId }: { workspaceId: string | null }
         <CountList title="Tickets by priority" values={summary.tickets.byPriority} empty="No tickets to report." />
         <CountList title="Tickets by status" values={summary.tickets.byStatus} empty="No tickets to report." />
       </div>
-      <p className="flex items-center gap-2 text-xs text-muted-foreground"><Activity className="size-3.5" />{summary.activityLast30Days} CRM events in the last 30 days · Updated {new Date(summary.generatedAt).toLocaleString()}</p>
+      <p className="flex items-center gap-2 text-xs text-muted-foreground"><Activity className="size-3.5" />{summary.activityInRange} CRM events in the last {summary.range} days · Updated {new Date(summary.generatedAt).toLocaleString()}</p>
     </>}
     {!summary && !error && <p className="text-sm text-muted-foreground">Loading CRM health…</p>}
   </section>

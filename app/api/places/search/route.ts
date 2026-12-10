@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
+import { dedupePlaces, parseSourcesParam } from '@/lib/search-utils'
 
 const GOOGLE_PAGE_SIZE = 20
 const MAX_RESULTS = 300
@@ -119,16 +120,20 @@ export async function GET(request: NextRequest) {
   const location = params.get('location')?.trim()
   const requestedLimit = Number(params.get('limit') ?? '20')
   const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 20), MAX_RESULTS) : 20
+  const sources = parseSourcesParam(params.get('sources'))
   if (!query || query.length < 2) return NextResponse.json({ error: 'Enter a business type or keyword.' }, { status: 400 })
   if (!location || location.length < 2) return NextResponse.json({ error: 'Enter a city, region, or country.' }, { status: 400 })
   if (query.length > 120 || location.length > 120) return NextResponse.json({ error: 'Search inputs are too long.' }, { status: 400 })
 
-  const googlePromise = process.env.GOOGLE_MAPS_API_KEY
+  const runImported = sources.includes('east_africa_dataset')
+  const runDirectory = sources.includes('directory')
+  const runGoogle = sources.includes('google')
+  const googlePromise = runGoogle && process.env.GOOGLE_MAPS_API_KEY
     ? cachedGoogleSearch(query, location, limit)
     : Promise.resolve<GoogleSearchResult>({ places: [], fetchedPages: 0, hasMore: false })
   const [importedResult, directoryResult, googleResult] = await Promise.allSettled([
-    cachedImportedSearch(query, location, limit),
-    cachedDirectorySearch(query, location),
+    runImported ? cachedImportedSearch(query, location, limit) : Promise.resolve([] as Place[]),
+    runDirectory ? cachedDirectorySearch(query, location) : Promise.resolve([] as Place[]),
     googlePromise,
   ])
 
@@ -149,7 +154,11 @@ export async function GET(request: NextRequest) {
     warnings.push('Google Places timed out or is temporarily unavailable.')
   }
 
-  const matches = [...importedPlaces, ...directoryPlaces, ...googleSearch.places].slice(0, limit)
+  // One business can be listed in several sources (dataset + Google, or
+  // directory + Google). Collapse identical rows before display, keeping the
+  // dataset row when a business appears twice. Distinct branches of a chain
+  // (different phones) are kept.
+  const matches = dedupePlaces([...importedPlaces, ...directoryPlaces, ...googleSearch.places]).slice(0, limit)
   if (!matches.length && warnings.length) {
     return NextResponse.json({ error: `Prospect search could not complete. ${warnings.join(' ')}` }, { status: 503 })
   }

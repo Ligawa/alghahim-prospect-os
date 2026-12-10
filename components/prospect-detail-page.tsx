@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
 import { Button } from '@/components/ui/button'
+import { isPlaceholderEmail } from '@/lib/email-utils'
 
 type Prospect = {
   lead_id: string
@@ -23,7 +24,7 @@ type Prospect = {
 }
 type Outcome = { stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string } | null
 type Contact = { contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null } | null
-type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; crmEnabled: boolean }
+type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; crmEnabled: boolean; discoveredWebsite?: string | null }
 
 const stages = [
   ['new', 'New'],
@@ -265,9 +266,9 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
             <label className={labelClass}>Company name<input className={fieldClass} maxLength={200} value={fields.company} onChange={(event) => setFields({ ...fields, company: event.target.value })} /></label>
             <label className={labelClass}>Industry<input className={fieldClass} maxLength={120} value={fields.industry} onChange={(event) => setFields({ ...fields, industry: event.target.value })} /></label>
             <label className={labelClass}>Location<input className={fieldClass} maxLength={200} value={fields.location} onChange={(event) => setFields({ ...fields, location: event.target.value })} /></label>
-            <label className={labelClass}>Website<input className={fieldClass} maxLength={2048} placeholder="https://example.com" value={fields.website} onChange={(event) => setFields({ ...fields, website: event.target.value })} /></label>
+            <label className={labelClass}>Website<input className={fieldClass} maxLength={2048} placeholder="https://example.com" value={fields.website} onChange={(event) => setFields({ ...fields, website: event.target.value })} />{data?.discoveredWebsite && <span className="mt-1 text-[11px] font-normal leading-5 text-muted-foreground">Also listed as: <a href={data.discoveredWebsite} target="_blank" rel="noreferrer" className="text-primary hover:underline">{data.discoveredWebsite}</a></span>}</label>
             <label className={labelClass}>Business phone<input className={fieldClass} maxLength={80} value={fields.phone} onChange={(event) => setFields({ ...fields, phone: event.target.value })} /></label>
-            <label className={labelClass}>Business emails<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One email per line" value={fields.emails} onChange={(event) => setFields({ ...fields, emails: event.target.value })} /></label>
+            <label className={labelClass}>Business emails<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One email per line" value={fields.emails} onChange={(event) => setFields({ ...fields, emails: event.target.value })} />{fields.emails.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean).some(isPlaceholderEmail) && <span className="mt-1 text-[11px] font-normal leading-5 text-amber-700 dark:text-amber-300">One or more addresses look like placeholders (example.com or similar). Verify them before using them for outreach.</span>}</label>
             <label className={`${labelClass} sm:col-span-2`}>Contact links<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One URL per line" value={fields.contactLinks} onChange={(event) => setFields({ ...fields, contactLinks: event.target.value })} /></label>
             <label className={`${labelClass} sm:col-span-2`}>CRM notes<textarea maxLength={5000} className="mt-1.5 min-h-28 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="Add context, qualification notes, or a useful next step..." value={fields.notes} onChange={(event) => setFields({ ...fields, notes: event.target.value })} /></label>
           </div>
@@ -314,7 +315,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div><dt className="text-xs font-medium text-muted-foreground">Location</dt><dd className="mt-1">{record.location || 'Not listed'}</dd></div>
           <div><dt className="text-xs font-medium text-muted-foreground">Phone</dt><dd className="mt-1">{record.phone ? <a href={`tel:${record.phone}`} className="text-primary hover:underline">{record.phone}</a> : 'Not listed'}</dd></div>
-          <div><dt className="text-xs font-medium text-muted-foreground">Website</dt><dd className="mt-1">{record.website ? <a href={record.website} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{record.website}</a> : 'Not listed'}</dd></div>
+          <div><dt className="text-xs font-medium text-muted-foreground">Website</dt><dd className="mt-1">{record.website ? <a href={record.website} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{record.website}</a> : 'Not listed'}{data?.discoveredWebsite && <span className="mt-1 block text-xs text-muted-foreground">Also listed as: <a href={data.discoveredWebsite} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{data.discoveredWebsite}</a></span>}</dd></div>
           <div><dt className="text-xs font-medium text-muted-foreground">Email</dt><dd className="mt-1">{record.emails?.length ? record.emails.map((email) => <a key={email} href={`mailto:${email}`} className="mr-3 break-all text-primary hover:underline">{email}</a>) : 'Not listed'}</dd></div>
         </dl>
         <div className="mt-5"><Button onClick={() => void saveToCrm()} disabled={saving || data.saved}><Save data-icon="inline-start" />{saving ? 'Saving…' : data.saved ? 'Saved for outreach' : 'Save prospect'}</Button></div>
