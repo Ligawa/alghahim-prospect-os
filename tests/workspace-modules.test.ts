@@ -47,6 +47,7 @@ beforeEach(() => {
 describe('workspace CRM module setting', () => {
   it('updates the module state and records the change', async () => {
     const response = await PATCH(request({ crmEnabled: false }), { params: Promise.resolve({ id: 'workspace-1' }) })
+    if (!response) throw new Error('Expected PATCH to return a response')
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ module: 'crm', enabled: false })
@@ -67,6 +68,7 @@ describe('workspace CRM module setting', () => {
     })
 
     const response = await PATCH(request({ crmEnabled: false }), { params: Promise.resolve({ id: 'workspace-1' }) })
+    if (!response) throw new Error('Expected PATCH to return a response')
 
     expect(response.status).toBe(403)
     expect(query.update).not.toHaveBeenCalled()
@@ -74,6 +76,7 @@ describe('workspace CRM module setting', () => {
 
   it('requires a boolean module state', async () => {
     const response = await PATCH(request({ crmEnabled: 'off' }), { params: Promise.resolve({ id: 'workspace-1' }) })
+    if (!response) throw new Error('Expected PATCH to return a response')
 
     expect(response.status).toBe(400)
     expect(query.update).not.toHaveBeenCalled()

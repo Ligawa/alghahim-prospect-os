@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-type Section = { title: string; items: Array<{ text: string; leadId: string | null; action: string; contact: string }> }
-type ActionItem = { title: string; description: string; priority: 'high' | 'medium' | 'low'; dueDate: string | null; leadId: string | null; action: string; contact: string }
-type Briefing = { id?: string; briefing_date?: string; title: string; summary: string; actionItems?: ActionItem[]; sections: Section[] }
+export type Section = { title: string; items: Array<{ text: string; leadId: string | null; action: string; contact: string }> }
+export type ActionItem = { title: string; description: string; priority: 'high' | 'medium' | 'low'; dueDate: string | null; leadId: string | null; action: string; contact: string }
+export type Briefing = { id?: string; briefing_date?: string; title: string; summary: string; actionItems?: ActionItem[]; sections: Section[] }
 type Workspace = { id: string; name: string; company_name: string; description: string; offer: string; audience: string; geography: string; tone: string; goals: string[]; outreach_rules: string }
 
 type StoredBriefing = Briefing & { action_items?: ActionItem[] | null; sections?: Section[] | null }
@@ -18,7 +18,7 @@ function normalizeBriefing(item: StoredBriefing): Briefing {
   }
 }
 
-export function BriefingWorkspace({ workspace, onWorkspace, onGenerate, briefing, loading }: { workspace: Workspace | null; onWorkspace: (workspace: Workspace) => void; onGenerate: () => void; briefing: Briefing | null; loading: boolean }) {
+export function BriefingWorkspace({ workspace, onWorkspace, onGenerate, briefing, loading }: { workspace: Workspace | null; onWorkspace: (workspace: Workspace | null) => void; onGenerate: () => void; briefing: Briefing | null; loading: boolean }) {
   const [history, setHistory] = useState<Briefing[]>([])
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [taskBusy, setTaskBusy] = useState<string | null>(null)
