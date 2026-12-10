@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
-import { dedupePlaces, parseSourcesParam } from '@/lib/search-utils'
+import { dedupePlaces, parseSourcesParam, type SearchSource } from '@/lib/search-utils'
+import { hasActiveDatasetFilter, parseDatasetFilters, type DatasetFilters } from '@/lib/dataset-filters'
+
+export const DATASET_FILTER_NOTE = 'Filters apply to the East Africa dataset.'
 
 const GOOGLE_PAGE_SIZE = 20
 const MAX_RESULTS = 300
@@ -28,6 +31,8 @@ type Place = {
   reason: string
   gap: string
   source?: 'east_africa_dataset' | 'directory' | 'google'
+  /** Named contact person from the East Africa dataset row, where published. */
+  contactPerson?: string | null
 }
 
 type GoogleSearchResult = { places: Place[]; fetchedPages: number; hasMore: boolean }
@@ -90,7 +95,8 @@ async function fetchPlaces(apiKey: string, textQuery: string) {
 }
 
 const cachedImportedSearch = unstable_cache(
-  async (query: string, location: string, limit: number) => searchImportedBusinesses(createServiceClient(), query, location, limit),
+  async (query: string, location: string, limit: number, filtersJson: string) =>
+    searchImportedBusinesses(createServiceClient(), query, location, limit, JSON.parse(filtersJson) as DatasetFilters),
   ['east-africa-import-search-v2'],
   { revalidate: SEARCH_CACHE_SECONDS },
 )
@@ -121,18 +127,30 @@ export async function GET(request: NextRequest) {
   const requestedLimit = Number(params.get('limit') ?? '20')
   const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 20), MAX_RESULTS) : 20
   const sources = parseSourcesParam(params.get('sources'))
+  const filters = parseDatasetFilters(params)
+  // Dataset filters (category, country, region, city, has-email and the
+  // size proxies) can only be honoured by the East Africa dataset —
+  // Google Places and directory results carry no category or has-email
+  // field. When any filter is active the search therefore runs
+  // dataset-only, so the plan's acceptance ("Category = Schools, Country =
+  // Kenya, Has email = Yes returns only Kenyan schools with an email") is
+  // not violated by unfiltered Google rows. With no filter active the
+  // search behaves exactly as before.
+  const filtersActive = hasActiveDatasetFilter(filters)
+  const effectiveSources: SearchSource[] = filtersActive ? ['east_africa_dataset'] : sources
+  const filterNote = filtersActive ? DATASET_FILTER_NOTE : undefined
   if (!query || query.length < 2) return NextResponse.json({ error: 'Enter a business type or keyword.' }, { status: 400 })
   if (!location || location.length < 2) return NextResponse.json({ error: 'Enter a city, region, or country.' }, { status: 400 })
   if (query.length > 120 || location.length > 120) return NextResponse.json({ error: 'Search inputs are too long.' }, { status: 400 })
 
-  const runImported = sources.includes('east_africa_dataset')
-  const runDirectory = sources.includes('directory')
-  const runGoogle = sources.includes('google')
+  const runImported = effectiveSources.includes('east_africa_dataset')
+  const runDirectory = effectiveSources.includes('directory')
+  const runGoogle = effectiveSources.includes('google')
   const googlePromise = runGoogle && process.env.GOOGLE_MAPS_API_KEY
     ? cachedGoogleSearch(query, location, limit)
     : Promise.resolve<GoogleSearchResult>({ places: [], fetchedPages: 0, hasMore: false })
   const [importedResult, directoryResult, googleResult] = await Promise.allSettled([
-    runImported ? cachedImportedSearch(query, location, limit) : Promise.resolve([] as Place[]),
+    runImported ? cachedImportedSearch(query, location, limit, JSON.stringify(filters)) : Promise.resolve([] as Place[]),
     runDirectory ? cachedDirectorySearch(query, location) : Promise.resolve([] as Place[]),
     googlePromise,
   ])
@@ -164,7 +182,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (!matches.length) {
-    return NextResponse.json({ places: [], total: 0, datasetCount: 0, directoryCount: 0, googleCount: 0, fetchedPages: googleSearch.fetchedPages, hasMore: googleSearch.hasMore, warnings })
+    return NextResponse.json({ places: [], total: 0, datasetCount: 0, directoryCount: 0, googleCount: 0, fetchedPages: googleSearch.fetchedPages, hasMore: googleSearch.hasMore, warnings, ...(filterNote ? { filterNote } : {}) })
   }
 
   const supabase = createServiceClient()
@@ -203,5 +221,6 @@ export async function GET(request: NextRequest) {
     fetchedPages: googleSearch.fetchedPages,
     hasMore: googleSearch.hasMore,
     warnings,
+    ...(filterNote ? { filterNote } : {}),
   })
 }
