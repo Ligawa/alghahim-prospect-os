@@ -110,7 +110,7 @@ function MetricCard({ title, value, caption, icon: Icon, tone }: { title: string
   </article>
 }
 
-export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = true }: { data: DashboardData | null; onNavigate: (view: 'CRM' | 'Prospects' | 'Tasks' | 'Team' | 'Reports') => void; onOpenProspect: (leadId: string) => void; crmEnabled?: boolean }) {
+export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = true, loading = false }: { data: DashboardData | null; onNavigate: (view: 'CRM' | 'Prospects' | 'Tasks' | 'Team' | 'Reports') => void; onOpenProspect: (leadId: string) => void; crmEnabled?: boolean; loading?: boolean }) {
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
   const [searchResults, setSearchResults] = useState<Lead[] | null>(null)
@@ -255,6 +255,14 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
   const displayLeads = searchResults ?? (data?.leads ?? []).slice(0, 3)
   const resultPageCount = Math.ceil(displayLeads.length / 3)
   const visibleLeads = displayLeads.slice(resultsPage * 3, resultsPage * 3 + 3)
+
+  // First paint used to show 0s everywhere before the dashboard data arrived.
+  if (loading && !data) return <div className="space-y-4" aria-label="Loading dashboard">
+    <div className="h-8 w-48 animate-pulse rounded-lg bg-muted" />
+    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">{[0, 1, 2, 3, 4, 5].map((index) => <div key={index} className="h-24 animate-pulse rounded-lg bg-muted" />)}</div>
+    <div className="h-64 animate-pulse rounded-lg bg-muted" />
+    <p className="text-sm text-muted-foreground">Loading your dashboard…</p>
+  </div>
 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">

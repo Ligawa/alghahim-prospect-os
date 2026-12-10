@@ -20,9 +20,11 @@ export async function GET(request: Request) {
   const moduleError = await crmWorkspaceError(auth.service, workspaceId)
   if (moduleError) return moduleError
 
+  const rawRange = Number(new URL(request.url).searchParams.get('range') ?? '30')
+  const range = [7, 30, 90].includes(rawRange) ? rawRange : 30
   const [ticketsResult, activitiesResult, rulesResult] = await Promise.all([
     auth.service.from('crm_tickets').select('id, status, priority, created_at, updated_at').eq('workspace_id', workspaceId),
-    auth.service.from('crm_activities').select('event_type, occurred_at').eq('workspace_id', workspaceId).gte('occurred_at', new Date(Date.now() - 30 * 86400000).toISOString()).limit(1000),
+    auth.service.from('crm_activities').select('event_type, occurred_at').eq('workspace_id', workspaceId).gte('occurred_at', new Date(Date.now() - range * 86400000).toISOString()).limit(1000),
     auth.service.from('crm_automation_rules').select('id, enabled').eq('workspace_id', workspaceId),
   ])
   const queryError = ticketsResult.error ?? activitiesResult.error ?? rulesResult.error
@@ -56,7 +58,8 @@ export async function GET(request: Request) {
       averageResolutionHours,
     },
     activityByType: countBy(activityRows, 'event_type'),
-    activityLast30Days: activityRows.length,
+    activityInRange: activityRows.length,
+    range,
     automations: {
       total: ruleRows.length,
       enabled: ruleRows.filter((rule) => rule.enabled).length,

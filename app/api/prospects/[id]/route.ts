@@ -82,7 +82,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (outcomeResult.error) throw outcomeResult.error
     if (contactResult.error) throw contactResult.error
 
-    return NextResponse.json({ prospect: lead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, crmEnabled: workspace?.crm_enabled !== false })
+    // The saved record is the source of truth, but the discovered website may
+    // differ (an edit, or a newer listing). Surface it so the detail page can
+    // show "Also listed as: …" instead of silently replacing the saved value.
+    let discoveredWebsite: string | null = null
+    if (saved) {
+      const { data: discovered, error: discoveredError } = await auth.service.from('leads').select('website').eq('id', saved.lead_id).maybeSingle()
+      if (discoveredError) throw discoveredError
+      const candidate = typeof discovered?.website === 'string' ? discovered.website.trim() : ''
+      const normalize = (value: string) => value.trim().toLowerCase().replace(/\/+$/, '')
+      const savedWebsite = typeof saved.website === 'string' ? saved.website : ''
+      if (candidate && normalize(candidate) !== normalize(savedWebsite)) discoveredWebsite = candidate
+    }
+
+    return NextResponse.json({ prospect: lead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite })
   } catch (error) {
     console.error('[prospects] failed to load prospect', error)
     return NextResponse.json({ error: 'This prospect could not be loaded.' }, { status: 500 })

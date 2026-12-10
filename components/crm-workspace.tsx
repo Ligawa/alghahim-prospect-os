@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Building2, CalendarClock, Check, CircleDollarSign, LayoutGrid, List, Plus, Search, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CopyEmail } from '@/components/copy-email'
 
 type Contact = {
   lead_id: string
@@ -11,6 +12,7 @@ type Contact = {
   location?: string | null
   website?: string | null
   phone?: string | null
+  emails?: string[] | null
   status?: string | null
   notes?: string | null
 }
@@ -59,6 +61,7 @@ export function CrmWorkspace({
   onOpenProspect,
   view = 'pipeline',
   initialLayout = 'board',
+  loading = false,
 }: {
   workspaceId: string
   contacts: Contact[]
@@ -68,6 +71,7 @@ export function CrmWorkspace({
   onOpenProspect: (leadId: string) => void
   view?: 'companies' | 'pipeline'
   initialLayout?: 'board' | 'table'
+  loading?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [stageFilter, setStageFilter] = useState('all')
@@ -174,7 +178,7 @@ export function CrmWorkspace({
         </div>
       </div>
 
-      {contacts.length === 0 ? <div className="mx-auto max-w-lg px-6 py-16 text-center">
+      {loading && contacts.length === 0 ? <div className="space-y-3 px-5 py-8" aria-label="Loading CRM"><p className="text-sm text-muted-foreground">Loading your pipeline…</p><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((index) => <div key={index} className="h-20 animate-pulse rounded-lg bg-muted" />)}</div></div> : contacts.length === 0 ? <div className="mx-auto max-w-lg px-6 py-16 text-center">
         <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><Users className="size-5" /></div>
         <h3 className="mt-4 font-semibold">Your CRM starts with a contact</h3>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">Save a prospect to add it to your pipeline. Then track its deal stage, value, next action, and full activity history here.</p>
@@ -194,6 +198,7 @@ export function CrmWorkspace({
                   <p className="line-clamp-2 text-sm font-medium hover:text-primary">{record.contact.company ?? 'Unnamed contact'}</p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}{record.contact.location ? ` · ${record.contact.location}` : ''}</p>
                 </button>
+                {record.contact.emails?.length ? <CopyEmail email={record.contact.emails[0]} className="mt-1.5" /> : <p className="mt-1.5 text-xs text-muted-foreground">No email listed</p>}
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
                   <span className="text-xs font-semibold">{currency(Number(record.deal?.deal_value ?? 0))}</span>
                   <select value={record.deal?.stage ?? 'new'} aria-label={`Move ${record.contact.company ?? 'contact'} to stage`} disabled={busy} onChange={(event) => void saveRecord(record, { stage: event.target.value })} className="max-w-28 rounded border-0 bg-transparent py-1 pl-1 pr-5 text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -207,10 +212,11 @@ export function CrmWorkspace({
         })}
       </div> : <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-muted/40 text-xs font-medium text-muted-foreground"><tr><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Stage</th><th className="px-4 py-3 text-right">Deal value</th><th className="px-4 py-3">Next action</th><th className="px-4 py-3">Updated</th><th className="px-4 py-3" /></tr></thead>
+          <thead className="bg-muted/40 text-xs font-medium text-muted-foreground"><tr><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Stage</th><th className="px-4 py-3 text-right">Deal value</th><th className="px-4 py-3">Next action</th><th className="px-4 py-3">Updated</th><th className="px-4 py-3" /></tr></thead>
           <tbody className="divide-y divide-border">
             {filtered.map((record) => <tr key={record.contact.lead_id} className="hover:bg-muted/30">
               <td className="px-4 py-3"><button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="flex items-center gap-3 text-left"><span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-secondary-foreground">{initials(record.contact.company ?? 'B')}</span><span><span className="block font-medium">{record.contact.company ?? 'Unnamed contact'}</span><span className="block text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}</span></span></button></td>
+              <td className="px-4 py-3">{record.contact.emails?.length ? <CopyEmail email={record.contact.emails[0]} /> : <span className="text-xs text-muted-foreground">No email listed</span>}</td>
               <td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 text-xs"><span className={`size-1.5 rounded-full ${stageFor(record.deal?.stage ?? 'new').tone}`} />{stageFor(record.deal?.stage ?? 'new').label}</span></td>
               <td className="px-4 py-3 text-right font-medium">{currency(Number(record.deal?.deal_value ?? 0))}</td>
               <td className="px-4 py-3"><span className="block max-w-48 truncate">{record.deal?.next_action || 'No next action'}</span>{record.deal?.next_action_at && <span className="text-xs text-muted-foreground">{new Date(record.deal.next_action_at).toLocaleDateString()}</span>}</td>
