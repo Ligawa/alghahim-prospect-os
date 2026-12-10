@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
 import { Button } from '@/components/ui/button'
+import { ListPicker, type ListSummary } from '@/components/list-picker'
+import { buildBusinessContacts, type BusinessContact, type BusinessContactList } from '@/lib/contacts'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 
 type Prospect = {
@@ -24,7 +26,14 @@ type Prospect = {
 }
 type Outcome = { stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string } | null
 type Contact = { contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null } | null
-type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; crmEnabled: boolean; discoveredWebsite?: string | null }
+type DatasetContact = { contactPerson: string | null; email: string | null; phone: string | null; sourceUrl: string | null } | null
+type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; datasetContact?: DatasetContact; crmEnabled: boolean; discoveredWebsite?: string | null }
+
+const CONTACT_SOURCE_LABELS: Record<string, string> = {
+  dataset: 'East Africa dataset',
+  'google-places': 'Google Places',
+  manual: 'Added manually',
+}
 
 const stages = [
   ['new', 'New'],
@@ -46,6 +55,13 @@ function localDate(value: string | null | undefined) {
   return date.toISOString().slice(0, 16)
 }
 
+/** A contact email is never shown as verified; published listings are "As published". */
+function VerificationTag({ verification }: { verification: BusinessContact['verification'] }) {
+  return verification === 'as-published'
+    ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">As published</span>
+    : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span>
+}
+
 export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEnabled }: { prospectId: string; returnView: string; workspaceId: string; crmEnabled: boolean }) {
   const [data, setData] = useState<PageData | null>(null)
   const [fields, setFields] = useState({ company: '', industry: '', location: '', website: '', phone: '', emails: '', contactLinks: '', notes: '' })
@@ -58,6 +74,47 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
   const [savingContact, setSavingContact] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // Phase 1 §3.3: the user's lists, fetched here so the detail page can
+  // add this saved prospect to a list without going through the dashboard.
+  const [lists, setLists] = useState<ListSummary[]>([])
+  const [addingToList, setAddingToList] = useState(false)
+
+  useEffect(() => {
+    if (!data?.saved || !workspaceId) return
+    let cancelled = false
+    fetch(`/api/lists?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) return
+        const body = await response.json()
+        if (!cancelled) setLists((body.lists ?? []).map((list: { id: string; name: string }) => ({ id: list.id, name: list.name })))
+      })
+      .catch(() => {
+        // Lists are an add-on; a failed load must not block the record.
+      })
+    return () => { cancelled = true }
+  }, [data?.saved, workspaceId])
+
+  async function addToList(listId: string) {
+    if (!data?.saved) return
+    setAddingToList(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(`/api/lists/${encodeURIComponent(listId)}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, leadId: data.prospect.lead_id }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'The prospect could not be added to the list.')
+      const listName = lists.find((list) => list.id === listId)?.name ?? 'the list'
+      setNotice(body.alreadyMember ? 'This prospect is already on that list.' : `Prospect added to "${listName}".`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The prospect could not be added to the list.')
+    } finally {
+      setAddingToList(false)
+    }
+  }
 
   const returnHref = returnView === 'Prospects' ? '/prospects' : `/?view=${encodeURIComponent(returnView)}`
   const load = useCallback(async () => {
@@ -104,6 +161,26 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
 
   const isContactChanged = Boolean(data?.contact?.email && contact.email.trim().toLowerCase() !== data.contact.email.toLowerCase())
   const canSaveContact = useMemo(() => Boolean(data?.saved && (contact.name.trim() || contact.title.trim() || contact.email.trim() || contact.phone.trim())), [contact, data?.saved])
+
+  // Phase 1 §3.1: contacts assembled from internal sources only — the
+  // stored person contact, the dataset row's published contact person
+  // (unsaved dataset prospects), and the business emails / links / phone
+  // already held on the prospect record. Placeholder emails are dropped.
+  const contactList = useMemo<BusinessContactList>(() => {
+    if (!data) return { contacts: [], primary: null, hasNamedContact: false }
+    return buildBusinessContacts({
+      datasetContactPerson: data.datasetContact?.contactPerson,
+      datasetEmail: data.datasetContact?.email,
+      datasetPhone: data.datasetContact?.phone,
+      datasetSourceUrl: data.datasetContact?.sourceUrl,
+      storedContact: data.contact
+        ? { contactName: data.contact.contact_name, jobTitle: data.contact.job_title, email: data.contact.email, phone: data.contact.phone, source: data.contact.source }
+        : null,
+      placesEmails: data.prospect.emails,
+      placesContactLinks: data.prospect.contact_links,
+      businessPhone: data.prospect.phone,
+    })
+  }, [data])
 
   async function saveToCrm() {
     setSaving(true)
@@ -230,6 +307,13 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
   if (!data) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 p-6 dark:from-slate-950 dark:via-background dark:to-indigo-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm"><Link href={returnHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Back to {returnView}</Link><p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></main>
 
   const record = data.prospect
+  const addToListSection = data.saved ? <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm dark:border-indigo-950 dark:from-indigo-950/25 dark:to-card sm:p-6">
+    <div className="mb-4 flex items-center gap-3">
+      <span className="grid size-10 place-items-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200"><Users className="size-5" /></span>
+      <div><h2 className="font-semibold">Lists</h2><p className="text-xs text-muted-foreground">Add this prospect to one of your lists. A prospect can belong to more than one list.</p></div>
+    </div>
+    <ListPicker lists={lists} onAdd={(listId) => void addToList(listId)} busy={addingToList} />
+  </section> : <p className="rounded-2xl border border-dashed border-indigo-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-indigo-900 dark:bg-slate-900/60">Add this prospect to the CRM first, then you can add it to a list.</p>
   return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 dark:from-slate-950 dark:via-background dark:to-indigo-950/30">
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-10">
       <Link href={returnHref} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-slate-900 dark:text-sky-200 dark:hover:bg-slate-800"><ArrowLeft className="size-4" />Back to {returnView}</Link>
@@ -309,6 +393,42 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
               {data.contact?.source && <p className="text-[10px] text-muted-foreground">Source: {data.contact.source}</p>}
             </div>}
           </section>
+
+          <section className="rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50 to-white p-5 shadow-sm dark:border-sky-950 dark:from-sky-950/25 dark:to-card sm:p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200"><Users className="size-5" /></span>
+              <div><h2 className="font-semibold">Contacts</h2><p className="text-xs text-muted-foreground">From the business's own published listings. Nothing here is verified by Alghahim.</p></div>
+            </div>
+            {contactList.contacts.length === 0 ? <p className="text-sm text-muted-foreground">No named contact on file.</p> : <div className="space-y-4">
+              {(() => {
+                const people = contactList.contacts.filter((point) => point.kind === 'person')
+                const emails = contactList.contacts.filter((point) => point.kind === 'business-email')
+                const phone = contactList.contacts.find((point) => point.kind === 'business-phone')
+                const links = contactList.contacts.filter((point) => point.kind === 'link')
+                return <>
+                  {!people.length && <p className="text-sm text-muted-foreground">No named contact on file.</p>}
+                  {people.map((point, index) => <div key={`person-${index}`} className="rounded-xl border border-border bg-card/70 p-3">
+                    <p className="font-medium">{point.name}{point.jobTitle ? <span className="ml-2 text-xs font-normal text-muted-foreground">{point.jobTitle}</span> : null}</p>
+                    {point.email && <p className="mt-1 text-sm"><a href={`mailto:${point.email}`} className="break-all text-primary hover:underline">{point.email}</a> <VerificationTag verification={point.verification} /></p>}
+                    <p className="mt-1 text-[11px] text-muted-foreground">Source: {CONTACT_SOURCE_LABELS[point.source] ?? point.source}{point.sourceUrl ? <> · <a href={point.sourceUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">Listing</a></> : null}</p>
+                  </div>)}
+                  {emails.length > 0 && <div>
+                    <p className="text-xs font-medium text-muted-foreground">Business email</p>
+                    <ul className="mt-1.5 space-y-1.5">{emails.map((point, index) => <li key={`email-${index}`} className="flex flex-wrap items-center gap-2 text-sm"><a href={`mailto:${point.email}`} className="break-all text-primary hover:underline">{point.email}</a><VerificationTag verification={point.verification} /></li>)}</ul>
+                  </div>}
+                  {phone?.phone && <div>
+                    <p className="text-xs font-medium text-muted-foreground">Business phone — not the contact's direct line</p>
+                    <p className="mt-1 text-sm"><a href={`tel:${phone.phone}`} className="text-primary hover:underline">{phone.phone}</a></p>
+                  </div>}
+                  {links.length > 0 && <div>
+                    <p className="text-xs font-medium text-muted-foreground">Contact links</p>
+                    <ul className="mt-1.5 space-y-1.5">{links.map((point, index) => <li key={`link-${index}`} className="text-sm"><a href={point.url ?? ''} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{point.url}</a></li>)}</ul>
+                  </div>}
+                </>
+              })()}
+            </div>}
+          </section>
+          {addToListSection}
         </div>
       </div> : <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-slate-800">
         <div className="mb-5 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Building2 className="size-5" /></span><div><h2 className="font-semibold">Prospect details</h2><p className="text-xs text-muted-foreground">Save a prospect to keep it available for outreach. CRM management is turned off for this workspace.</p></div></div>
@@ -319,6 +439,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
           <div><dt className="text-xs font-medium text-muted-foreground">Email</dt><dd className="mt-1">{record.emails?.length ? record.emails.map((email) => <a key={email} href={`mailto:${email}`} className="mr-3 break-all text-primary hover:underline">{email}</a>) : 'Not listed'}</dd></div>
         </dl>
         <div className="mt-5"><Button onClick={() => void saveToCrm()} disabled={saving || data.saved}><Save data-icon="inline-start" />{saving ? 'Saving…' : data.saved ? 'Saved for outreach' : 'Save prospect'}</Button></div>
+        <div className="mt-5">{addToListSection}</div>
       </section>}
 
       {crmEnabled && data.saved && <section className="rounded-2xl border border-violet-100 bg-card p-5 shadow-sm dark:border-violet-950 sm:p-6">

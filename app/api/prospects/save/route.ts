@@ -2,8 +2,57 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { isPlaceholderEmail } from '@/lib/email-utils'
 
 const savedLeadColumns = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status'
+
+/**
+ * Phase 1 §3.1: copy the dataset's published named contact into
+ * contact_enrichment when a dataset prospect is saved — but only when the
+ * user has no contact row for this lead yet. Never overwrites an existing
+ * contact, never stores a placeholder email, and inserts nothing when the
+ * dataset row has no contact person. `contact_enrichment` holds one row
+ * per lead, so this is the single primary contact for the business.
+ */
+async function seedDatasetContact(
+  supabase: Awaited<ReturnType<typeof createServerClient>>,
+  service: ReturnType<typeof createServiceClient>,
+  userId: string,
+  leadId: string,
+  placeId: string,
+) {
+  const { data: existing, error: existingError } = await supabase
+    .from('contact_enrichment')
+    .select('lead_id')
+    .eq('lead_id', leadId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (existingError) throw existingError
+  if (existing) return
+
+  const datasetKey = placeId.slice('east-africa:'.length)
+  const { data: row, error: rowError } = await service
+    .from('imported_businesses')
+    .select('contact_person, email, phone')
+    .eq('dataset_key', datasetKey)
+    .maybeSingle()
+  if (rowError) throw rowError
+  const contactName = typeof row?.contact_person === 'string' ? row.contact_person.trim() : ''
+  if (!contactName) return
+
+  const email = typeof row?.email === 'string' ? row.email.trim().toLowerCase() : ''
+  const { error: insertError } = await supabase.from('contact_enrichment').insert({
+    lead_id: leadId,
+    user_id: userId,
+    contact_name: contactName,
+    email: email && !isPlaceholderEmail(email) ? email : null,
+    phone: typeof row?.phone === 'string' ? row.phone.trim() || null : null,
+    email_verified: false,
+    source: 'dataset',
+    updated_at: new Date().toISOString(),
+  })
+  if (insertError) throw insertError
+}
 
 export async function GET(request: NextRequest) {
   const supabase = await createServerClient()
@@ -82,6 +131,16 @@ export async function POST(request: NextRequest) {
       status: 'new',
     }, { onConflict: 'user_id,place_id' }).select(savedLeadColumns).single()
     if (error) throw error
+
+    // Seed the dataset's named contact for this prospect. A failure here
+    // must not fail the save itself — the prospect is already saved.
+    if (lead.place_id.startsWith('east-africa:')) {
+      try {
+        await seedDatasetContact(supabase, createServiceClient(), user.id, lead.id, lead.place_id)
+      } catch (reason) {
+        console.error('[v0] dataset contact seed failed', { requestId, message: reason instanceof Error ? reason.message : 'Unknown error' })
+      }
+    }
 
     await supabase.from('activity_events').insert({ lead_id: lead.id, event_type: 'prospect_saved', details: { summary: `Saved ${lead.company} to the outreach pipeline.` } })
     return NextResponse.json({ savedLead: data, alreadySaved: false })

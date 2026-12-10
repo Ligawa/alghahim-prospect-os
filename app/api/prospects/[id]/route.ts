@@ -82,6 +82,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (outcomeResult.error) throw outcomeResult.error
     if (contactResult.error) throw contactResult.error
 
+    // Phase 1 §3.1: for an unsaved dataset prospect, also return the
+    // dataset row's published contact person / email / phone so the detail
+    // page can show it without inventing a contact. Saved prospects get
+    // their named contact from contact_enrichment instead (seeded on save).
+    let datasetContact: { contactPerson: string | null; email: string | null; phone: string | null; sourceUrl: string | null } | null = null
+    if (!saved && lead) {
+      const placeId = typeof lead.place_id === 'string' ? lead.place_id : ''
+      if (placeId.startsWith('east-africa:')) {
+        const { data: datasetRow, error: datasetError } = await auth.service
+          .from('imported_businesses')
+          .select('contact_person, email, phone, source_url')
+          .eq('dataset_key', placeId.slice('east-africa:'.length))
+          .maybeSingle()
+        if (datasetError) throw datasetError
+        if (datasetRow) {
+          datasetContact = {
+            contactPerson: typeof datasetRow.contact_person === 'string' ? datasetRow.contact_person.trim() || null : null,
+            email: typeof datasetRow.email === 'string' ? datasetRow.email.trim() || null : null,
+            phone: typeof datasetRow.phone === 'string' ? datasetRow.phone.trim() || null : null,
+            sourceUrl: typeof datasetRow.source_url === 'string' ? datasetRow.source_url.trim() || null : null,
+          }
+        }
+      }
+    }
+
     // The saved record is the source of truth, but the discovered website may
     // differ (an edit, or a newer listing). Surface it so the detail page can
     // show "Also listed as: …" instead of silently replacing the saved value.
@@ -95,7 +120,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (candidate && normalize(candidate) !== normalize(savedWebsite)) discoveredWebsite = candidate
     }
 
-    return NextResponse.json({ prospect: lead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite })
+    return NextResponse.json({ prospect: lead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, datasetContact, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite })
   } catch (error) {
     console.error('[prospects] failed to load prospect', error)
     return NextResponse.json({ error: 'This prospect could not be loaded.' }, { status: 500 })

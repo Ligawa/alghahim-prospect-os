@@ -2,10 +2,11 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, CreditCard, FileText, LayoutDashboard, LifeBuoy, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
+import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, CreditCard, FileText, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { SEARCH_SOURCE_LABELS, type SearchSource } from '@/lib/search-utils'
+import { coerceDatasetFilters, datasetFiltersToParams, hasActiveDatasetFilter, pruneFiltersToOptions, type DatasetFilterOptions, type DatasetFilters } from '@/lib/dataset-filters'
 import { LeadNextSteps } from '@/components/lead-next-steps'
 import { DraftDetail, TaskDetail } from '@/components/crm-detail-panels'
 import { BriefingWorkspace } from '@/components/briefing-workspace'
@@ -29,12 +30,16 @@ import { AccountConnections } from '@/components/account-connections'
 import { CompanyDirectory } from '@/components/company-directory'
 import { SupportWorkspace } from '@/components/support-workspace'
 import { CrmAutomations } from '@/components/crm-automations'
+import { ListsWorkspace } from '@/components/lists-workspace'
+import { SavedSearches } from '@/components/saved-searches'
+import { ListPicker, type ListSummary } from '@/components/list-picker'
+import type { SavedSearchPayload } from '@/lib/lists'
 
-type Lead = { id: string; place_id?: string | null; company: string; industry: string | null; location: string | null; rating: number | null; website: string | null; phone: string | null; emails: string[] | null; contact_links: string[] | null; maps_url: string | null }
+type Lead = { id: string; place_id?: string | null; company: string; industry: string | null; location: string | null; rating: number | null; website: string | null; phone: string | null; emails: string[] | null; contact_links: string[] | null; maps_url: string | null; contactPerson?: string | null }
 type Workspace = { id: string; name: string; company_name: string; description: string; offer: string; audience: string; geography: string; tone: string; goals: string[]; outreach_rules: string; crm_enabled?: boolean; role?: string | null; industry?: string | null; created_at?: string; updated_at?: string }
 type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
-type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Support' | 'Automations' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
+type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Support' | 'Automations' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
 const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Contacts', icon: BriefcaseBusiness },
@@ -44,6 +49,7 @@ const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Support', icon: LifeBuoy },
   { label: 'Automations', icon: Workflow },
   { label: 'Prospects', icon: Users },
+  { label: 'Lists', icon: ListChecks },
   { label: 'Outreach', icon: Mail },
   { label: 'Email integration', icon: Mail },
   { label: 'Tasks & activities', icon: ClipboardCheck },
@@ -71,7 +77,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     const requestedView = search.get('view')
-    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Support', 'Automations', 'Prospects', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Reporting & analytics']
+    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Support', 'Automations', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Reporting & analytics']
     const restoredView = restorableViews.find((view) => view === requestedView)
     if (restoredView) setActive(restoredView)
     const adminReturn = search.get('restoreAdmin') === '1'
@@ -117,6 +123,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [searchResults, setSearchResults] = useState<Lead[]>([])
   const [searchSummary, setSearchSummary] = useState('')
   const [sources, setSources] = useState<SearchSource[]>(['east_africa_dataset', 'directory', 'google'])
+  const [filters, setFilters] = useState<DatasetFilters>({})
   const [searchFailed, setSearchFailed] = useState(false)
   const [draftStage, setDraftStage] = useState('')
   const searchHydrated = useRef(false)
@@ -127,11 +134,12 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     try {
       const raw = window.sessionStorage.getItem(SEARCH_STATE_KEY)
       if (raw) {
-        const saved = JSON.parse(raw) as { query?: string; location?: string; searchResults?: Lead[]; searchSummary?: string; sources?: SearchSource[] }
+        const saved = JSON.parse(raw) as { query?: string; location?: string; searchResults?: Lead[]; searchSummary?: string; sources?: SearchSource[]; filters?: DatasetFilters }
         if (typeof saved.query === 'string') setQuery(saved.query)
         if (typeof saved.location === 'string') setLocation(saved.location)
         if (Array.isArray(saved.searchResults)) setSearchResults(saved.searchResults)
         if (typeof saved.searchSummary === 'string') setSearchSummary(saved.searchSummary)
+        if (saved.filters !== undefined) setFilters(coerceDatasetFilters(saved.filters))
         if (Array.isArray(saved.sources) && saved.sources.length) {
           const valid = saved.sources.filter((source): source is SearchSource => ['east_africa_dataset', 'directory', 'google'].includes(source))
           if (valid.length) setSources(valid)
@@ -146,13 +154,15 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   useEffect(() => {
     if (!searchHydrated.current) return
     try {
-      window.sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({ query, location, searchResults, searchSummary, sources }))
+      window.sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({ query, location, searchResults, searchSummary, sources, filters }))
     } catch {
       // Session storage may be unavailable; search still works.
     }
-  }, [query, location, searchResults, searchSummary, sources])
+  }, [query, location, searchResults, searchSummary, sources, filters])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [savingId, setSavingId] = useState('')
+  const [lists, setLists] = useState<ListSummary[]>([])
+  const [addingToListId, setAddingToListId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [actionLead, setActionLead] = useState<Lead | null>(null)
@@ -184,9 +194,53 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const savedIds = new Set((data?.savedLeads ?? []).flatMap((row) => [row.lead_id, row.place_id].filter((value): value is string => Boolean(value))))
   const filteredLeads = useMemo(() => leads.filter((lead) => `${lead.company} ${lead.industry ?? ''} ${lead.location ?? ''}`.toLowerCase().includes(query.toLowerCase())), [leads, query])
 
-  async function searchPlaces() { if (!query.trim() || !location.trim()) { setError('Enter a business type and location to search for prospects.'); setActive('Prospects'); return } setSearching(true); setError(''); setNotice(''); setSearchSummary(''); setSearchFailed(false); try { const response = await fetch(`/api/places/search?query=${encodeURIComponent(query)}&location=${encodeURIComponent(location)}&limit=300&sources=${sources.join(',')}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: response.status === 404 ? 'The prospect search service is unavailable on this deployment. Please redeploy the latest version.' : `Prospect search returned an unexpected response (${response.status}).` }; if (!response.ok) throw new Error(body.error); const returned = Array.isArray(body.places) ? body.places as Lead[] : []; const unique = Array.from(new Map(returned.map((lead) => [lead.id, lead])).values()); setSearchResults(unique); if (unique.length && workspace?.id) { void fetch('/api/prospects/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, query, location, leadIds: unique.map((lead) => lead.id) }) }).then(async (discoveryResponse) => { if (!discoveryResponse.ok) throw new Error('Could not record search results in this workspace.'); await loadDashboard() }).catch((reason) => console.error('[v0] prospect discovery sync failed', reason)) } const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : []; setSearchSummary(unique.length ? `Search complete: ${unique.length} businesses discovered (${Number(body.datasetCount ?? 0)} from the East Africa dataset, ${Number(body.directoryCount ?? 0)} directory listings, ${Number(body.googleCount ?? 0)} from Google Places). Save individual prospects to your pipeline when ready.${warnings.length ? ` ${warnings.join(' ')}` : ''}` : `Search complete: no businesses found in ${location}.${warnings.length ? ` ${warnings.join(' ')}` : ''}`); setActive('Prospects'); if (!unique.length) setNotice('Try a broader business type or nearby location.') } catch (reason) { setSearchFailed(true); setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Prospect search timed out after 15 seconds. Please retry.' : reason instanceof Error ? reason.message : 'Business search failed.') } finally { setSearching(false) } }
+  async function searchPlaces(overrides?: { query?: string; location?: string; filters?: DatasetFilters }) { const nextQuery = overrides?.query ?? query; const nextLocation = overrides?.location ?? location; const nextFilters = overrides?.filters ?? filters; if (!nextQuery.trim() || !nextLocation.trim()) { setError('Enter a business type and location to search for prospects.'); setActive('Prospects'); return } setSearching(true); setError(''); setNotice(''); setSearchSummary(''); setSearchFailed(false); try { const searchParams = new URLSearchParams({ query: nextQuery, location: nextLocation, limit: '300', sources: sources.join(',') }); datasetFiltersToParams(nextFilters).forEach((value, key) => searchParams.set(key, value)); const response = await fetch(`/api/places/search?${searchParams}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: response.status === 404 ? 'The prospect search service is unavailable on this deployment. Please redeploy the latest version.' : `Prospect search returned an unexpected response (${response.status}).` }; if (!response.ok) throw new Error(body.error); const returned = Array.isArray(body.places) ? body.places as Lead[] : []; const unique = Array.from(new Map(returned.map((lead) => [lead.id, lead])).values()); setSearchResults(unique); if (unique.length && workspace?.id) { void fetch('/api/prospects/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, query: nextQuery, location: nextLocation, leadIds: unique.map((lead) => lead.id) }) }).then(async (discoveryResponse) => { if (!discoveryResponse.ok) throw new Error('Could not record search results in this workspace.'); await loadDashboard() }).catch((reason) => console.error('[v0] prospect discovery sync failed', reason)) } const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : []; const filterNote = typeof body.filterNote === 'string' ? body.filterNote : ''; const noteSuffix = [filterNote, ...warnings].filter(Boolean).join(' '); setSearchSummary(unique.length ? `Search complete: ${unique.length} businesses discovered (${Number(body.datasetCount ?? 0)} from the East Africa dataset, ${Number(body.directoryCount ?? 0)} directory listings, ${Number(body.googleCount ?? 0)} from Google Places). Save individual prospects to your pipeline when ready.${noteSuffix ? ` ${noteSuffix}` : ''}` : `Search complete: no businesses found in ${nextLocation}.${noteSuffix ? ` ${noteSuffix}` : ''}`); setActive('Prospects'); if (!unique.length) setNotice('Try a broader business type or nearby location.') } catch (reason) { setSearchFailed(true); setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Prospect search timed out after 15 seconds. Please retry.' : reason instanceof Error ? reason.message : 'Business search failed.') } finally { setSearching(false) } }
   async function generateBriefing() { setBriefingLoading(true); setError(''); try { const response = await fetch('/api/ai/briefing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspace, leads: filteredLeads, tasks: data?.tasks ?? [], drafts: data?.drafts ?? [] }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Briefing generation failed.'); setBriefing(body.briefing); setNotice('Daily briefing generated successfully.'); setActive('Briefings'); if (workspace) await fetch('/api/briefings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, briefing: body.briefing, model: body.model, sourceSnapshot: { leads: filteredLeads.length, tasks: data?.tasks?.length ?? 0, drafts: data?.drafts?.length ?? 0 } }) }) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Briefing generation failed.') } finally { setBriefingLoading(false) } }
   async function saveProspect(leadId: string) { setSavingId(leadId); setError(''); setNotice(''); try { const response = await fetch('/api/prospects/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId }) }); const body = await response.json(); if (!response.ok) throw new Error(body.requestId ? `${body.error || 'Unable to save prospect.'} Reference: ${body.requestId}.` : body.error || 'Unable to save prospect.'); await loadDashboard(); openProspect(body.savedLead?.lead_id ?? leadId, 'Prospects') } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to save prospect.') } finally { setSavingId('') } }
+  // Phase 1 §3.3: the user's lists, loaded once the workspace is known and
+  // shared with Companies and the search results for "Add to list".
+  const loadLists = async (workspaceId?: string) => {
+    if (!workspaceId) return
+    try {
+      const response = await fetch(`/api/lists?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Lists could not be loaded.')
+      setLists((body.lists ?? []).map((list: { id: string; name: string }) => ({ id: list.id, name: list.name })))
+    } catch (reason) {
+      console.error('[lists] failed to load lists', reason)
+    }
+  }
+  useEffect(() => { if (workspace?.id) void loadLists(workspace.id) }, [workspace?.id])
+  async function addToList(listId: string, leadId: string) {
+    const workspaceId = workspace?.id ?? data?.workspace?.id
+    if (!workspaceId) { setError('A workspace is required to add a prospect to a list.'); return }
+    setAddingToListId(leadId)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(`/api/lists/${encodeURIComponent(listId)}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, leadId }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'The prospect could not be added to the list.')
+      const listName = lists.find((list) => list.id === listId)?.name ?? 'the list'
+      setNotice(body.alreadyMember ? 'That prospect is already on this list.' : `Prospect added to "${listName}".`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The prospect could not be added to the list.')
+    } finally {
+      setAddingToListId('')
+    }
+  }
+  // Phase 1 §3.4: re-running a saved search restores its query, location
+  // and filters into the panel AND triggers the search with that exact set.
+  async function runSavedSearch(payload: SavedSearchPayload) {
+    setQuery(payload.query)
+    setLocation(payload.location)
+    setFilters(payload.filters)
+    await searchPlaces(payload)
+  }
   async function generateDraft() {
     if (!actionLead) return
     setDraftBusy(true)
@@ -263,7 +317,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     return item ? [item] : []
   })
   const navGroups = [
-    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Outreach'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
+    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
     { title: 'Understand', items: [...navItems('Briefings'), ...(crmEnabled ? navItems('Reporting & analytics') : [])] },
     { title: 'Grow', items: navItems('Marketing') },
     { title: 'Manage', items: [...(crmEnabled ? navItems('Support', 'Automations', 'Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
@@ -324,8 +378,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {selectedTask && <TaskDetail task={selectedTask} company={leads.find((lead) => lead.id === selectedTask.lead_id)?.company} onClose={() => setSelectedTask(null)} />}
 
             {crmEnabled && active === 'Contacts' && <ContactDirectory contacts={data?.contacts ?? []} companies={data?.savedLeads ?? []} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Contacts')} />}
-            {crmEnabled && (active === 'CRM' || active === 'Contacts & companies' || active === 'Companies') && <CompanyDirectory companies={data?.savedLeads ?? []} onDiscover={() => switchView('Prospects')} onOpenCompany={(leadId) => openProspect(leadId, 'Companies')} loading={busy} />}
-            {crmEnabled && active === 'Pipeline' && <CrmWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? ''} contacts={data?.savedLeads ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Pipeline')} view="pipeline" initialLayout="board" loading={busy} />}
+            {crmEnabled && (active === 'CRM' || active === 'Contacts & companies' || active === 'Companies') && <CompanyDirectory companies={data?.savedLeads ?? []} contacts={data?.contacts ?? []} onDiscover={() => switchView('Prospects')} onOpenCompany={(leadId) => openProspect(leadId, 'Companies')} loading={busy} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onImportComplete={loadDashboard} />}
+            {active === 'Lists' && <ListsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} userId={account?.userId} />}
+            {crmEnabled && active === 'Pipeline' && <CrmWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? ''} contacts={data?.savedLeads ?? []} personContacts={data?.contacts ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Pipeline')} view="pipeline" initialLayout="board" loading={busy} />}
             {crmEnabled && active === 'Support' && <SupportWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} companies={data?.savedLeads ?? []} />}
             {crmEnabled && active === 'Automations' && <CrmAutomations workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
             {active === 'Calendar' && <div className="space-y-5"><AccountConnections workspaceId={workspace?.id ?? data?.workspace?.id ?? null} area="calendar" /><CalendarWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} tasks={data?.tasks ?? []} outcomes={data?.outcomes ?? []} contacts={data?.savedLeads ?? []} /></div>}
@@ -336,7 +391,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {active === 'Team' && <>{crmEnabled && <TeamProductivity tasks={data?.tasks ?? []} members={data?.members ?? []} metrics={data?.metrics ?? { openTasks: 0, completedTasks: 0, completionRate: 0, overdueTasks: 0, unassignedTasks: 0 }} onOpenTask={(task) => { setSelectedTask(task); setActive('Tasks & activities') }} />}<Team members={data?.members ?? []} invite={invite} onInviteChange={setInvite} onInvite={inviteUser} inviteBusy={inviteBusy} /></>}
             {crmEnabled && (active === 'Reports' || active === 'Reporting & analytics') && <ReportsView data={data} contacts={data?.savedLeads ?? []} outcomes={data?.outcomes ?? []} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} loading={busy} />}
             {active === 'Overview' && <Overview data={data} briefing={briefing} onGenerate={generateBriefing} onNavigate={switchView} onOpenProspect={(leadId) => openProspect(leadId, 'Overview')} crmEnabled={crmEnabled} focus={focus} focusLoading={focusLoading} loading={busy} />}
-            {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} sources={sources} onSources={setSources} />}
+            {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} sources={sources} onSources={setSources} filters={filters} onFilters={setFilters} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onRunSavedSearch={runSavedSearch} />}
             {active === 'Outreach' && <Outreach tab={outreachTab} onTab={setOutreachTab} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} drafts={data?.drafts ?? []} savedLeads={data?.savedLeads ?? []} leads={leads} onError={setError} onNotice={setNotice} onOpenLead={(lead) => openProspect(lead.id, 'Outreach')} onOpenDraft={setSelectedDraft} crmEnabled={crmEnabled} />}
             {accountReturn && active === 'Email integration' && <p role={accountReturn.status === 'connected' ? 'status' : 'alert'} className={`rounded-lg border px-4 py-3 text-sm ${accountReturn.status === 'connected' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>{accountReturn.status === 'connected' ? `${accountReturn.provider} account connected successfully.` : accountReturn.detail || 'Account connection could not be completed.'}</p>}
             {active === 'Settings' && <WorkspaceSettings workspace={workspace} onWorkspace={setWorkspace} onNotice={setNotice} onError={setError} loading={busy} />}
@@ -372,6 +427,13 @@ function ProspectSearchWorkspace({
   crmEnabled,
   sources,
   onSources,
+  filters,
+  onFilters,
+  lists = [],
+  onAddToList,
+  addingToListId = '',
+  workspaceId = null,
+  onRunSavedSearch,
 }: {
   leads: Lead[]
   searchSummary: string
@@ -388,12 +450,72 @@ function ProspectSearchWorkspace({
   crmEnabled: boolean
   sources: SearchSource[]
   onSources: (sources: SearchSource[]) => void
+  filters: DatasetFilters
+  onFilters: (filters: DatasetFilters) => void
+  lists?: ListSummary[]
+  onAddToList?: (listId: string, leadId: string) => void
+  addingToListId?: string
+  workspaceId?: string | null
+  onRunSavedSearch?: (payload: SavedSearchPayload) => void
 }) {
   const [page, setPage] = useState(1)
   useEffect(() => setPage(1), [leads])
   const pageSize = 24
   const pageCount = Math.ceil(leads.length / pageSize)
   const visible = leads.slice((page - 1) * pageSize, page * pageSize)
+  const filtersActive = hasActiveDatasetFilter(filters)
+  // Filter options come from the dataset itself (with counts), narrowed by
+  // the parent selection: picking a country narrows regions, picking a
+  // region narrows cities. The fetch re-runs when the parent changes.
+  const [filterOptions, setFilterOptions] = useState<DatasetFilterOptions | null>(null)
+  const [filterOptionsError, setFilterOptionsError] = useState('')
+  const filtersRef = useRef(filters)
+  filtersRef.current = filters
+  useEffect(() => {
+    let cancelled = false
+    const params = new URLSearchParams()
+    if (filters.country) params.set('country', filters.country)
+    if (filters.region) params.set('region', filters.region)
+    fetch(`/api/dataset/filters?${params}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Filter options unavailable.')
+        return response.json() as Promise<DatasetFilterOptions>
+      })
+      .then((options) => {
+        if (cancelled) return
+        setFilterOptions(options)
+        setFilterOptionsError('')
+        // Drop any child selection the narrowed lists no longer offer
+        // (e.g. a region the newly picked country has no rows for).
+        const pruned = pruneFiltersToOptions(filtersRef.current, options)
+        if (JSON.stringify(pruned) !== JSON.stringify(filtersRef.current)) onFilters(pruned)
+      })
+      .catch(() => {
+        if (!cancelled) setFilterOptionsError('Filter options could not be loaded. Filters still work — type a value and search.')
+      })
+    return () => { cancelled = true }
+    // Re-fetch only when the parent selection changes, not on every
+    // filter change (checking a has-* box must not reload the lists).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters.country, filters.region])
+  const setStringFilter = (key: 'category' | 'country' | 'region' | 'city', value: string) => {
+    const next: DatasetFilters = { ...filters }
+    if (value) next[key] = value
+    else delete next[key]
+    // Cascading resets: a new country clears region and city, a new
+    // region clears city.
+    if (key === 'country') { delete next.region; delete next.city }
+    if (key === 'region') delete next.city
+    onFilters(next)
+  }
+  const setHasFilter = (key: 'hasEmail' | 'hasWebsite' | 'hasSocial' | 'hasContactPerson', checked: boolean) => {
+    const next: DatasetFilters = { ...filters }
+    if (checked) next[key] = true
+    else delete next[key]
+    onFilters(next)
+  }
+  const selectClassName = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring'
+  const optionLabel = (option: { value: string; count: number }) => `${option.value} (${option.count.toLocaleString()})`
   return <div className="space-y-6">
     <header className="rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-600 p-6 text-white shadow-lg shadow-indigo-900/10 sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">Discover and qualify</p>
@@ -404,6 +526,52 @@ function ProspectSearchWorkspace({
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Business type<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="e.g. dental clinics" /></label>
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Location<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={location} onChange={(event) => onLocation(event.target.value)} placeholder="e.g. Nairobi, Kenya" /></label>
       <Button className="self-end bg-indigo-600 text-white hover:bg-indigo-700" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />}Search prospects</Button>
+    </div>
+    {filtersActive && <p role="note" className="text-xs text-muted-foreground">Filters apply to the East Africa dataset.</p>}
+    <div className="rounded-2xl border border-border bg-card p-4" aria-label="Dataset filters">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Filter the East Africa dataset</h3>
+        <Button size="sm" variant="outline" onClick={() => onFilters({})} disabled={!filtersActive}>Clear filters</Button>
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Category
+          <select aria-label="Category" className={selectClassName} value={filters.category ?? ''} onChange={(event) => setStringFilter('category', event.target.value)}>
+            <option value="">All categories</option>
+            {filterOptions?.categories.map((option) => <option key={option.value} value={option.value}>{optionLabel(option)}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Country
+          <select aria-label="Country" className={selectClassName} value={filters.country ?? ''} onChange={(event) => setStringFilter('country', event.target.value)}>
+            <option value="">All countries</option>
+            {filterOptions?.countries.map((option) => <option key={option.value} value={option.value}>{optionLabel(option)}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Region
+          <select aria-label="Region" className={selectClassName} value={filters.region ?? ''} onChange={(event) => setStringFilter('region', event.target.value)} disabled={!filters.country}>
+            <option value="">{filters.country ? 'All regions' : 'Pick a country first'}</option>
+            {filterOptions?.regions.map((option) => <option key={option.value} value={option.value}>{optionLabel(option)}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">City
+          <select aria-label="City" className={selectClassName} value={filters.city ?? ''} onChange={(event) => setStringFilter('city', event.target.value)} disabled={!filters.region}>
+            <option value="">{filters.region ? 'All cities' : 'Pick a region first'}</option>
+            {filterOptions?.cities.map((option) => <option key={option.value} value={option.value}>{optionLabel(option)}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasEmail === true} onChange={(event) => setHasFilter('hasEmail', event.target.checked)} />Has an email</label>
+      </div>
+      <div className="mt-4 border-t border-border pt-3">
+        <p className="text-xs font-semibold">Size signals (from public listings)</p>
+        <p className="mt-1 text-xs text-muted-foreground">These come from what each business published — a website, a social profile, or a named contact person — not from verified headcount or revenue.</p>
+        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasWebsite === true} onChange={(event) => setHasFilter('hasWebsite', event.target.checked)} />Has a website</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasSocial === true} onChange={(event) => setHasFilter('hasSocial', event.target.checked)} />Has social media</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasContactPerson === true} onChange={(event) => setHasFilter('hasContactPerson', event.target.checked)} />Has a named contact person</label>
+        </div>
+      </div>
+      {filterOptionsError && <p role="alert" className="mt-3 text-xs text-muted-foreground">{filterOptionsError}</p>}
     </div>
     <div className="flex flex-wrap items-center gap-2" aria-label="Search sources">
       <span className="text-xs font-medium text-muted-foreground">Sources:</span>
@@ -419,21 +587,25 @@ function ProspectSearchWorkspace({
         }} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>{option === 'all' ? 'All sources' : SEARCH_SOURCE_LABELS[option]}</button>
       })}
     </div>
+    {onRunSavedSearch && <SavedSearches workspaceId={workspaceId} query={query} location={location} filters={filters} onRun={onRunSavedSearch} />}
     {searchSummary && <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">{searchSummary}</p>}
     {leads.length === 0 ? <Empty title="No prospects to show yet" description="Search for a business type and location to start discovering companies." /> : <>
       <div className="flex items-center justify-between"><h3 className="font-semibold">Prospect results</h3><span className="text-xs text-muted-foreground">{leads.length} businesses</span></div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {visible.map((lead, index) => {
           const saved = savedIds.has(lead.id) || Boolean(lead.place_id && savedIds.has(lead.place_id))
+          const isDatasetResult = (lead.place_id ?? lead.id).startsWith('east-africa:')
           const tones = ['from-sky-50 to-white border-sky-100', 'from-violet-50 to-white border-violet-100', 'from-emerald-50 to-white border-emerald-100']
           return <article key={lead.id} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-slate-900 dark:to-card dark:border-slate-800 ${tones[index % tones.length]}`}>
             <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{lead.company}</h3><p className="mt-1 text-xs text-muted-foreground">{lead.industry || 'Business'}{lead.location ? ` · ${lead.location}` : ''}</p></div>            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${saved ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200'}`}>{saved ? crmEnabled ? 'In CRM' : 'Saved' : 'New'}</span></div>
+            {isDatasetResult && <p className="mt-3 text-xs text-muted-foreground">{lead.contactPerson ? <>Contact: <span className="font-medium text-foreground">{lead.contactPerson}</span></> : 'No named contact on file'}</p>}
             <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{lead.phone && <a href={`tel:${lead.phone}`} className="hover:text-foreground">{lead.phone}</a>}{lead.website && <a href={lead.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">Website</a>}{lead.maps_url && <a href={lead.maps_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Map</a>}</div>
             {lead.emails?.length ? <p className="mt-2 truncate text-xs text-muted-foreground">{lead.emails[0]}{isPlaceholderEmail(lead.emails[0]) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span> : null}</p> : <p className="mt-2 text-xs text-muted-foreground">No email listed</p>}
             <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
               <Button size="sm" variant="outline" className="flex-1 border-blue-200 text-blue-800 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-200 dark:hover:bg-blue-950" onClick={() => onOpenProspect(lead.id)}>Open prospect</Button>
               {saved ? crmEnabled ? <Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-200" onClick={() => onOpenProspect(lead.id)}>Manage in CRM</Button> : null : <Button size="sm" className="bg-indigo-600 text-white hover:bg-indigo-700" disabled={savingId === lead.id} onClick={() => onSave(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" /> : crmEnabled ? 'Add to CRM' : 'Save for outreach'}</Button>}
             </div>
+            {saved && onAddToList && <div className="mt-3 flex justify-end"><ListPicker lists={lists} onAdd={(listId) => onAddToList(listId, lead.id)} busy={addingToListId === lead.id} /></div>}
           </article>
         })}
       </div>

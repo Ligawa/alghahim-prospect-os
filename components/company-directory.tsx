@@ -1,9 +1,11 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Building2, ExternalLink, MapPin, Phone, Plus, Search } from 'lucide-react'
+import { Building2, ExternalLink, FileUp, MapPin, Phone, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyEmail } from '@/components/copy-email'
+import { CsvImport } from '@/components/csv-import'
+import { ListPicker, type ListSummary } from '@/components/list-picker'
 
 type Company = {
   lead_id: string
@@ -16,16 +18,37 @@ type Company = {
   status?: string | null
 }
 
-export function CompanyDirectory({ companies, onDiscover, onOpenCompany, loading = false }: {
+/** Stored person contacts (contact_enrichment) for the saved companies. */
+type PersonContact = {
+  lead_id: string
+  contact_name: string | null
+}
+
+export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenCompany, loading = false, lists, onAddToList, addingToListId = '', workspaceId = null, onImportComplete }: {
   companies: Company[]
+  contacts?: PersonContact[]
   onDiscover: () => void
   onOpenCompany: (leadId: string) => void
   loading?: boolean
+  /** The user's lists, when the parent has loaded them — enables "Add to list" on each card. */
+  lists?: ListSummary[]
+  onAddToList?: (listId: string, leadId: string) => void
+  addingToListId?: string
+  /** Workspace id for the CSV import (Phase 1 §3.5) — enables "Import CSV". */
+  workspaceId?: string | null
+  /** Called after a CSV import completes so the parent can reload companies. */
+  onImportComplete?: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [showImport, setShowImport] = useState(false)
   const filtered = useMemo(() => companies.filter((company) =>
     `${company.company ?? ''} ${company.industry ?? ''} ${company.location ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
   ), [companies, query])
+  // Primary named contact per company, from the stored contact row (seeded
+  // from the dataset's contact_person when the prospect was saved).
+  const contactNameByLead = useMemo(() => new Map(
+    contacts.filter((contact) => contact.contact_name?.trim()).map((contact) => [contact.lead_id, (contact.contact_name as string).trim()] as const),
+  ), [contacts])
 
   return <div className="space-y-6">
     <header className="rounded-3xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 p-6 text-white shadow-lg shadow-emerald-900/10 sm:p-8">
@@ -39,8 +62,12 @@ export function CompanyDirectory({ companies, onDiscover, onOpenCompany, loading
         <span className="sr-only">Search companies</span>
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company, industry, or location" className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       </label>
-      <span className="text-xs text-muted-foreground">{filtered.length} {filtered.length === 1 ? 'company' : 'companies'} in CRM</span>
+      <span className="flex items-center gap-3">
+        <span className="text-xs text-muted-foreground">{filtered.length} {filtered.length === 1 ? 'company' : 'companies'} in CRM</span>
+        {workspaceId && <Button size="sm" variant="outline" onClick={() => setShowImport((current) => !current)}><FileUp data-icon="inline-start" />Import CSV</Button>}
+      </span>
     </div>
+    {showImport && workspaceId && <CsvImport workspaceId={workspaceId} onImported={() => { setShowImport(false); onImportComplete?.() }} />}
     {loading && companies.length === 0 ? <div className="space-y-3" aria-label="Loading companies"><p className="text-sm text-muted-foreground">Loading companies…</p><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((index) => <div key={index} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div></div> : filtered.length === 0 ? <section className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 px-6 py-14 text-center dark:border-emerald-950 dark:bg-emerald-950/20">
       <Building2 className="mx-auto size-9 text-emerald-600" />
       <h3 className="mt-3 font-semibold">{companies.length ? 'No matching companies' : 'Your company list is ready to grow'}</h3>
@@ -49,10 +76,11 @@ export function CompanyDirectory({ companies, onDiscover, onOpenCompany, loading
     </section> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {filtered.map((company, index) => {
         const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-violet-100 bg-violet-50/70 dark:border-violet-950 dark:bg-violet-950/20']
+        const contactName = contactNameByLead.get(company.lead_id)
         return <article key={company.lead_id} className={`rounded-2xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${colors[index % colors.length]}`}>
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-200"><Building2 className="size-5" /></span>
-            <div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{company.company || 'Unnamed company'}</h3><p className="mt-1 text-xs text-muted-foreground">{company.industry || 'Business'}{company.location ? ` · ${company.location}` : ''}</p></div>
+            <div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{company.company || 'Unnamed company'}</h3><p className="mt-1 text-xs text-muted-foreground">{company.industry || 'Business'}{company.location ? ` · ${company.location}` : ''}</p>{contactName && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactName}</span></p>}</div>
           </div>
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
             {company.phone && <a href={`tel:${company.phone}`} className="inline-flex items-center gap-1.5 hover:text-foreground"><Phone className="size-3.5" />{company.phone}</a>}
@@ -60,7 +88,7 @@ export function CompanyDirectory({ companies, onDiscover, onOpenCompany, loading
             {company.location && <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />{company.location}</span>}
             {company.website && <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><ExternalLink className="size-3.5" />Website</a>}
           </div>
-          <div className="mt-5 border-t border-border/70 pt-4"><Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:text-emerald-200 dark:hover:bg-emerald-950" onClick={() => onOpenCompany(company.lead_id)}>Open company record</Button></div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4"><Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:text-emerald-200 dark:hover:bg-emerald-950" onClick={() => onOpenCompany(company.lead_id)}>Open company record</Button>{lists && onAddToList && <ListPicker lists={lists} onAdd={(listId) => onAddToList(listId, company.lead_id)} busy={addingToListId === company.lead_id} />}</div>
         </article>
       })}
     </div>}

@@ -55,6 +55,7 @@ function stageFor(id: string) {
 export function CrmWorkspace({
   workspaceId,
   contacts,
+  personContacts = [],
   deals,
   onRefresh,
   onDiscover,
@@ -65,6 +66,8 @@ export function CrmWorkspace({
 }: {
   workspaceId: string
   contacts: Contact[]
+  /** Stored person contacts (contact_enrichment): primary name per saved lead. */
+  personContacts?: { lead_id: string; contact_name: string | null }[]
   deals: Deal[]
   onRefresh: () => Promise<void>
   onDiscover: () => void
@@ -85,6 +88,10 @@ export function CrmWorkspace({
     ...deals.map((deal) => [deal.lead_id, deal] as const),
     ...dealOverrides,
   ]), [dealOverrides, deals])
+  // Primary named contact per saved lead, for the board cards.
+  const contactNameByLead = useMemo(() => new Map(
+    personContacts.filter((contact) => contact.contact_name?.trim()).map((contact) => [contact.lead_id, (contact.contact_name as string).trim()] as const),
+  ), [personContacts])
   useEffect(() => {
     setDealOverrides((current) => new Map([...current].filter(([leadId, override]) => {
       const persisted = deals.find((deal) => deal.lead_id === leadId)
@@ -197,6 +204,7 @@ export function CrmWorkspace({
                 <button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="w-full text-left">
                   <p className="line-clamp-2 text-sm font-medium hover:text-primary">{record.contact.company ?? 'Unnamed contact'}</p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}{record.contact.location ? ` · ${record.contact.location}` : ''}</p>
+                  {contactNameByLead.get(record.contact.lead_id) && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactNameByLead.get(record.contact.lead_id)}</span></p>}
                 </button>
                 {record.contact.emails?.length ? <CopyEmail email={record.contact.emails[0]} className="mt-1.5" /> : <p className="mt-1.5 text-xs text-muted-foreground">No email listed</p>}
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">

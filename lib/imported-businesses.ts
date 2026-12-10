@@ -1,7 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeWebsite, sanitizeSearchTerm, searchLocationTerms } from '@/lib/directory'
+import {
+  countFilterOptions,
+  narrowFilterRows,
+  type DatasetFilterOptions,
+  type DatasetFilterRow,
+  type DatasetFilters,
+} from '@/lib/dataset-filters'
 
-export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 300) {
+export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 300, filters: DatasetFilters = {}) {
   const term = sanitizeSearchTerm(query)
   const placeTerms = searchLocationTerms(location)
   if (!term || !placeTerms.length) return []
@@ -14,6 +21,23 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
   for (const placeTerm of placeTerms) {
     search = search.or(`city.ilike.%${placeTerm}%,region.ilike.%${placeTerm}%,country.ilike.%${placeTerm}%,locality.ilike.%${placeTerm}%`)
   }
+
+  // Dataset filters (§3.2): exact match, case-insensitive, using the
+  // existing lower() indexes (migration 202612090001). They AND with the
+  // text/location search above. The ilike calls carry no wildcards, so
+  // they match the whole value, not a substring.
+  if (filters.category) search = search.ilike('category', filters.category)
+  if (filters.country) search = search.ilike('country', filters.country)
+  if (filters.region) search = search.ilike('region', filters.region)
+  if (filters.city) search = search.ilike('city', filters.city)
+  if (filters.hasEmail === true) search = search.not('email', 'is', null).neq('email', '')
+  else if (filters.hasEmail === false) search = search.or('email.is.null,email.eq.')
+  if (filters.hasWebsite === true) search = search.not('website', 'is', null).neq('website', '')
+  else if (filters.hasWebsite === false) search = search.or('website.is.null,website.eq.')
+  if (filters.hasSocial === true) search = search.not('social_media', 'is', null).neq('social_media', '')
+  else if (filters.hasSocial === false) search = search.or('social_media.is.null,social_media.eq.')
+  if (filters.hasContactPerson === true) search = search.not('contact_person', 'is', null).neq('contact_person', '')
+  else if (filters.hasContactPerson === false) search = search.or('contact_person.is.null,contact_person.eq.')
 
   const { data, error } = await search
     .order('business_name', { ascending: true })
@@ -50,4 +74,68 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
       expertise: business.expertise ?? '',
     }
   })
+}
+
+const FILTER_OPTION_SCAN_PAGE_SIZE = 1000
+const FILTER_OPTION_SCAN_TIMEOUT_MS = 10000
+const FILTER_OPTION_SCAN_CONCURRENCY = 8
+
+async function scanFilterPage(
+  service: SupabaseClient,
+  narrow: Pick<DatasetFilters, 'country' | 'region'>,
+  page: number,
+): Promise<DatasetFilterRow[]> {
+  let query = service
+    .from('imported_businesses')
+    .select('category,country,region,city')
+    .order('id', { ascending: true })
+  if (narrow.country) query = query.ilike('country', narrow.country)
+  if (narrow.region) query = query.ilike('region', narrow.region)
+  const { data, error } = await query
+    .range(page * FILTER_OPTION_SCAN_PAGE_SIZE, (page + 1) * FILTER_OPTION_SCAN_PAGE_SIZE - 1)
+    .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+  if (error) {
+    console.error('[v0] dataset filter options scan failed', { code: error.code, message: error.message, page })
+    throw new Error('East Africa dataset filter options failed.')
+  }
+  return (data ?? []) as DatasetFilterRow[]
+}
+
+/**
+ * Distinct filter values with counts for category, country, region, city,
+ * ordered by count desc and capped at 200 per dimension.
+ *
+ * supabase-js exposes no GROUP BY, so the counts are built from a single
+ * paged scan of the four columns (51,888 rows, four short strings each),
+ * counted in memory with countFilterOptions. The scan honours the parent
+ * selection, so asking with a country returns only that country's regions,
+ * and with a region only that region's cities (cascading). Callers should
+ * cache the result — the /api/dataset/filters route caches it for 5 minutes.
+ */
+export async function getDatasetFilterOptions(
+  service: SupabaseClient,
+  narrow: Pick<DatasetFilters, 'country' | 'region'> = {},
+): Promise<DatasetFilterOptions> {
+  let countQuery = service.from('imported_businesses').select('id', { count: 'exact', head: true })
+  if (narrow.country) countQuery = countQuery.ilike('country', narrow.country)
+  if (narrow.region) countQuery = countQuery.ilike('region', narrow.region)
+  const { count, error: countError } = await countQuery.abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+  if (countError) {
+    console.error('[v0] dataset filter options count failed', { code: countError.code, message: countError.message })
+    throw new Error('East Africa dataset filter options failed.')
+  }
+  const total = count ?? 0
+  const pageCount = Math.ceil(total / FILTER_OPTION_SCAN_PAGE_SIZE)
+  const rows: DatasetFilterRow[] = []
+  for (let start = 0; start < pageCount; start += FILTER_OPTION_SCAN_CONCURRENCY) {
+    const batch = await Promise.all(
+      Array.from({ length: Math.min(FILTER_OPTION_SCAN_CONCURRENCY, pageCount - start) }, (_, i) =>
+        scanFilterPage(service, narrow, start + i),
+      ),
+    )
+    rows.push(...batch.flat())
+  }
+  // Defensive second pass through the pure narrowing helper: the scan was
+  // already filtered server-side, so this is normally a no-op.
+  return countFilterOptions(narrowFilterRows(rows, narrow))
 }
