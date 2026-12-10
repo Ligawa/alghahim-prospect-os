@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-type Task = { id: string; title: string; status: string; priority: string; due_at: string | null; assigned_to: string | null; task_type?: string | null }
+type Task = { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }
 type Member = { user_id: string; role: string; display_name: string | null; email?: string | null }
 type Metrics = { openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number }
 
