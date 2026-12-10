@@ -86,7 +86,7 @@ Google and Microsoft OAuth require `SUPABASE_SECRET_KEY` or `SUPABASE_JWT_SECRET
 ### 3. Prepare Supabase
 
 1. Use the production Supabase project, not the development project.
-2. Apply the schema for workspaces, memberships, leads, campaigns, contact preferences, billing, audit logs and marketing connections, plus `supabase/migrations/202612090003_crm_calendar_and_documents.sql`.
+2. Apply the schema for workspaces, memberships, leads, campaigns, contact preferences, billing, audit logs and marketing connections, then apply `supabase/migrations/202612090003_crm_calendar_and_documents.sql`, `supabase/migrations/202612090004_optional_crm_foundation.sql`, and `supabase/migrations/202612100001_crm_automations.sql` in order. The CRM migrations add support-ticket records, workspace CRM entities, and ticket follow-up automations.
 3. Confirm RLS is enabled on every exposed user-data table and test policies with two different workspace users.
 4. Create the initial super-admin role using a controlled server-side/database process.
 5. Configure Supabase Auth site URL and redirect allow-list with the production origin and the exact preview origin used by Vercel.
