@@ -6,7 +6,8 @@ import { Mail, Pause, Play, Plus, Send, Trash2 } from 'lucide-react'
 
 type SequenceStep = { id: string; step_order: number; step_type: 'email' | 'task' | 'call'; delay_days: number; subject: string | null; body: string | null; task_text: string | null; template_id: string | null; variant_b_subject: string | null; variant_b_body: string | null }
 type Enrollment = { id: string; lead_id: string; status: string; current_step: number; next_send_at: string | null; company: string | null }
-type SequenceDetail = { id: string; name: string; description: string | null; status: string; steps: SequenceStep[]; enrollments: Enrollment[]; stats: { total: number; active: number; completed: number; paused: number; replied: number; unsubscribed: number; sends: number; opens: number; clicks: number; replies: number } }
+type SequenceEvent = { eventType: string; step: number | null; channel: string | null; reason: string | null; failure: boolean; createdAt: string }
+type SequenceDetail = { id: string; name: string; description: string | null; status: string; steps: SequenceStep[]; enrollments: Enrollment[]; recentEvents: SequenceEvent[]; stats: { total: number; active: number; completed: number; paused: number; replied: number; unsubscribed: number; sends: number; opens: number; clicks: number; replies: number } }
 type SequenceSummary = { id: string; name: string; description: string | null; status: string; createdAt: string; updatedAt: string; stepCount: number; enrollmentCount: number }
 type Template = { id: string; name: string; subject: string; body: string }
 type ListSummary = { id: string; name: string }
@@ -63,9 +64,9 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
 
   useEffect(() => { void load() }, [load])
 
-  async function openSequence(id: string) {
+  async function openSequence(id: string, noticeAfter?: string) {
     if (!workspaceId) return
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError(''); if (!noticeAfter) setNotice('')
     try {
       const response = await fetch(`/api/sequences/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
       const body = await response.json()
@@ -88,7 +89,10 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
         stats.clicks += stepSummary.clicked ?? 0
         stats.replies += stepSummary.replied ?? 0
       }
-      setSelected({ ...(body.sequence as Omit<SequenceDetail, 'steps' | 'enrollments' | 'stats'>), steps: (body.steps ?? []) as SequenceStep[], enrollments, stats })
+      setSelected({ ...(body.sequence as Omit<SequenceDetail, 'steps' | 'enrollments' | 'recentEvents' | 'stats'>), steps: (body.steps ?? []) as SequenceStep[], enrollments, recentEvents: (body.recentEvents ?? []) as SequenceEvent[], stats })
+      // Set the notice AFTER the refresh: openSequence used to clear the
+      // run-result banner sendNow had just set (11 Dec 2026 live test).
+      if (noticeAfter) setNotice(noticeAfter)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sequence could not be opened.')
     } finally {
@@ -137,8 +141,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       const response = await fetch(`/api/sequences/${encodeURIComponent(selected.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status, workspaceId }) })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Sequence could not be updated.')
-      setNotice(status === 'active' ? 'Sequence activated. Due steps send during weekday working hours (08:00–17:00 EAT).' : `Sequence ${status}.`)
-      await openSequence(selected.id)
+      await openSequence(selected.id, status === 'active' ? 'Sequence activated. Press "Send due steps now" to run due steps (weekdays 08:00–17:00 EAT).' : `Sequence ${status}.`)
       await load()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sequence could not be updated.')
@@ -171,8 +174,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Step could not be added.')
       setStepSubject(''); setStepBody(''); setStepTask(''); setStepTemplate('')
-      setNotice('Step added.')
-      await openSequence(selected.id)
+      await openSequence(selected.id, 'Step added.')
       await load()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Step could not be added.')
@@ -188,8 +190,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       const response = await fetch(`/api/sequences/${encodeURIComponent(selected.id)}/enroll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listId: enrollList, workspaceId }) })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Prospects could not be enrolled.')
-      setNotice(`${body.enrolled} prospect(s) enrolled${body.alreadyEnrolled ? `, ${body.alreadyEnrolled} already enrolled` : ''}.${body.note ? ` ${body.note}` : ''}`)
-      await openSequence(selected.id)
+      await openSequence(selected.id, `${body.enrolled} prospect(s) enrolled${body.alreadyEnrolled ? `, ${body.alreadyEnrolled} already enrolled` : ''}.${body.note ? ` ${body.note}` : ''}`)
       await load()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Prospects could not be enrolled.')
@@ -206,8 +207,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       const response = await fetch(`/api/sequences/${encodeURIComponent(selected.id)}/enrollments/${encodeURIComponent(enrollment.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: nextStatus, workspaceId }) })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Enrollment could not be updated.')
-      setNotice(`${enrollment.company ?? 'Prospect'} ${nextStatus === 'paused' ? 'paused — no further steps will send' : 'resumed'}.`)
-      await openSequence(selected.id)
+      await openSequence(selected.id, `${enrollment.company ?? 'Prospect'} ${nextStatus === 'paused' ? 'paused — no further steps will send' : 'resumed'}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Enrollment could not be updated.')
     } finally {
@@ -222,8 +222,8 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       const response = await fetch(`/api/sequences/${encodeURIComponent(selected.id)}/send`, { method: 'POST' })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Sequence could not be sent.')
-      setNotice(`Send run finished: ${body.processed ?? 0} due, ${body.sent ?? 0} sent, ${body.skipped ?? 0} skipped${body.failed ? `, ${body.failed} failed (not advanced — they will retry next run; check workspace SMTP settings)` : ''}.${body.capReached ? ' Daily cap of 50 reached — the rest wait for tomorrow.' : ''}${body.outsideSendingHours ? ' Outside sending hours (weekdays 08:00–17:00 EAT) — nothing sent.' : ''}`)
-      await openSequence(selected.id)
+      const runNotice = `Send run finished: ${body.processed ?? 0} due, ${body.sent ?? 0} sent, ${body.skipped ?? 0} skipped${body.failed ? `, ${body.failed} failed (not advanced — they will retry next run; check workspace SMTP settings)` : ''}.${body.capReached ? ' Daily cap of 50 reached — the rest wait for tomorrow.' : ''}${body.outsideSendingHours ? ' Outside sending hours (weekdays 08:00–17:00 EAT) — nothing sent.' : ''} Skip and failure reasons are listed under Recent activity.`
+      await openSequence(selected.id, runNotice)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sequence could not be sent.')
     } finally {
@@ -239,7 +239,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       <div>
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Engagement</p>
         <h2 className="mt-2 text-2xl font-semibold tracking-tight">Sequences</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Follow-up steps that run on a schedule. Emails send on weekdays, 08:00–17:00 EAT, at most 50 sequence emails a day. A prospect with no email still gets the task and call steps. Reply detection is not built yet — pause an enrollment by hand when a prospect replies.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Follow-up steps you run yourself with \u201cSend due steps now\u201d. Emails send on weekdays, 08:00–17:00 EAT, at most 50 sequence emails a day. A prospect with no email still gets the task and call steps. Reply detection is not built yet — pause an enrollment by hand when a prospect replies.</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">{notice}</p>}
@@ -355,6 +355,19 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
               <Button onClick={() => void enrollFromList()} disabled={busy || !enrollList}>Enrol list</Button>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">Enrolling the same prospect twice is blocked. Prospects without an email still enrol — their email steps are skipped and their task/call steps still run.</p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-5">
+            <h4 className="font-semibold">Recent activity</h4>
+            {selected.recentEvents.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">Nothing yet — run due steps to see sends, skips and failures here with their reasons.</p> : (
+              <ul className="mt-3 space-y-2 text-sm">
+                {selected.recentEvents.map((event, index) => (
+                  <li key={`${event.createdAt}-${index}`} className="flex flex-wrap items-baseline justify-between gap-3 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                    <span><span className="font-medium">{event.eventType.replaceAll('_', ' ')}</span>{event.step ? <span className="text-muted-foreground"> · step {event.step}</span> : null}{event.channel ? <span className="text-muted-foreground"> · {event.channel}</span> : null}{event.reason ? <span className={event.failure ? 'text-destructive' : 'text-muted-foreground'}> — {event.reason}{event.failure ? ' (failed, will retry next run)' : ''}</span> : null}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(event.createdAt).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <div className="rounded-2xl border border-border bg-card p-5">
             <h4 className="font-semibold">Enrollments ({selected.enrollments.length})</h4>
