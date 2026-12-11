@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { AlertTriangle, Check, CreditCard, ExternalLink, Loader2, Smartphone } from 'lucide-react'
+import { AlertTriangle, Check, CreditCard, Download, ExternalLink, Loader2, Receipt, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 type PriceDue = { amount: number; baseAmount: number; discountPercent: number }
@@ -12,7 +12,7 @@ type Subscription = {
   graceEndsAt?: string | null; trialEndsAt?: string | null; provider?: string | null
   billingPhoneMasked?: string | null; foundingOffer?: boolean; priceLockUntil?: string | null; manageable: boolean
 }
-type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string; provider?: string | null; mpesa_receipt?: string | null; period_end?: string | null; purpose?: string | null }
+type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string; provider?: string | null; mpesa_receipt?: string | null; period_end?: string | null; purpose?: string | null; discount_percent?: number | null }
 type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; contacts?: number | null; sequences?: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
 type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts?: number; sequences?: number; workspaces: number }
 type BillingData = {
@@ -79,6 +79,38 @@ function formatMoney(amount: number, currency: string) {
 
 function formatDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi' }) : null
+}
+
+const purposeLabels: Record<string, string> = {
+  admin_test_payment: 'Admin test payment',
+  renewal: 'Renewal',
+  upgrade: 'Upgrade',
+  downgrade: 'Downgrade',
+  reactivation: 'Reactivation',
+  subscription: 'New subscription',
+}
+
+function transactionDescription(transaction: Transaction) {
+  const parts = [purposeLabels[transaction.purpose ?? ''] ?? 'Subscription payment']
+  if (transaction.discount_percent && transaction.discount_percent > 0) parts.push(`Founding offer −${transaction.discount_percent}%`)
+  return parts.join(' · ')
+}
+
+function transactionStatus(status: string): { label: string; className: string } {
+  switch (status) {
+    case 'success':
+    case 'completed':
+      return { label: 'Success', className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }
+    case 'failed':
+    case 'expired':
+    case 'cancelled':
+      return { label: status === 'failed' ? 'Failed' : status[0].toUpperCase() + status.slice(1), className: 'border-destructive/30 bg-destructive/5 text-destructive' }
+    case 'pending':
+    case 'processing':
+      return { label: 'Pending', className: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' }
+    default:
+      return { label: status.replaceAll('_', ' '), className: 'border-border bg-muted text-muted-foreground' }
+  }
 }
 
 function openExternal(url: string) {
@@ -478,28 +510,102 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         </section>
       )}
 
-      {data.transactions.length > 0 && (
-        <section aria-labelledby="payment-history" className="rounded-2xl border border-border bg-card p-6">
-          <h3 id="payment-history" className="text-lg font-semibold">Payment history & receipts</h3>
-          <ul className="mt-4 divide-y divide-border">
-            {data.transactions.map((transaction) => (
-              <li key={transaction.reference} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                <span className="font-medium capitalize">{transaction.plan}{transaction.purpose === 'admin_test_payment' && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium normal-case text-amber-700 dark:text-amber-300">Admin test</span>}</span>
-                <span className="text-muted-foreground">{formatDate(transaction.created_at)}</span>
-                <span>{formatMoney(transaction.amount / 100, transaction.currency)}</span>
-                <span className="text-muted-foreground">{transaction.provider === 'payhero' ? `M-Pesa${transaction.mpesa_receipt ? ` · ${transaction.mpesa_receipt}` : ''}` : 'Paystack'}</span>
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs capitalize">{transaction.status.replaceAll('_', ' ')}</span>
-                {transaction.status === 'success' && (
-                  <span className="flex items-center gap-3">
-                    <a href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}`} target="_blank" rel="noreferrer" className="font-medium text-primary underline">Receipt</a>
-                    <a href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}&format=pdf`} className="font-medium text-primary underline">Download PDF</a>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <section aria-labelledby="payment-history" className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-end justify-between gap-2 px-6 pt-6">
+          <div>
+            <h3 id="payment-history" className="text-lg font-semibold">Previous invoices & payment history</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Every payment for this workspace, newest first. Receipts stay here for future reference.</p>
+          </div>
+          {data.transactions.length > 0 && (
+            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+              {data.transactions.length} {data.transactions.length === 1 ? 'payment' : 'payments'}
+            </span>
+          )}
+        </div>
+
+        {data.transactions.length === 0 ? (
+          <div className="px-6 py-10 text-center">
+            <span className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><Receipt className="size-5" /></span>
+            <p className="mt-3 text-sm font-medium">No payments yet</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">When you pay for a plan by M-Pesa, the invoice and receipt will appear here and be emailed to you.</p>
+          </div>
+        ) : (
+          <div className="mt-5">
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_minmax(0,1fr)_7rem_6.5rem_10rem] items-center gap-4 border-y border-border bg-muted/50 px-6 py-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground lg:grid">
+              <span>Invoice</span>
+              <span>Date & period</span>
+              <span>Method</span>
+              <span className="text-right">Amount</span>
+              <span>Status</span>
+              <span className="text-right">Receipt</span>
+            </div>
+            <ul className="divide-y divide-border">
+              {data.transactions.map((transaction) => {
+                const status = transactionStatus(transaction.status)
+                const planName = data.plans.find((plan) => plan.key === transaction.plan)?.name ?? transaction.plan
+                const paidOn = formatDate(transaction.created_at)
+                const paidUntil = formatDate(transaction.period_end)
+                return (
+                  <li key={transaction.reference} className="grid grid-cols-2 items-center gap-x-4 gap-y-3 px-6 py-4 text-sm lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_minmax(0,1fr)_7rem_6.5rem_10rem]">
+                    <div className="col-span-2 min-w-0 lg:col-span-1">
+                      <p className="flex flex-wrap items-center gap-2 font-medium">
+                        {planName} plan
+                        {transaction.purpose === 'admin_test_payment' && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">Admin test</span>
+                        )}
+                      </p>
+                      <p className="mt-0.5 text-muted-foreground">{transactionDescription(transaction)}</p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={transaction.reference}>Ref {transaction.reference}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Date & period</p>
+                      <p className="mt-0.5 lg:mt-0">{paidOn}</p>
+                      {paidUntil && <p className="mt-0.5 text-muted-foreground">Paid until {paidUntil}</p>}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Method</p>
+                      <p className="mt-0.5 lg:mt-0">{transaction.provider === 'payhero' ? 'M-Pesa via PayHero' : 'Paystack'}</p>
+                      {transaction.mpesa_receipt && (
+                        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={transaction.mpesa_receipt}>{transaction.mpesa_receipt}</p>
+                      )}
+                    </div>
+                    <div className="text-left lg:text-right">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Amount</p>
+                      <p className="mt-0.5 font-semibold tabular-nums lg:mt-0">{formatMoney(transaction.amount / 100, transaction.currency)}</p>
+                    </div>
+                    <div>
+                      <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Status</p>
+                      <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium capitalize ${status.className}`}>{status.label}</span>
+                    </div>
+                    <div className="flex items-center gap-2 lg:justify-end">
+                      {transaction.status === 'success' ? (
+                        <>
+                          <a
+                            href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+                          >
+                            <Receipt className="size-3.5 text-primary" />Receipt
+                          </a>
+                          <a
+                            href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}&format=pdf`}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
+                          >
+                            <Download className="size-3.5" />PDF
+                          </a>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+      </section>
     </div>
   )
 }
