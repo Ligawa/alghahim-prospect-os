@@ -8,7 +8,7 @@ export default async function ProspectPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ from?: string; workspaceId?: string }>
+  searchParams: Promise<{ from?: string; workspaceId?: string; ret?: string }>
 }) {
   const [{ id }, search] = await Promise.all([params, searchParams])
   const supabase = await createServerClient()
@@ -34,5 +34,5 @@ export default async function ProspectPage({
   if (workspaceError) throw workspaceError
 
   const returnView = normalizeReturnView(search.from)
-  return <ProspectDetailPage prospectId={id} returnView={returnView} workspaceId={workspaceId} crmEnabled={workspace?.crm_enabled !== false} />
+  return <ProspectDetailPage prospectId={id} returnView={returnView} returnNonce={search.ret} workspaceId={workspaceId} crmEnabled={workspace?.crm_enabled !== false} />
 }

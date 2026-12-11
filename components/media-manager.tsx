@@ -44,7 +44,7 @@ import { TriageWorkspace } from '@/components/triage-workspace'
 import { DataHygieneWorkspace } from '@/components/data-hygiene-workspace'
 import { ForecastPanel } from '@/components/forecast-panel'
 import type { SavedSearchPayload } from '@/lib/lists'
-import { markDetailReturn, profileInitials, resetScrollToTop, settingsTabForView, shouldResetScroll, type SettingsTab } from '@/lib/shell-navigation'
+import { clearDetailReturnMarker, markDetailReturn, normalizeReturnView, profileInitials, readDetailReturnMarker, resetScrollToTop, settingsTabForView, shouldResetScroll, viewUrlForView, type SettingsTab } from '@/lib/shell-navigation'
 
 // Layout effect on the client (reset scroll before paint, no mid-page flash),
 // plain effect during SSR to avoid React's server warning.
@@ -139,8 +139,17 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       setSettingsTab('billing')
       setActive('Settings')
       window.history.replaceState(null, '', window.location.pathname)
-    } else if (requestedView && restoredView && !integration && !marketing && !adminReturn) {
-      window.history.replaceState(null, '', window.location.pathname)
+    }
+    // Returning from a detail page: restore the scroll position the user
+    // left at, then consume the marker so it can never be reused stale.
+    const marker = readDetailReturnMarker()
+    if (marker) {
+      clearDetailReturnMarker()
+      if (restoredView && marker.view === normalizeReturnView(restoredView) && marker.scrollY > 0) {
+        const y = marker.scrollY
+        requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }))
+        window.setTimeout(() => { if (window.scrollY < y - 40) window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }) }, 400)
+      }
     }
   }, [])
   const [busy, setBusy] = useState(true)
@@ -198,7 +207,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [taskDueAt, setTaskDueAt] = useState('')
   const [selectedDraft, setSelectedDraft] = useState<DashboardData['drafts'][number] | null>(null)
   const [selectedTask, setSelectedTaskState] = useState<DashboardData['tasks'][number] | null>(null)
-  const setSelectedTask = (task: DashboardData['tasks'][number] | null) => { if (task) { markDetailReturn('Tasks & activities'); window.location.assign(`/tasks/${task.id}`) } else setSelectedTaskState(null) }
+  const setSelectedTask = (task: DashboardData['tasks'][number] | null) => { if (task) { const ret = markDetailReturn('Tasks & activities'); window.location.assign(`/tasks/${task.id}?ret=${ret}`) } else setSelectedTaskState(null) }
   const [invite, setInvite] = useState({ displayName: '', email: '', password: '', role: 'sdr' })
   const [inviteBusy, setInviteBusy] = useState(false)
   const [account, setAccount] = useState<{ email: string; displayName: string; role: string; userId: string } | null>(null)
@@ -219,6 +228,20 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     if (shouldResetScroll(previousView.current, active, window.location.hash)) resetScrollToTop()
     previousView.current = active
   }, [active])
+  // Keep the active view in the URL (Wilson, 11 Dec 2026): views swap via
+  // local state, so without this every history entry is a bare "/" and
+  // Back from a prospect/task detail remounted the shell on Overview.
+  // replaceState (not router) so view switches add no history entries.
+  useEffect(() => {
+    if (!['/', '/prospects', '/tasks'].includes(window.location.pathname)) return
+    const effective = active === 'Settings'
+      ? settingsTab === 'account' ? 'Account' : settingsTab === 'billing' ? 'Billing' : 'Settings'
+      : active
+    const url = viewUrlForView(effective) + window.location.hash
+    if (window.location.pathname + window.location.search + window.location.hash !== url) {
+      window.history.replaceState(null, '', url)
+    }
+  }, [active, settingsTab])
   useEffect(() => {
     if (!profileMenuOpen) return
     const onPointerDown = (event: MouseEvent) => { if (!profileMenuRef.current?.contains(event.target as Node)) setProfileMenuOpen(false) }
@@ -351,8 +374,8 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const openProspect = (leadId: string, from: View = active) => {
     // Mark the in-app navigation so the detail page's Back returns here
     // (filters/search/scroll intact) instead of a generic Overview.
-    markDetailReturn(from)
-    const params = new URLSearchParams({ from })
+    const ret = markDetailReturn(from)
+    const params = new URLSearchParams({ from, ret })
     const workspaceId = workspace?.id ?? data?.workspace?.id
     if (workspaceId) params.set('workspaceId', workspaceId)
     router.push(`/prospects/${encodeURIComponent(leadId)}?${params}`)
