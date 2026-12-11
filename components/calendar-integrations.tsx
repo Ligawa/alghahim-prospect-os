@@ -33,8 +33,8 @@ export function CalendarIntegrations({ workspaceId, onNotice, onError }: { works
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Integrations</p>
       <h3 className="mt-1 text-lg font-semibold">iCalendar feeds</h3>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-        Subscribe to any iCal feed, or get your Prospect OS bookings as an iCal feed. Connect Google in Settings for calendar, Drive and Gmail.
-        Busy times from connected calendars block your booking-page slots automatically.
+        Subscribe to any iCal feed, or get your Prospect OS bookings as an iCal feed.
+        Busy times from subscribed calendars block your booking-page slots automatically.
       </p>
       <div className="mt-4 flex flex-col gap-5">
         <div className="flex flex-col gap-3">
@@ -56,7 +56,7 @@ export function CalendarIntegrations({ workspaceId, onNotice, onError }: { works
             </ul>
           )}
           <div className="flex flex-wrap gap-2">
-            <input aria-label="Feed name" value={feedName} onChange={(e) => setFeedName(e.target.value)} placeholder="Feed name (e.g. My Google Calendar)" className={inputCls} />
+            <input aria-label="Feed name" value={feedName} onChange={(e) => setFeedName(e.target.value)} placeholder="Feed name (e.g. My calendar)" className={inputCls} />
             <input aria-label="Feed URL" value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} placeholder="https://…/basic.ics" className={`${inputCls} min-w-64 flex-1`} />
             <Button type="button" disabled={busy || !feedUrl.trim()} onClick={() => void act(async () => {
               const response = await fetch('/api/integrations/calendar/ical', {
@@ -76,7 +76,7 @@ export function CalendarIntegrations({ workspaceId, onNotice, onError }: { works
               await navigator.clipboard.writeText(body.url).catch(() => {})
               onNotice(`Your private iCal subscribe link (copied): ${body.url}`)
             })}>Copy my Prospect OS iCal link</Button>
-            <span className="text-xs text-muted-foreground">Paste it into Google or Apple Calendar as a subscribed calendar to see your bookings there. Keep it private.</span>
+            <span className="text-xs text-muted-foreground">Paste it into your calendar app as a subscribed calendar to see your bookings there. Keep it private.</span>
           </div>
           <p className="text-xs text-muted-foreground">Use the secret iCal address from your calendar settings. Feed URLs are stored encrypted and never shown again.</p>
         </div>

@@ -107,12 +107,6 @@ export function DocumentsWorkspace({ workspaceId, userId, role }: { workspaceId:
     {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-primary">{notice}</p>}
 
-    <section className="rounded-lg border border-blue-200 bg-gradient-to-br from-blue-50 via-white to-emerald-50 p-4 dark:border-blue-950 dark:from-blue-950/30 dark:via-card dark:to-emerald-950/20">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h3 className="font-semibold">Google Drive</h3><p className="mt-1 text-sm text-muted-foreground">Connect your own Google account to upload and access your Drive documents from Prospect OS.</p></div>
-        <a href={workspaceId ? `/api/integrations/google/connect?workspaceId=${encodeURIComponent(workspaceId)}` : '#'} aria-disabled={!workspaceId} className={`inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 ${!workspaceId ? 'pointer-events-none opacity-50' : ''}`}>Connect Google Drive</a>
-      </div>
-    </section>
     <form onSubmit={uploadDocument} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-end">
       <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-xs font-medium text-muted-foreground">Upload a file
         <input ref={inputRef} type="file" accept=".pdf,.txt,.csv,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.ppt,.pptx" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} className="block h-10 w-full rounded-md border border-input bg-background text-sm file:mr-3 file:h-full file:border-0 file:bg-muted file:px-3 file:text-sm" />
