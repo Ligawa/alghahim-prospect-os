@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { buildContactEnrichmentRow, CONTACT_ENRICHMENT_SELECT } from '@/lib/contact-enrichment'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -54,24 +55,34 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'A different contact is already saved. Confirm replacing it before continuing.' }, { status: 409 })
     }
 
-    const optionalText = (value: unknown, limit: number) => typeof value === 'string' ? value.trim().slice(0, limit) || null : null
-    const verified = body.emailVerified === true && hasConsent
-    const { data, error } = await supabase.from('contact_enrichment').upsert({
-      lead_id: savedLeadResult.data.lead_id,
-      user_id: user.id,
-      contact_name: optionalText(body.contactName, 120),
-      job_title: optionalText(body.jobTitle, 120),
+    const row = buildContactEnrichmentRow({
+      leadId: savedLeadResult.data.lead_id,
+      userId: user.id,
+      contactName: body.contactName,
+      jobTitle: body.jobTitle,
       email,
-      email_verified: verified,
-      phone: optionalText(body.phone, 80),
-      source: optionalText(body.source, 120) ?? 'manual',
-      verified_at: verified ? new Date().toISOString() : null,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'lead_id' }).select('lead_id, contact_name, job_title, email, email_verified, phone, source, verified_at').single()
+      emailVerified: body.emailVerified === true,
+      consent: hasConsent,
+      phone: body.phone,
+      source: body.source,
+    }, new Date().toISOString())
+    // Write through the service client: workspace authorisation and the
+    // saved-lead ownership check above are the access control, and
+    // user-client writes to contact_enrichment fail live (RLS) — see
+    // lib/contact-enrichment.ts. Insert-or-update by explicit lookup
+    // rather than an unproven upsert conflict target.
+    const write = existing
+      ? auth.service.from('contact_enrichment').update(row)
+        .eq('lead_id', row.lead_id).eq('user_id', row.user_id)
+      : auth.service.from('contact_enrichment').insert(row)
+    const { data, error } = await write.select(CONTACT_ENRICHMENT_SELECT).single()
     if (error) throw error
     return NextResponse.json({ contact: data })
   } catch (error) {
-    console.error('[v0] contact enrichment failed', error)
+    const dbError = error as { code?: string; message?: string; details?: string; hint?: string }
+    console.error('[v0] contact enrichment failed', {
+      code: dbError?.code, message: dbError?.message, details: dbError?.details, hint: dbError?.hint,
+    })
     return NextResponse.json({ error: 'Unable to save contact details.' }, { status: 500 })
   }
 }
