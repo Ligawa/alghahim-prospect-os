@@ -9,7 +9,7 @@ export type MarketingProvider = 'meta' | 'linkedin'
 export const META_API = 'https://graph.facebook.com/v23.0'
 
 export const META_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'read_insights', 'ads_management', 'ads_read', 'business_management']
-export const LINKEDIN_SCOPES = ['openid', 'profile', 'w_member_social']
+export const LINKEDIN_SCOPES = ['openid', 'profile', 'email', 'w_member_social']
 
 export class MarketingError extends Error {
   constructor(message: string, readonly status = 502, readonly reconnect = false) {
