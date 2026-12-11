@@ -222,14 +222,14 @@ export function CrmAutomations({ workspaceId }: { workspaceId: string | null }) 
   }
 
   return <div className="space-y-6">
-    <header className="rounded-3xl bg-gradient-to-r from-violet-700 via-indigo-600 to-blue-600 p-6 text-white shadow-lg shadow-indigo-900/10 sm:p-8">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-100">CRM operations</p>
+    <header className="rounded-3xl bg-gradient-to-r from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-lg shadow-orange-900/10 sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-100">CRM operations</p>
       <h2 className="mt-2 text-3xl font-semibold tracking-tight">Workflows &amp; automations</h2>
-      <p className="mt-2 max-w-2xl text-sm text-indigo-100">Rules that react to facts — a stage change, a sequence reply, a form submission — by creating tasks, notifying the owner, or enrolling a prospect in a sequence. Rules never email a prospect directly; sequence sending stays manual.</p>
+      <p className="mt-2 max-w-2xl text-sm text-orange-100">Rules that react to facts — a stage change, a sequence reply, a form submission — by creating tasks, notifying the owner, or enrolling a prospect in a sequence. Rules never email a prospect directly; sequence sending stays manual.</p>
     </header>
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">{notice}</p>}
-    {!phase3Ready && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Workflow rules need the Phase 3 migration applied before new triggers can be saved. Existing support-ticket rules keep working.</p>}
+    {!phase3Ready && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Workflow rules need the Phase 3 migration applied before new triggers can be saved. Existing support-ticket rules keep working.</p>}
 
     <section className="rounded-2xl border border-border bg-card p-5">
       <h3 className="font-semibold">Starter rules</h3>

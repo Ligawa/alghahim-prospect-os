@@ -42,11 +42,12 @@ type Deal = {
 
 type Stage = { id: string; label: string; tone: string }
 
+// Stage tones stay categorical/distinct in both themes, not brand orange.
 const stages: Stage[] = [
   { id: 'new', label: 'New', tone: 'bg-slate-400' },
   { id: 'contacted', label: 'Contacted', tone: 'bg-sky-500' },
-  { id: 'qualified', label: 'Qualified', tone: 'bg-indigo-500' },
-  { id: 'proposal', label: 'Proposal', tone: 'bg-violet-500' },
+  { id: 'qualified', label: 'Qualified', tone: 'bg-orange-500' },
+  { id: 'proposal', label: 'Proposal', tone: 'bg-purple-500' },
   { id: 'negotiation', label: 'Negotiation', tone: 'bg-amber-500' },
   { id: 'won', label: 'Won', tone: 'bg-emerald-500' },
   { id: 'lost', label: 'Lost', tone: 'bg-rose-500' },

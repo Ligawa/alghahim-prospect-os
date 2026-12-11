@@ -132,7 +132,7 @@ export function SavedSearches({ workspaceId, query, location, filters, onRun }: 
 
   return <section className="rounded-2xl border border-border bg-card p-4" aria-label="Saved searches">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-sm font-semibold"><Bookmark className="size-4 text-indigo-600" />Saved searches</h3>
+      <h3 className="flex items-center gap-2 text-sm font-semibold"><Bookmark className="size-4 text-orange-700" />Saved searches</h3>
       <span className="text-xs text-muted-foreground">Re-running a saved search restores its query, location and filters.</span>
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">

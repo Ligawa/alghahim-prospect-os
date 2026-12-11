@@ -37,6 +37,7 @@ import { ListsWorkspace } from '@/components/lists-workspace'
 import { SavedSearches } from '@/components/saved-searches'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 import { CrmSidebar } from '@/components/crm-sidebar'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { SequencesWorkspace } from '@/components/sequences-workspace'
 import { TaskQueueWorkspace } from '@/components/task-queue-workspace'
 import { TriageWorkspace } from '@/components/triage-workspace'
@@ -415,6 +416,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             </div>
             <div className="flex items-center gap-2 sm:gap-3">
               <Button onClick={generateBriefing} disabled={busy} variant="outline" size="sm" className="hidden min-[420px]:inline-flex">{busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />} Daily briefing</Button>
+              <ThemeToggle />
               <div className="relative" ref={profileMenuRef}>
                 <button type="button" onClick={() => setProfileMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={profileMenuOpen} aria-label="Account menu" className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left hover:bg-muted">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" aria-hidden="true">{account ? profileInitials(account.displayName, account.email) : <CircleUserRound className="size-5" />}</span>
@@ -600,15 +602,15 @@ function ProspectSearchWorkspace({
   const selectClassName = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring'
   const optionLabel = (option: { value: string; count: number }) => `${option.value} (${option.count.toLocaleString()})`
   return <div className="space-y-6">
-    <header className="rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-600 p-6 text-white shadow-lg shadow-indigo-900/10 sm:p-8">
+    <header className="rounded-3xl bg-gradient-to-r from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-lg shadow-orange-900/10 sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">Discover and qualify</p>
       <h2 className="mt-2 text-3xl font-semibold tracking-tight">Prospecting</h2>
       <p className="mt-2 max-w-2xl text-sm text-blue-100">Search for businesses, open their full records, and add qualified prospects to your CRM.</p>
     </header>
-    <div className="grid gap-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50 p-4 md:grid-cols-[1fr_1fr_auto] dark:border-slate-800 dark:from-slate-900 dark:to-indigo-950/30">
+    <div className="grid gap-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-orange-50 p-4 md:grid-cols-[1fr_1fr_auto] dark:border-border dark:from-card dark:to-orange-950/30">
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Business type<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="e.g. dental clinics" /></label>
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Location<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={location} onChange={(event) => onLocation(event.target.value)} placeholder="e.g. Nairobi, Kenya" /></label>
-      <Button className="self-end bg-indigo-600 text-white hover:bg-indigo-700" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />}Search prospects</Button>
+      <Button className="self-end bg-orange-700 text-white hover:bg-orange-800" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />}Search prospects</Button>
     </div>
     {filtersActive && <p role="note" className="text-xs text-muted-foreground">Filters apply to the East Africa dataset.</p>}
     <div className="rounded-2xl border border-border bg-card p-4" aria-label="Dataset filters">
@@ -643,15 +645,15 @@ function ProspectSearchWorkspace({
         </label>
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasEmail === true} onChange={(event) => setHasFilter('hasEmail', event.target.checked)} />Has an email</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasEmail === true} onChange={(event) => setHasFilter('hasEmail', event.target.checked)} />Has an email</label>
       </div>
       <div className="mt-4 border-t border-border pt-3">
         <p className="text-xs font-semibold">Size signals (from public listings)</p>
         <p className="mt-1 text-xs text-muted-foreground">These come from what each business published — a website, a social profile, or a named contact person — not from verified headcount or revenue.</p>
         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasWebsite === true} onChange={(event) => setHasFilter('hasWebsite', event.target.checked)} />Has a website</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasSocial === true} onChange={(event) => setHasFilter('hasSocial', event.target.checked)} />Has social media</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasContactPerson === true} onChange={(event) => setHasFilter('hasContactPerson', event.target.checked)} />Has a named contact person</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasWebsite === true} onChange={(event) => setHasFilter('hasWebsite', event.target.checked)} />Has a website</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasSocial === true} onChange={(event) => setHasFilter('hasSocial', event.target.checked)} />Has social media</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasContactPerson === true} onChange={(event) => setHasFilter('hasContactPerson', event.target.checked)} />Has a named contact person</label>
         </div>
       </div>
       {filterOptionsError && <p role="alert" className="mt-3 text-xs text-muted-foreground">{filterOptionsError}</p>}
@@ -667,7 +669,7 @@ function ProspectSearchWorkspace({
             const next = sources.includes(option) ? sources.filter((source) => source !== option) : [...sources, option]
             onSources(next.length ? next : ['east_africa_dataset', 'directory', 'google'])
           }
-        }} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>{option === 'all' ? 'All sources' : SEARCH_SOURCE_LABELS[option]}</button>
+        }} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${selected ? 'border-orange-700 bg-orange-700 text-white' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>{option === 'all' ? 'All sources' : SEARCH_SOURCE_LABELS[option]}</button>
       })}
     </div>
     {onRunSavedSearch && <SavedSearches workspaceId={workspaceId} query={query} location={location} filters={filters} onRun={onRunSavedSearch} />}
@@ -678,15 +680,15 @@ function ProspectSearchWorkspace({
         {visible.map((lead, index) => {
           const saved = savedIds.has(lead.id) || Boolean(lead.place_id && savedIds.has(lead.place_id))
           const isDatasetResult = (lead.place_id ?? lead.id).startsWith('east-africa:')
-          const tones = ['from-sky-50 to-white border-sky-100', 'from-violet-50 to-white border-violet-100', 'from-emerald-50 to-white border-emerald-100']
-          return <article key={lead.id} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-slate-900 dark:to-card dark:border-slate-800 ${tones[index % tones.length]}`}>
+          const tones = ['from-sky-50 to-white border-sky-100 dark:from-sky-950/30 dark:to-card dark:border-sky-950', 'from-orange-50 to-white border-orange-100 dark:from-orange-950/30 dark:to-card dark:border-orange-950', 'from-emerald-50 to-white border-emerald-100 dark:from-emerald-950/30 dark:to-card dark:border-emerald-950']
+          return <article key={lead.id} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-card dark:to-card dark:border-border ${tones[index % tones.length]}`}>
             <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{lead.company}</h3><p className="mt-1 text-xs text-muted-foreground">{lead.industry || 'Business'}{lead.location ? ` · ${lead.location}` : ''}</p></div>            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${saved ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200'}`}>{saved ? crmEnabled ? 'In CRM' : 'Saved' : 'New'}</span></div>
             {isDatasetResult && <p className="mt-3 text-xs text-muted-foreground">{lead.contactPerson ? <>Contact: <span className="font-medium text-foreground">{lead.contactPerson}</span></> : 'No named contact on file'}</p>}
             <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{lead.phone && <a href={`tel:${lead.phone}`} className="hover:text-foreground">{lead.phone}</a>}{lead.website && <a href={lead.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">Website</a>}{lead.maps_url && <a href={lead.maps_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Map</a>}</div>
             {lead.emails?.length ? <p className="mt-2 truncate text-xs text-muted-foreground">{lead.emails[0]}{isPlaceholderEmail(lead.emails[0]) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span> : null}</p> : <p className="mt-2 text-xs text-muted-foreground">No email listed</p>}
             <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
               <Button size="sm" variant="outline" className="flex-1 border-blue-200 text-blue-800 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-200 dark:hover:bg-blue-950" onClick={() => onOpenProspect(lead.id)}>Open prospect</Button>
-              {saved ? crmEnabled ? <Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-200" onClick={() => onOpenProspect(lead.id)}>Manage in CRM</Button> : null : <Button size="sm" className="bg-indigo-600 text-white hover:bg-indigo-700" disabled={savingId === lead.id} onClick={() => onSave(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" /> : crmEnabled ? 'Add to CRM' : 'Save for outreach'}</Button>}
+              {saved ? crmEnabled ? <Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-200" onClick={() => onOpenProspect(lead.id)}>Manage in CRM</Button> : null : <Button size="sm" className="bg-orange-700 text-white hover:bg-orange-800" disabled={savingId === lead.id} onClick={() => onSave(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" /> : crmEnabled ? 'Add to CRM' : 'Save for outreach'}</Button>}
             </div>
             {saved && onAddToList && <div className="mt-3 flex justify-end"><ListPicker lists={lists} onAdd={(listId) => onAddToList(listId, lead.id)} busy={addingToListId === lead.id} /></div>}
           </article>

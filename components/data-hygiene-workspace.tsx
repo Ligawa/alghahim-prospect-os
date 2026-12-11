@@ -126,7 +126,7 @@ export function DataHygieneWorkspace({ workspaceId, onOpenProspect }: { workspac
     </header>
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">{notice}</p>}
-    {note && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{note}</p>}
+    {note && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{note}</p>}
 
     <section className="space-y-4">
       <h3 className="flex items-center gap-2 font-semibold"><CopyCheck className="size-5 text-primary" />Possible duplicates</h3>
@@ -167,7 +167,7 @@ export function DataHygieneWorkspace({ workspaceId, onOpenProspect }: { workspac
           : <div className="overflow-hidden rounded-2xl border border-border bg-card"><div className="divide-y divide-border">
             {stale.map((record) => <article key={record.leadId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <div>
-                <p className="font-medium">{record.company || 'Unnamed business'} <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Needs review</span></p>
+                <p className="font-medium">{record.company || 'Unnamed business'} <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">Needs review</span></p>
                 <p className="mt-0.5 text-xs text-muted-foreground">{(record.reasons ?? []).join(' · ')} · updated {dateLabel(record.updatedAt)} · source {record.source || 'saved prospect'}</p>
               </div>
               <Button size="sm" variant="outline" onClick={() => onOpenProspect(record.leadId)}>Open prospect</Button>

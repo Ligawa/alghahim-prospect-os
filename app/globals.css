@@ -45,74 +45,79 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Orange brand theme (Wilson, 11 Dec 2026). Light: deep burnt orange
+   #b23a08 (5.68:1 on background, white text on it 6.00:1). Dark: bright
+   orange #fb923c (8.27:1 on background, #2a1503 text on it 7.69:1).
+   Ratios asserted in tests/theme.test.ts; constants in lib/theme.ts. */
 :root {
   color-scheme: light;
-  --background: oklch(0.985 0.003 255);
-  --foreground: oklch(0.23 0.025 255);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.23 0.025 255);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.23 0.025 255);
-  --primary: oklch(0.47 0.13 255);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.012 255);
-  --secondary-foreground: oklch(0.31 0.035 255);
-  --muted: oklch(0.96 0.006 255);
-  --muted-foreground: oklch(0.52 0.025 255);
-  --accent: oklch(0.91 0.035 180);
-  --accent-foreground: oklch(0.3 0.07 180);
-  --border: oklch(0.91 0.009 255);
-  --input: oklch(0.89 0.012 255);
-  --ring: oklch(0.58 0.13 255);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: #fdf8f3;
+  --foreground: #221a14;
+  --card: #ffffff;
+  --card-foreground: #221a14;
+  --popover: #ffffff;
+  --popover-foreground: #221a14;
+  --primary: #b23a08;
+  --primary-foreground: #ffffff;
+  --secondary: #f7e8d8;
+  --secondary-foreground: #5b3a22;
+  --muted: #f5ede4;
+  --muted-foreground: #6b5d4f;
+  --accent: #ffe8d6;
+  --accent-foreground: #7c2d12;
+  --destructive: #b91c1c;
+  --border: #eadbcb;
+  --input: #e0cdb6;
+  --ring: #b23a08;
+  --chart-1: #b23a08;
+  --chart-2: #0f766e;
+  --chart-3: #b45309;
+  --chart-4: #1d4ed8;
+  --chart-5: #15803d;
   --radius: 0.625rem;
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.23 0.025 255);
-  --sidebar-primary: oklch(0.47 0.13 255);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.96 0.006 255);
-  --sidebar-accent-foreground: oklch(0.23 0.025 255);
-  --sidebar-border: oklch(0.91 0.009 255);
-  --sidebar-ring: oklch(0.58 0.13 255);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #221a14;
+  --sidebar-primary: #b23a08;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f5ede4;
+  --sidebar-accent-foreground: #221a14;
+  --sidebar-border: #eadbcb;
+  --sidebar-ring: #b23a08;
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #17110d;
+  --foreground: #faf3eb;
+  --card: #221a14;
+  --card-foreground: #faf3eb;
+  --popover: #2a2018;
+  --popover-foreground: #faf3eb;
+  --primary: #fb923c;
+  --primary-foreground: #2a1503;
+  --secondary: #2c2119;
+  --secondary-foreground: #faf3eb;
+  --muted: #2c2119;
+  --muted-foreground: #c4b2a0;
+  --accent: #3d2413;
+  --accent-foreground: #fdba74;
+  --destructive: #f87171;
+  --border: #3a2c21;
+  --input: #453528;
+  --ring: #fb923c;
+  --chart-1: #fb923c;
+  --chart-2: #2dd4bf;
+  --chart-3: #fbbf24;
+  --chart-4: #60a5fa;
+  --chart-5: #4ade80;
+  --sidebar: #1e1611;
+  --sidebar-foreground: #faf3eb;
+  --sidebar-primary: #fb923c;
+  --sidebar-primary-foreground: #2a1503;
+  --sidebar-accent: #2c2119;
+  --sidebar-accent-foreground: #faf3eb;
+  --sidebar-border: #3a2c21;
+  --sidebar-ring: #fb923c;
 }
 
 @layer components {
@@ -120,39 +125,12 @@
     display: none;
   }
 
-  main.min-h-screen > div.flex > aside.fixed {
-    background-color: oklch(0.2 0.035 255);
-    border-color: oklch(0.29 0.03 255);
-    color: oklch(0.94 0.01 255);
-  }
 
-  main.min-h-screen > div.flex > aside.fixed .text-muted-foreground {
-    color: oklch(0.72 0.025 255);
-  }
 
-  main.min-h-screen > div.flex > aside.fixed .border-border {
-    border-color: oklch(0.3 0.03 255);
-  }
 
-  main.min-h-screen > div.flex > aside.fixed .bg-muted {
-    background-color: oklch(0.27 0.035 255);
-  }
 
-  main.min-h-screen > div.flex > aside.fixed nav button[aria-current='page'] {
-    background-color: oklch(0.48 0.13 285);
-    color: white;
-    box-shadow: none;
-  }
 
-  main.min-h-screen > div.flex > aside.fixed nav button[aria-current='page'] > span:first-child {
-    background-color: oklch(0.56 0.15 285);
-    color: white;
-  }
 
-  main.min-h-screen > div.flex > aside.fixed nav button:not([aria-current='page']):hover {
-    background-color: oklch(0.28 0.04 255);
-    color: white;
-  }
 }
 
 @layer base {
@@ -161,5 +139,9 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
 }

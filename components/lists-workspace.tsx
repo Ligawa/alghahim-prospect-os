@@ -169,10 +169,10 @@ export function ListsWorkspace({ workspaceId, userId }: { workspaceId: string | 
   }
 
   return <div className="space-y-6">
-    <header className="rounded-3xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 p-6 text-white shadow-lg shadow-indigo-900/10 sm:p-8">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-100">Prospect lists</p>
+    <header className="rounded-3xl bg-gradient-to-r from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-lg shadow-orange-900/10 sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-100">Prospect lists</p>
       <h2 className="mt-2 text-3xl font-semibold tracking-tight">Lists</h2>
-      <p className="mt-2 max-w-2xl text-sm text-indigo-100">Group saved prospects into lists for a pilot, a campaign, or a follow-up round. A prospect can belong to more than one list, and deleting a list never deletes the prospects in it.</p>
+      <p className="mt-2 max-w-2xl text-sm text-orange-100">Group saved prospects into lists for a pilot, a campaign, or a follow-up round. A prospect can belong to more than one list, and deleting a list never deletes the prospects in it.</p>
     </header>
 
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
@@ -205,10 +205,10 @@ export function ListsWorkspace({ workspaceId, userId }: { workspaceId: string | 
         : members.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center"><p className="font-medium">No prospects in this list yet</p><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Add saved prospects from Companies, the prospect detail page, or search results.</p></div>
           : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {members.map((member, index) => {
-              const tones = ['from-sky-50 to-white border-sky-100', 'from-violet-50 to-white border-violet-100', 'from-emerald-50 to-white border-emerald-100']
-              return <article key={member.leadId} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm dark:from-slate-900 dark:to-card dark:border-slate-800 ${tones[index % tones.length]}`}>
+              const tones = ['from-sky-50 to-white border-sky-100 dark:from-sky-950/30 dark:to-card dark:border-sky-950', 'from-orange-50 to-white border-orange-100 dark:from-orange-950/30 dark:to-card dark:border-orange-950', 'from-emerald-50 to-white border-emerald-100 dark:from-emerald-950/30 dark:to-card dark:border-emerald-950']
+              return <article key={member.leadId} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm dark:from-card dark:to-card dark:border-border ${tones[index % tones.length]}`}>
                 <div className="flex items-start gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-200"><Building2 className="size-5" /></span>
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-orange-800 shadow-sm dark:bg-card dark:text-orange-200"><Building2 className="size-5" /></span>
                   <div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{member.company || 'Unnamed business'}</h3><p className="mt-1 text-xs text-muted-foreground">{member.industry || 'Business'}{member.location ? ` · ${member.location}` : ''}</p>{member.contactName && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{member.contactName}</span></p>}</div>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -234,10 +234,10 @@ export function ListsWorkspace({ workspaceId, userId }: { workspaceId: string | 
         </div>
       </section>
       {loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading lists…</p>
-        : lists.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center"><ListChecks className="mx-auto size-9 text-indigo-600" /><p className="mt-3 font-medium">No lists yet</p><p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Create your first list above, then add saved prospects to it from Companies, a prospect record, or search results.</p></div>
+        : lists.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center"><ListChecks className="mx-auto size-9 text-orange-700" /><p className="mt-3 font-medium">No lists yet</p><p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Create your first list above, then add saved prospects to it from Companies, a prospect record, or search results.</p></div>
           : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {lists.map((list) => <article key={list.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{list.name}</h3>{list.description && <p className="mt-1 text-xs text-muted-foreground">{list.description}</p>}</div><span className="shrink-0 rounded-full bg-indigo-100 px-2.5 py-1 text-[10px] font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">{list.memberCount} {list.memberCount === 1 ? 'prospect' : 'prospects'}</span></div>
+              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{list.name}</h3>{list.description && <p className="mt-1 text-xs text-muted-foreground">{list.description}</p>}</div><span className="shrink-0 rounded-full bg-orange-100 px-2.5 py-1 text-[10px] font-semibold text-orange-800 dark:bg-orange-950 dark:text-orange-200">{list.memberCount} {list.memberCount === 1 ? 'prospect' : 'prospects'}</span></div>
               <p className="mt-3 text-xs text-muted-foreground">Updated {new Date(list.updatedAt).toLocaleDateString()}</p>
               <div className="mt-4 border-t border-border pt-4"><Button size="sm" variant="outline" onClick={() => void open(list)}>Open list</Button></div>
             </article>)}

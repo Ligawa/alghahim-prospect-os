@@ -109,14 +109,14 @@ export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenC
       <Building2 className="mx-auto size-9 text-emerald-600" />
       <h3 className="mt-3 font-semibold">{companies.length ? 'No matching companies' : 'Your company list is ready to grow'}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{companies.length ? 'Try another search.' : 'Add a prospect to create a company record and start managing its CRM details.'}</p>
-      {!companies.length && <Button className="mt-4 bg-emerald-600 text-white hover:bg-emerald-700" onClick={onDiscover}><Plus data-icon="inline-start" />Find companies</Button>}
+      {!companies.length && <Button className="mt-4" onClick={onDiscover}><Plus data-icon="inline-start" />Find companies</Button>}
     </section> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {filtered.map((company, index) => {
-        const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-violet-100 bg-violet-50/70 dark:border-violet-950 dark:bg-violet-950/20']
+        const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-orange-100 bg-orange-50/70 dark:border-orange-950 dark:bg-orange-950/20']
         const contactName = contactNameByLead.get(company.id)
         return <article key={company.lead_id} className={`rounded-2xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${colors[index % colors.length]}`}>
           <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-200"><Building2 className="size-5" /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-card dark:text-emerald-200"><Building2 className="size-5" /></span>
             <div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{company.company || 'Unnamed company'}</h3><p className="mt-1 text-xs text-muted-foreground">{company.industry || 'Business'}{company.location ? ` · ${company.location}` : ''}</p>{contactName && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactName}</span></p>}</div>
           </div>
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">

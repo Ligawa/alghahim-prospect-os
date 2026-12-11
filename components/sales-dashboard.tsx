@@ -365,14 +365,14 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
 
       <Panel title="Closed deal conversion">
         <div className="flex items-center justify-center gap-5 py-3">
-          <div className="grid size-32 shrink-0 place-items-center rounded-full" style={{ background: closedCount ? `conic-gradient(#3972e6 0 ${winRate}%, #ee8b3c ${winRate}% 100%)` : 'conic-gradient(#e2e8f0 0 100%)' }}>
+          <div className="grid size-32 shrink-0 place-items-center rounded-full" style={{ background: closedCount ? `conic-gradient(var(--primary) 0 ${winRate}%, #df5c5c ${winRate}% 100%)` : 'conic-gradient(var(--muted) 0 100%)' }}>
             <div className="grid size-24 place-items-center rounded-full bg-card text-center">
               <div><p className="text-2xl font-semibold">{winRate}%</p><p className="text-[10px] text-muted-foreground">Win rate</p></div>
             </div>
           </div>
           <div className="space-y-3 text-xs">
-            <Legend color="#3972e6" label="Won" value={String(wonDeals.length)} />
-            <Legend color="#ee8b3c" label="Lost" value={String(lostDeals.length)} />
+            <Legend color="var(--primary)" label="Won" value={String(wonDeals.length)} />
+            <Legend color="#df5c5c" label="Lost" value={String(lostDeals.length)} />
             <Legend color="#94a3b8" label="Still open" value={String(activeDeals.length)} />
           </div>
         </div>
@@ -415,7 +415,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       <Panel title="Recent activity">
         {crmEnabled && <div className="mb-3 flex items-center justify-between rounded-md bg-muted/50 px-3 py-2">
           <span className="inline-flex items-center gap-2 text-xs"><Clock3 className="size-3.5 text-muted-foreground" />Overdue follow-ups</span>
-          <span className={`rounded px-2 py-0.5 text-xs font-semibold ${(data?.metrics.overdueTasks ?? 0) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>{data?.metrics.overdueTasks ?? 0}</span>
+          <span className={`rounded px-2 py-0.5 text-xs font-semibold ${(data?.metrics.overdueTasks ?? 0) ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-200' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'}`}>{data?.metrics.overdueTasks ?? 0}</span>
         </div>}
         {data?.activity.length ? <div className="space-y-2.5">
           {data.activity.slice(0, 4).map((item) => <div key={item.id} className="flex gap-2.5">

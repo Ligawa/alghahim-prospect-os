@@ -4,6 +4,7 @@ import './globals.css'
 import { AmplitudeAnalytics } from '@/components/amplitude-analytics'
 import { AuthTimeout } from '@/components/auth-timeout'
 import { VoiceSupport } from '@/components/voice-support'
+import { THEME_INIT_SCRIPT } from '@/lib/theme'
 
 export const metadata: Metadata = {
   title: 'Alghahim Prospect OS | Sales CRM',
@@ -15,8 +16,11 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light',
-  themeColor: 'white',
+  colorScheme: 'light dark',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fdf8f3' },
+    { media: '(prefers-color-scheme: dark)', color: '#17110d' },
+  ],
 }
 
 export default function RootLayout({
@@ -25,7 +29,12 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Sets the .dark class before first paint: stored choice, else
+            prefers-color-scheme. See lib/theme.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="antialiased">
         {children}
         <AuthTimeout />
