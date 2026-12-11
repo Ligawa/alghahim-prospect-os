@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAdminApi } from '@/lib/admin-auth'
 import { recordAdminAuditLog } from '@/lib/audit'
 import { cleanDatasetRow, isTestRecord } from '@/lib/dataset-cleaning'
+import { isOpenTaskStatus, verifiedArchiveUpdate } from '@/lib/admin-cleanup'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -25,7 +26,7 @@ async function counts(service: any) {
   return {
     testSavedProspects: (saved.data ?? []).filter((r: any) => !r.archived_at && isTestRecord(r.company)).length,
     testOpenTickets: (tickets.data ?? []).filter((r: any) => r.status !== 'resolved' && isTestRecord(r.title)).length,
-    testOpenTasks: (tasks.data ?? []).filter((r: any) => !['completed', 'done'].includes(r.status) && isTestRecord(r.title)).length,
+    testOpenTasks: (tasks.data ?? []).filter((r: any) => isOpenTaskStatus(r.status) && isTestRecord(r.title)).length,
     testBookings: (bookings.data ?? []).filter((r: any) => r.status === 'booked' && isTestRecord(r.guest_name, r.guest_email)).length,
     testSequences: (sequences.data ?? []).filter((r: any) => r.status === 'active' && isTestRecord(r.name)).length,
     testCampaigns: (campaigns.data ?? []).filter((r: any) => r.status !== 'archived' && isTestRecord(r.name)).length,
@@ -51,63 +52,59 @@ export async function POST(request: Request) {
 
   if (body.action === 'archive_test_records') {
     const result: Record<string, number> = {}
+    const errors: string[] = []
+    const run = async (key: string, table: string, rows: any[], patches: Record<string, unknown>[]) => {
+      const outcome = await verifiedArchiveUpdate(service, table, rows.map((r: any) => r.id), patches)
+      result[key] = outcome.count
+      if (outcome.error) errors.push(`${table}: ${outcome.error}`)
+      else if (outcome.count !== rows.length) errors.push(`${table}: updated ${outcome.count} of ${rows.length} TEST rows`)
+    }
+
     const { data: saved } = await service.from('saved_leads')
       .select('id, company, archived_at').is('archived_at', null).limit(5000)
-    const testSaved = (saved ?? []).filter((r: any) => isTestRecord(r.company))
-    if (testSaved.length) {
-      await service.from('saved_leads').update({
-        archived_at: now, archived_reason: 'TEST record archived by admin cleanup (market readiness)', updated_at: now,
-      }).in('id', testSaved.map((r: any) => r.id))
-    }
-    result.savedProspectsArchived = testSaved.length
+    await run('savedProspectsArchived', 'saved_leads',
+      (saved ?? []).filter((r: any) => isTestRecord(r.company)),
+      [{ archived_at: now, archived_reason: 'TEST record archived by admin cleanup (market readiness)', updated_at: now },
+       { archived_at: now }])
 
     const { data: tickets } = await service.from('crm_tickets').select('id, title, status').neq('status', 'resolved').limit(1000)
-    const testTickets = (tickets ?? []).filter((r: any) => isTestRecord(r.title))
-    if (testTickets.length) {
-      await service.from('crm_tickets').update({ status: 'resolved', updated_at: now })
-        .in('id', testTickets.map((r: any) => r.id))
-    }
-    result.ticketsResolved = testTickets.length
+    await run('ticketsResolved', 'crm_tickets',
+      (tickets ?? []).filter((r: any) => isTestRecord(r.title)),
+      [{ status: 'resolved', updated_at: now }, { status: 'resolved' }])
 
     const { data: tasks } = await service.from('tasks').select('id, title, status').limit(5000)
-    const testTasks = (tasks ?? []).filter((r: any) => !['completed', 'done'].includes(r.status) && isTestRecord(r.title))
-    if (testTasks.length) {
-      await service.from('tasks').update({ status: 'completed', completed_at: now, updated_at: now })
-        .in('id', testTasks.map((r: any) => r.id))
-    }
-    result.tasksCompleted = testTasks.length
+    await run('tasksCompleted', 'tasks',
+      (tasks ?? []).filter((r: any) => isOpenTaskStatus(r.status) && isTestRecord(r.title)),
+      [{ status: 'completed', completed_at: now, updated_at: now },
+       { status: 'completed', completed_at: now },
+       { status: 'completed' },
+       { status: 'done' }])
 
     const { data: bookings } = await service.from('meeting_bookings')
       .select('id, guest_name, guest_email, status').eq('status', 'booked').limit(1000)
-    const testBookings = (bookings ?? []).filter((r: any) => isTestRecord(r.guest_name, r.guest_email))
-    if (testBookings.length) {
-      await service.from('meeting_bookings').update({ status: 'cancelled', updated_at: now })
-        .in('id', testBookings.map((r: any) => r.id))
-    }
-    result.bookingsCancelled = testBookings.length
+    await run('bookingsCancelled', 'meeting_bookings',
+      (bookings ?? []).filter((r: any) => isTestRecord(r.guest_name, r.guest_email)),
+      [{ status: 'cancelled', updated_at: now }, { status: 'cancelled' }])
 
     const { data: sequences } = await service.from('sequences').select('id, name, status').eq('status', 'active').limit(500)
-    const testSequences = (sequences ?? []).filter((r: any) => isTestRecord(r.name))
-    if (testSequences.length) {
-      await service.from('sequences').update({ status: 'paused', updated_at: now })
-        .in('id', testSequences.map((r: any) => r.id))
-    }
-    result.sequencesPaused = testSequences.length
+    await run('sequencesPaused', 'sequences',
+      (sequences ?? []).filter((r: any) => isTestRecord(r.name)),
+      [{ status: 'paused', updated_at: now }, { status: 'paused' }])
 
     const { data: campaigns } = await service.from('campaigns').select('id, name, status').neq('status', 'archived').limit(500)
-    const testCampaigns = (campaigns ?? []).filter((r: any) => isTestRecord(r.name))
-    if (testCampaigns.length) {
-      await service.from('campaigns').update({ status: 'archived', updated_at: now })
-        .in('id', testCampaigns.map((r: any) => r.id))
-    }
-    result.campaignsArchived = testCampaigns.length
+    await run('campaignsArchived', 'campaigns',
+      (campaigns ?? []).filter((r: any) => isTestRecord(r.name)),
+      [{ status: 'archived', updated_at: now }, { status: 'archived' }])
 
     await recordAdminAuditLog(service, {
       actorEmail: admin.user.email ?? 'info@alghahim.co.ke',
       action: 'test_records_archived',
       detail: 'TEST records archived/closed by market-readiness cleanup (nothing deleted)',
-      metadata: result,
+      metadata: { ...result, errors },
     })
+    if (errors.length) {
+      return NextResponse.json({ ok: false, error: `TEST archive incomplete: ${errors.join('; ')}`, result, preview: await counts(service) }, { status: 500 })
+    }
     return NextResponse.json({ ok: true, result, preview: await counts(service) })
   }
 
