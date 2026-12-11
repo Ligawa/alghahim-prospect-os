@@ -47,12 +47,35 @@ export async function GET(request: Request) {
   if (isLiveChatActive(settings)) {
     await processMissedChats(auth.service, workspaceId, { sendVisitorEmail: missedEmail })
   }
-  const { data: conversations, error } = await auth.service
+  const baseCols = 'id, workspace_id, visitor_name, visitor_email, status, outcome, prospect_lead_id, started_at, last_message_at, closed_at'
+  let convQuery = await auth.service
     .from('live_chat_conversations')
-    .select('id, workspace_id, visitor_name, visitor_email, status, outcome, prospect_lead_id, started_at, last_message_at, closed_at')
+    .select(`${baseCols}, assigned_to, claimed_at, escalated_at`)
     .eq('workspace_id', workspaceId)
     .order('last_message_at', { ascending: false })
     .limit(200)
+  if (convQuery.error && (convQuery.error.code === '42703' || convQuery.error.code === 'PGRST204')) {
+    convQuery = await auth.service
+      .from('live_chat_conversations')
+      .select(baseCols)
+      .eq('workspace_id', workspaceId)
+      .order('last_message_at', { ascending: false })
+      .limit(200) as typeof convQuery
+  }
+  const { data: conversations, error } = convQuery
+  // Team roster for claim / refer / escalate.
+  const { data: memberRows } = await auth.service
+    .from('workspace_members').select('user_id, role').eq('workspace_id', workspaceId)
+  const memberIds = (memberRows ?? []).map((m) => m.user_id)
+  const { data: profileRows } = memberIds.length
+    ? await auth.service.from('profiles').select('id, full_name').in('id', memberIds)
+    : { data: [] as { id: string; full_name: string | null }[] }
+  const nameById = new Map((profileRows ?? []).map((row) => [row.id, row.full_name]))
+  const team = (memberRows ?? []).map((m) => ({
+    userId: m.user_id,
+    role: String(m.role ?? ''),
+    name: nameById.get(m.user_id) ?? 'Team member',
+  }))
   const conversationId = new URL(request.url).searchParams.get('conversationId')
   let messages: unknown[] = []
   if (conversationId) {
@@ -72,6 +95,8 @@ export async function GET(request: Request) {
     // Pre-migration the tables do not exist yet; inbox reads empty and
     // settings stay disabled rather than erroring the whole view.
     conversations: error ? [] : sortInbox(conversations ?? []),
+    team,
+    currentUserId: auth.user.id,
     messages,
     migrationApplied: !error,
   })
@@ -104,6 +129,10 @@ export async function POST(request: Request) {
     await auth.service.from('live_chat_conversations')
       .update({ status: 'open', last_message_at: nowIso })
       .eq('id', conversationId).eq('workspace_id', workspaceId)
+    // Replying claims an unassigned chat (best effort pre-migration).
+    await auth.service.from('live_chat_conversations')
+      .update({ assigned_to: auth.user.id, claimed_at: nowIso })
+      .eq('id', conversationId).eq('workspace_id', workspaceId).is('assigned_to', null)
     return NextResponse.json({ ok: true })
   }
 
@@ -126,6 +155,92 @@ export async function POST(request: Request) {
       })
     }
     return NextResponse.json({ ok: true })
+  }
+
+
+  // Chat lifecycle: claim, refer/transfer, escalate, create ticket.
+  // Assignment columns need migration 202612110007; pre-migration the
+  // update errors and we say so plainly instead of pretending.
+  const lifecycleError = (error: { code?: string } | null) => NextResponse.json(
+    { error: error && (error.code === '42703' || error.code === 'PGRST204')
+      ? 'Chat assignment is not switched on yet (migration pending). You can still reply and close chats.'
+      : 'That chat action could not be saved.' },
+    { status: 503 },
+  )
+  const memberName = async (userId: string) => {
+    const { data } = await auth.service.from('profiles').select('full_name').eq('id', userId).maybeSingle()
+    return data?.full_name ?? 'A team member'
+  }
+  const systemNote = async (text: string) => {
+    await auth.service.from('live_chat_messages').insert({
+      conversation_id: conversationId, workspace_id: workspaceId, sender: 'system', body: text,
+    })
+  }
+  const assign = async (userId: string, extra: Record<string, unknown> = {}) => auth.service
+    .from('live_chat_conversations')
+    .update({ assigned_to: userId, claimed_at: nowIso, status: 'open', ...extra })
+    .eq('id', conversationId).eq('workspace_id', workspaceId)
+
+  if (body.action === 'claim') {
+    if (conversation.status === 'closed') return NextResponse.json({ error: 'This conversation is closed.' }, { status: 409 })
+    const { error } = await assign(auth.user.id)
+    if (error) return lifecycleError(error)
+    await systemNote(`${await memberName(auth.user.id)} joined the chat.`)
+    return NextResponse.json({ ok: true, assignedTo: auth.user.id })
+  }
+
+  if (body.action === 'transfer') {
+    const toUserId = typeof body.toUserId === 'string' ? body.toUserId : ''
+    const { data: target } = await auth.service.from('workspace_members')
+      .select('user_id').eq('workspace_id', workspaceId).eq('user_id', toUserId).maybeSingle()
+    if (!target) return NextResponse.json({ error: 'Choose a team member in this workspace.' }, { status: 400 })
+    const { error } = await assign(toUserId)
+    if (error) return lifecycleError(error)
+    await systemNote(`You have been referred to ${await memberName(toUserId)}, who will continue this chat.`)
+    return NextResponse.json({ ok: true, assignedTo: toUserId })
+  }
+
+  if (body.action === 'escalate') {
+    const { data: members } = await auth.service.from('workspace_members')
+      .select('user_id, role').eq('workspace_id', workspaceId)
+    const rank = (role: string) => role === 'workspace_admin' ? 3 : /admin|manager/i.test(role) ? 2 : 1
+    const senior = [...(members ?? [])]
+      .filter((m) => m.user_id !== auth.user.id)
+      .sort((a, b) => rank(String(b.role)) - rank(String(a.role)))[0]
+    if (!senior) return NextResponse.json({ error: 'No senior team member to escalate to.' }, { status: 400 })
+    const { error } = await assign(senior.user_id, { escalated_at: nowIso })
+    if (error) return lifecycleError(error)
+    await systemNote(`This chat has been escalated to ${await memberName(senior.user_id)}.`)
+    return NextResponse.json({ ok: true, assignedTo: senior.user_id })
+  }
+
+  if (body.action === 'create_ticket') {
+    const { data: transcript } = await auth.service.from('live_chat_messages')
+      .select('sender, body, created_at').eq('conversation_id', conversationId)
+      .eq('workspace_id', workspaceId).order('created_at', { ascending: true }).limit(100)
+    const firstVisitor = (transcript ?? []).find((m) => m.sender === 'visitor')?.body ?? 'Website chat'
+    const title = (typeof body.title === 'string' && body.title.trim()
+      ? body.title.trim() : `Chat: ${firstVisitor}`).slice(0, 200)
+    const description = (transcript ?? [])
+      .map((m) => `${m.sender}: ${m.body}`).join('\n').slice(0, 5000)
+    const { data: ticket, error } = await auth.service.from('crm_tickets').insert({
+      workspace_id: workspaceId,
+      company_id: null,
+      title,
+      description,
+      status: 'open',
+      priority: 'normal',
+      owner_id: auth.user.id,
+      created_by: auth.user.id,
+      requester_name: conversation.visitor_name ?? 'Website chat visitor',
+      requester_email: conversation.visitor_email,
+      category: 'General',
+      source: 'internal',
+      consent_at: nowIso,
+    }).select('id').single()
+    if (error) return lifecycleError(error)
+    await systemNote('A support ticket has been created from this chat.')
+    return NextResponse.json({ ok: true, ticketId: ticket.id }, { status: 201 })
   }
 
   if (body.action === 'convert') {

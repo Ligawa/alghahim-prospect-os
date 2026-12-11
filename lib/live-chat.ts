@@ -213,8 +213,12 @@ export function conversationInWorkspace(
   return Boolean(conversation && conversation.workspace_id === workspaceId)
 }
 
-export function liveChatWidgetSnippet(origin: string, workspaceId: string): string {
-  return `<script src="${origin.replace(/\/$/, '')}/live-chat-widget.js" data-workspace-id="${workspaceId}" async></script>`
+export function liveChatWidgetSnippet(
+  origin: string,
+  workspaceId: string,
+  position: 'left' | 'right' = 'left',
+): string {
+  return `<script src="${origin.replace(/\/$/, '')}/live-chat-widget.js" data-workspace-id="${workspaceId}" data-position="${position}" async></script>`
 }
 
 export const LIVE_CHAT_SETTINGS_COLUMNS =
