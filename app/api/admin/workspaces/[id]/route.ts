@@ -3,6 +3,7 @@ import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { recordAuditEvent } from '@/lib/audit'
 import { getWorkspaceEntitlements, ENTITLEMENTS } from '@/lib/entitlements'
 import { seatCount } from '@/lib/admin-workspace-stats'
+import { mirroredCampaignCount } from '@/lib/campaign-sequence-reconcile'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdminApi()
@@ -32,7 +33,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     service.from('workspace_smtp_settings').select('host, port, from_email, from_name, updated_at').eq('workspace_id', id).maybeSingle(),
     getWorkspaceEntitlements(service, id),
     listAllAuthUsers(service),
-    count('campaigns'),
+    Promise.all([
+      service.from('campaigns').select('name, workspace_id, status').eq('workspace_id', id),
+      service.from('sequences').select('id, name, workspace_id, status').eq('workspace_id', id),
+    ]).then(([campaignRows, sequenceRows]) =>
+      mirroredCampaignCount(campaignRows.data ?? [], sequenceRows.data ?? [])),
     count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed').neq('status', 'cancelled')),
     count('tasks'),
     count('briefings'),

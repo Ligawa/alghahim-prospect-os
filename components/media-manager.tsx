@@ -42,6 +42,8 @@ import { SequencesWorkspace } from '@/components/sequences-workspace'
 import { TaskQueueWorkspace } from '@/components/task-queue-workspace'
 import { TriageWorkspace } from '@/components/triage-workspace'
 import { DataHygieneWorkspace } from '@/components/data-hygiene-workspace'
+import { OnboardingChecklist } from '@/components/onboarding-checklist'
+import { SuppressionManager } from '@/components/suppression-manager'
 import { ForecastPanel } from '@/components/forecast-panel'
 import type { SavedSearchPayload } from '@/lib/lists'
 import { clearDetailReturnMarker, markDetailReturn, normalizeReturnView, profileInitials, readDetailReturnMarker, resetScrollToTop, settingsTabForView, shouldResetScroll, viewUrlForView, type SettingsTab } from '@/lib/shell-navigation'
@@ -54,7 +56,7 @@ type Lead = { id: string; place_id?: string | null; company: string; industry: s
 type Workspace = { id: string; name: string; company_name: string; description: string; offer: string; audience: string; geography: string; tone: string; goals: string[]; outreach_rules: string; crm_enabled?: boolean; role?: string | null; industry?: string | null; created_at?: string; updated_at?: string }
 type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; probability: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
-type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Support' | 'Automations' | 'Meetings' | 'Forms' | 'Live chat' | 'Data hygiene' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
+type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Support' | 'Automations' | 'Meetings' | 'Forms' | 'Live chat' | 'Data hygiene' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Onboarding' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
 const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Contacts', icon: BriefcaseBusiness },
@@ -102,7 +104,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     const requestedView = search.get('view')
-    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Briefings', 'Marketing', 'Team', 'Reporting & analytics', 'Settings', 'Account', 'Billing']
+    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Briefings', 'Marketing', 'Team', 'Reporting & analytics', 'Onboarding', 'Settings', 'Account', 'Billing']
     const restoredView = restorableViews.find((view) => view === requestedView)
     if (restoredView) { const tab = settingsTabForView(restoredView); if (tab) { setSettingsTab(tab); setActive('Settings') } else setActive(restoredView) }
     const adminReturn = search.get('restoreAdmin') === '1'
@@ -390,7 +392,8 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     ? 'Companies'
     : active === 'Pipeline' ? 'Deals / pipeline'
       : active === 'Prospects' ? 'Prospecting'
-        : active
+        : active === 'Onboarding' ? 'Getting started'
+          : active
   const navItems = (...labels: View[]) => labels.flatMap((label) => {
     const item = nav.find((candidate) => candidate.label === label)
     return item ? [item] : []
@@ -404,6 +407,21 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   // The CRM has its own sidebar (Wilson, 11 Dec 2026): when the user is in a
   // CRM view, the aside shows CRM navigation plus a way back to prospecting.
   const inCrm = crmEnabled && ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Reports', 'Reporting & analytics', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Tasks', 'Tasks & activities'].includes(active)
+
+  const checklistSignals = {
+    workspaceProfileComplete: Boolean(workspace?.description?.trim() && workspace?.offer?.trim() && workspace?.audience?.trim()),
+    savedProspects: data?.savedLeads.length ?? 0,
+    outreachStarted: (data?.drafts.length ?? 0) > 0,
+    teamMembers: data?.members.length ?? 0,
+  }
+  const checklist = (forceOpen = false) => (
+    <OnboardingChecklist
+      workspaceId={workspace?.id ?? data?.workspace?.id ?? null}
+      signals={checklistSignals}
+      onNavigate={(view) => switchView(view as View)}
+      forceOpen={forceOpen}
+    />
+  )
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -432,6 +450,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {/* Account + billing live under Settings; the signed-in user and
                 log out live in the top-right header profile menu. */}
             <div className="mt-3 border-t border-border pt-3">
+              <button onClick={() => switchView('Onboarding')} aria-current={active === 'Onboarding' ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Onboarding' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><ListChecks className="size-4" />Getting started</button>
               <button onClick={() => switchView('Settings')} aria-current={active === 'Settings' ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Settings className="size-4" />Settings</button>
             </div>
           </div>
@@ -459,6 +478,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
                       <p className="truncate text-sm font-medium">{account?.displayName || 'My account'}</p>
                       <p className="truncate text-xs text-muted-foreground">{account?.email || 'Workspace member'}{account?.role ? ` · ${account.role}` : ''}</p>
                     </div>
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Onboarding') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><ListChecks className="size-4" />Getting started checklist</button>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Settings') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Account') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CircleUserRound className="size-4" />Account</button>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Billing') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CreditCard className="size-4" />Billing</button>
@@ -496,7 +516,8 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {crmEnabled && (active === 'Tasks' || active === 'Tasks & activities') && <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]"><TaskWorkspace tasks={data?.tasks ?? []} members={data?.members ?? []} userId={account?.userId} role={account?.role} onRefresh={loadDashboard} taskId={taskId} /><ActivityFeed events={data?.activity ?? []} /></div>}
             {active === 'Team' && <>{crmEnabled && <TeamProductivity tasks={data?.tasks ?? []} members={data?.members ?? []} metrics={data?.metrics ?? { openTasks: 0, completedTasks: 0, completionRate: 0, overdueTasks: 0, unassignedTasks: 0 }} onOpenTask={(task) => { setSelectedTask(task); setActive('Tasks & activities') }} />}<Team members={data?.members ?? []} invite={invite} onInviteChange={setInvite} onInvite={inviteUser} inviteBusy={inviteBusy} /></>}
             {crmEnabled && (active === 'Reports' || active === 'Reporting & analytics') && <ReportsView data={data} contacts={data?.savedLeads ?? []} outcomes={data?.outcomes ?? []} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} loading={busy} />}
-            {active === 'Overview' && <Overview data={data} briefing={briefing} onGenerate={generateBriefing} onNavigate={switchView} onOpenProspect={(leadId) => openProspect(leadId, 'Overview')} crmEnabled={crmEnabled} focus={focus} focusLoading={focusLoading} loading={busy} />}
+            {active === 'Onboarding' && <div className="space-y-4">{checklist(true)}</div>}
+            {active === 'Overview' && <div className="space-y-4">{checklist()}<Overview data={data} briefing={briefing} onGenerate={generateBriefing} onNavigate={switchView} onOpenProspect={(leadId) => openProspect(leadId, 'Overview')} crmEnabled={crmEnabled} focus={focus} focusLoading={focusLoading} loading={busy} /></div>}
             {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} sources={sources} onSources={setSources} filters={filters} onFilters={setFilters} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onRunSavedSearch={runSavedSearch} />}
             {active === 'Outreach' && <Outreach tab={outreachTab} onTab={setOutreachTab} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} drafts={data?.drafts ?? []} savedLeads={data?.savedLeads ?? []} leads={leads} onError={setError} onNotice={setNotice} onOpenLead={(lead) => openProspect(lead.id, 'Outreach')} onOpenDraft={setSelectedDraft} crmEnabled={crmEnabled} />}
             {accountReturn && active === 'Email integration' && <p role={accountReturn.status === 'connected' ? 'status' : 'alert'} className={`rounded-lg border px-4 py-3 text-sm ${accountReturn.status === 'connected' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>{accountReturn.status === 'connected' ? `${accountReturn.provider} account connected successfully.` : accountReturn.detail || 'Account connection could not be completed.'}</p>}
@@ -508,7 +529,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
                     <button key={tab} type="button" role="tab" aria-selected={settingsTab === tab} onClick={() => setSettingsTab(tab)} className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm transition ${settingsTab === tab ? 'bg-primary/10 font-semibold text-primary ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="size-4" />{label}</button>
                   ))}
                 </div>
-                {settingsTab === 'workspace' && <WorkspaceSettings workspace={workspace} onWorkspace={setWorkspace} onNotice={setNotice} onError={setError} loading={busy} />}
+                {settingsTab === 'workspace' && <div className="space-y-5">{checklist()}<WorkspaceSettings workspace={workspace} onWorkspace={setWorkspace} onNotice={setNotice} onError={setError} loading={busy} /><SuppressionManager workspaceId={workspace?.id ?? data?.workspace?.id ?? null} /></div>}
                 {settingsTab === 'billing' && <BillingView workspaceId={workspace?.id ?? data?.workspace?.id ?? null} returnStatus={billingReturn} />}
                 {settingsTab === 'account' && <AccountView account={account} profileForm={profileForm} onProfileChange={setProfileForm} onProfileSubmit={updateProfile} passwordForm={passwordForm} onPasswordChange={setPasswordForm} onPasswordSubmit={updatePassword} busy={accountBusy} onLogout={signOut} />}
               </div>
