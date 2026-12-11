@@ -1,0 +1,121 @@
+import { NextResponse } from 'next/server'
+import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { scoreProspect, type LeadScoreFacts } from '@/lib/lead-score'
+
+type TaskRow = {
+  id: string
+  lead_id: string | null
+  title: string
+  status: string
+  priority: string
+  due_at: string | null
+  task_type: string | null
+  created_at: string
+}
+
+type SavedLeadRow = {
+  lead_id: string
+  company?: string | null
+  website?: string | null
+  phone?: string | null
+  emails?: string[] | null
+}
+
+function isOverdue(task: Pick<TaskRow, 'due_at' | 'status'>): boolean {
+  if (!task.due_at || ['done', 'completed'].includes(task.status)) return false
+  const due = new Date(task.due_at)
+  return !Number.isNaN(due.getTime()) && due < new Date()
+}
+
+function isDueToday(task: Pick<TaskRow, 'due_at' | 'status'>): boolean {
+  if (!task.due_at || ['done', 'completed'].includes(task.status)) return false
+  const due = new Date(task.due_at)
+  if (Number.isNaN(due.getTime())) return false
+  const now = new Date()
+  return due.getFullYear() === now.getFullYear() && due.getMonth() === now.getMonth() && due.getDate() === now.getDate()
+}
+
+export type QueueItem =
+  | { kind: 'task'; task: TaskRow; reason: 'overdue' | 'due_today'; score: number | null }
+  | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null }
+
+/**
+ * "Up next" task queue (plan §3.3): overdue tasks first, then tasks due
+ * today, then prospects with no next step. Each row shows the prospect, the
+ * task, its due date and one action. With ?sort=score the queue is ordered
+ * by lead score instead. Completing a task from the queue asks for the next
+ * step (the UI collects it); the queue itself never completes silently.
+ */
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams
+  const workspaceId = params.get('workspaceId')?.trim() ?? ''
+  if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
+  const sort = params.get('sort') === 'score' ? 'score' : 'due'
+
+  const auth = await authorizeWorkspace(workspaceId)
+  if ('response' in auth) return auth.response
+
+  try {
+    const [{ data: tasks }, { data: savedLeads }, { data: outcomes }, { data: contacts }, { data: events }] = await Promise.all([
+      auth.service
+        .from('tasks')
+        .select('id, lead_id, title, status, priority, due_at, task_type, created_at')
+        .or(`assigned_to.eq.${auth.user.id},created_by.eq.${auth.user.id}`)
+        .not('status', 'in', '(done,completed)')
+        .order('due_at', { ascending: true })
+        .limit(100),
+      auth.service.from('saved_leads').select('lead_id, company, website, phone, emails').eq('user_id', auth.user.id).limit(500),
+      auth.service.from('lead_outcomes').select('lead_id, next_action, next_action_at').eq('user_id', auth.user.id),
+      auth.service.from('contact_enrichment').select('lead_id, contact_name, email, phone'),
+      auth.service.from('sequence_events').select('lead_id, event_type').in('event_type', ['opened', 'clicked', 'replied']).eq('user_id', auth.user.id).limit(1000),
+    ])
+    const taskRows = (tasks ?? []) as TaskRow[]
+    const leads = (savedLeads ?? []) as SavedLeadRow[]
+    const outcomeByLead = new Map(((outcomes ?? []) as { lead_id: string; next_action: string | null; next_action_at: string | null }[]).map((row) => [row.lead_id, row]))
+    const contactByLead = new Map(((contacts ?? []) as { lead_id: string; contact_name: string | null; email: string | null; phone: string | null }[]).map((row) => [row.lead_id, row]))
+    const engaged = new Map<string, Set<string>>()
+    for (const event of (events ?? []) as { lead_id: string; event_type: string }[]) {
+      if (!engaged.has(event.lead_id)) engaged.set(event.lead_id, new Set())
+      engaged.get(event.lead_id)?.add(event.event_type)
+    }
+
+    const scores = new Map<string, number>()
+    for (const lead of leads) {
+      const contact = contactByLead.get(lead.lead_id)
+      const seen = engaged.get(lead.lead_id) ?? new Set<string>()
+      const facts: LeadScoreFacts = {
+        hasEmail: Boolean((lead.emails ?? []).length || contact?.email),
+        hasWebsite: Boolean(lead.website),
+        hasNamedContact: Boolean(contact?.contact_name?.trim()),
+        hasPhone: Boolean(lead.phone || contact?.phone),
+        openedSequenceEmail: seen.has('opened'),
+        clickedSequenceEmail: seen.has('clicked'),
+        repliedToSequenceEmail: seen.has('replied'),
+      }
+      scores.set(lead.lead_id, scoreProspect(facts).score)
+    }
+
+    const items: QueueItem[] = []
+    for (const task of taskRows) {
+      if (isOverdue(task)) items.push({ kind: 'task', task, reason: 'overdue', score: task.lead_id ? scores.get(task.lead_id) ?? null : null })
+    }
+    for (const task of taskRows) {
+      if (!isOverdue(task) && isDueToday(task)) items.push({ kind: 'task', task, reason: 'due_today', score: task.lead_id ? scores.get(task.lead_id) ?? null : null })
+    }
+    const archived = await auth.service.from('triage_archive').select('lead_id').eq('user_id', auth.user.id)
+    const archivedIds = new Set(((archived.data ?? []) as { lead_id: string }[]).map((row) => row.lead_id))
+    for (const lead of leads) {
+      const outcome = outcomeByLead.get(lead.lead_id)
+      const hasNextStep = Boolean(outcome?.next_action?.trim() || outcome?.next_action_at)
+      if (!hasNextStep && !archivedIds.has(lead.lead_id)) {
+        items.push({ kind: 'prospect', leadId: lead.lead_id, company: lead.company ?? null, reason: 'no_next_step', score: scores.get(lead.lead_id) ?? null })
+      }
+    }
+
+    const ordered = sort === 'score' ? [...items].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)) : items
+    return NextResponse.json({ queue: ordered, sort })
+  } catch (reason) {
+    console.error('[tasks] failed to load queue', reason)
+    return NextResponse.json({ error: 'The task queue could not be loaded.' }, { status: 500 })
+  }
+}

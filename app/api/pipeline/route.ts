@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   if (moduleError) return moduleError
   const user = auth.user
   const [{ data: outcomes }, { data: tasks }, { data: scores }] = await Promise.all([
-    auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
+    auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
     auth.service.from('tasks').select('id, lead_id, title, status, priority, due_at').eq('assigned_to', user.id).not('status', 'in', '(completed,done)').order('due_at', { ascending: true }).limit(50),
     auth.service.from('lead_scores').select('lead_id, score, qualification, reasons').eq('user_id', user.id).order('score', { ascending: false }).limit(50),
   ])
@@ -52,10 +52,12 @@ export async function POST(request: Request) {
   const moduleError = await crmAccessError(auth.service, workspaceId)
   if (moduleError) return moduleError
   const user = auth.user
-  const dealValue = Number(input.dealValue ?? 0)
+  const dealValue = input.dealValue == null ? null : Number(input.dealValue)
+  const probability = input.probability == null ? null : Number(input.probability)
   if (typeof input.leadId !== 'string' || !input.leadId) return NextResponse.json({ error: 'Lead id is required.' }, { status: 400 })
   if (typeof input.stage !== 'string' || !STAGES.has(input.stage)) return NextResponse.json({ error: 'Choose a valid pipeline stage.' }, { status: 400 })
-  if (!Number.isFinite(dealValue) || dealValue < 0) return NextResponse.json({ error: 'Deal value must be zero or more.' }, { status: 400 })
+  if (dealValue !== null && (!Number.isFinite(dealValue) || dealValue < 0)) return NextResponse.json({ error: 'Deal value must be zero or more.' }, { status: 400 })
+  if (probability !== null && (!Number.isFinite(probability) || probability < 0 || probability > 100)) return NextResponse.json({ error: 'Probability must be between 0 and 100.' }, { status: 400 })
   if (input.nextAction != null && typeof input.nextAction !== 'string') return NextResponse.json({ error: 'Next action must be text.' }, { status: 400 })
   if (input.nextActionAt != null && (typeof input.nextActionAt !== 'string' || !Number.isFinite(Date.parse(input.nextActionAt)))) {
     return NextResponse.json({ error: 'Next action date is invalid.' }, { status: 400 })
@@ -63,8 +65,8 @@ export async function POST(request: Request) {
   const { data: savedLead, error: savedLeadError } = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
   if (savedLeadError) return NextResponse.json({ error: 'Could not verify this prospect belongs to your CRM.' }, { status: 500 })
   if (!savedLead) return NextResponse.json({ error: 'Save this prospect to your workspace before adding it to the pipeline.' }, { status: 404 })
-  const payload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
-  const { data, error } = await auth.service.from('lead_outcomes').upsert(payload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, source, next_action, next_action_at, updated_at').single()
+  const payload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, probability, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
+  const { data, error } = await auth.service.from('lead_outcomes').upsert(payload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, probability, source, next_action, next_action_at, updated_at').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   await auth.service.from('activity_events').insert({ lead_id: input.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${payload.stage}`, stage: payload.stage, deal_value: payload.deal_value, actor_id: user.id } })
   return NextResponse.json({ outcome: data })
