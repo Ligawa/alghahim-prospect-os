@@ -39,10 +39,17 @@ describe('receipt', () => {
     expect(html).toContain('format=pdf')
   })
 
-  it('email HTML mentions attachment and Billing history', () => {
+  it('email HTML is a beautiful professional invoice email', () => {
     const html = receiptEmailHtml(data)
+    expect(html).toContain('Payment confirmed')
     expect(html).toContain('attached')
-    expect(html).toContain('Payment history')
+    expect(html).toContain('Previous invoices &amp; payment history')
+    expect(html).toContain('KES 1,199')
+    expect(html).toContain('ULBJ06814K')
+    expect(html).toContain('Alghahim Marketing')
+    expect(html).toContain('Ndhiwa Pri Road')
+    expect(html).toContain('Open Prospect OS')
+    expect(html).not.toContain('Payment history &amp; receipts')
   })
 
   it('PDF is a valid A4 document with receipt content', () => {

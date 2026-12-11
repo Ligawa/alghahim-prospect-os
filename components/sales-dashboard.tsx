@@ -431,21 +431,37 @@ function Legend({ color, label, value }: { color: string; label: string; value: 
   return <div className="flex items-center gap-2.5"><span className="size-2 rounded-sm" style={{ backgroundColor: color }} /><span className="text-muted-foreground">{label}</span><span className="font-medium text-foreground">{value}</span></div>
 }
 
+const STAGE_PROBABILITY: Record<string, number> = {
+  new: 10, contacted: 20, qualified: 40, proposal: 60, negotiation: 80, won: 100, lost: 0,
+}
+
 function DealTable({ records, empty, onOpenProspect }: { records: { lead: SavedLead; deal: Deal | null }[]; empty: string; onOpenProspect: (leadId: string) => void }) {
-  if (!records.length) return <p className="py-4 text-xs text-muted-foreground">{empty}</p>
-  return <div className="overflow-x-auto">
-    <table className="w-full min-w-[340px] text-left text-xs">
-      <thead className="text-[10px] uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2 font-medium">Company</th><th className="pb-2 font-medium">Industry</th><th className="pb-2 text-right font-medium">Value</th><th className="pb-2 text-right font-medium">Updated</th></tr></thead>
-      <tbody className="divide-y divide-border">
-        {records.map(({ lead, deal }) => <tr key={lead.lead_id}>
-          <td className="max-w-40 truncate py-2.5 pr-2 font-medium"><button type="button" className="truncate text-left hover:text-primary" onClick={() => onOpenProspect(lead.lead_id)}>{lead.company || 'Business'}</button></td>
-          <td className="max-w-32 truncate py-2.5 pr-2 text-muted-foreground">{lead.industry || '—'}</td>
-          <td className="whitespace-nowrap py-2.5 text-right">{money(Number(deal?.deal_value ?? 0))}</td>
-          <td className="whitespace-nowrap py-2.5 text-right text-muted-foreground">{deal?.updated_at ? new Date(deal.updated_at).toLocaleDateString() : '—'}</td>
-        </tr>)}
-      </tbody>
-    </table>
-  </div>
+  if (!records.length) return <p className="py-4 text-xs leading-5 text-muted-foreground">{empty}</p>
+  return <ul className="divide-y divide-border">
+    {records.map(({ lead, deal }) => {
+      const stage = stageFor(deal?.stage ?? 'new')
+      const probability = STAGE_PROBABILITY[stage.id]
+      const dateLabel = deal?.next_action_at
+        ? `Next step ${new Date(deal.next_action_at).toLocaleDateString()}`
+        : deal?.updated_at ? `Updated ${new Date(deal.updated_at).toLocaleDateString()}` : null
+      return <li key={lead.lead_id} className="min-w-0 py-3 first:pt-0 last:pb-0">
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <button type="button" title={lead.company || 'Business'} className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-5 hover:text-primary" onClick={() => onOpenProspect(lead.lead_id)}>
+            {lead.company || 'Business'}
+          </button>
+          <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">{money(Number(deal?.deal_value ?? 0))}</span>
+        </div>
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-muted-foreground">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">
+            <span className="size-1.5 rounded-full" style={{ backgroundColor: stage.color }} />
+            {stage.label}{probability !== undefined ? ` · ${probability}%` : ''}
+          </span>
+          {lead.industry && <span className="min-w-0 max-w-full truncate" title={lead.industry}>{lead.industry}</span>}
+          {dateLabel && <span className="shrink-0 whitespace-nowrap">{dateLabel}</span>}
+        </div>
+      </li>
+    })}
+  </ul>
 }
 
 function EmptyState({ text }: { text: string }) {
