@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
 import { AppShell } from '@/components/app-shell'
-import { hasDetailReturnMarker, normalizeReturnView, returnHrefForView } from '@/lib/shell-navigation'
+import { clearDetailReturnMarker, decideBackAction, normalizeReturnView, readDetailReturnMarker, returnHrefForView } from '@/lib/shell-navigation'
 import { CustomFieldsPanel } from '@/components/custom-fields-panel'
 import { BookMeetingPanel } from '@/components/book-meeting-panel'
 import { Button } from '@/components/ui/button'
@@ -66,16 +66,17 @@ function VerificationTag({ verification }: { verification: BusinessContact['veri
     : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span>
 }
 
-export function ProspectDetailPage({ prospectId, returnView: returnViewProp, workspaceId, crmEnabled }: { prospectId: string; returnView: string; workspaceId: string; crmEnabled: boolean }) {
+export function ProspectDetailPage({ prospectId, returnView: returnViewProp, returnNonce, workspaceId, crmEnabled }: { prospectId: string; returnView: string; returnNonce?: string; workspaceId: string; crmEnabled: boolean }) {
   const router = useRouter()
   const returnView = normalizeReturnView(returnViewProp)
   // Back to where the user actually was (Wilson, 11 Dec 2026): real
   // history when we marked the navigation in-app (preserves list
   // filters/search/scroll), otherwise the labelled return view.
   const goBack = useCallback(() => {
-    if (hasDetailReturnMarker() && window.history.length > 1) router.back()
-    else router.push(returnHrefForView(returnView))
-  }, [returnView, router])
+    const action = decideBackAction({ marker: readDetailReturnMarker(), view: returnView, nonce: returnNonce, historyLength: window.history.length })
+    if (action === 'history') router.back()
+    else { clearDetailReturnMarker(); router.push(returnHrefForView(returnView)) }
+  }, [returnView, returnNonce, router])
   const backButton = (
     <button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-card dark:text-sky-200 dark:hover:bg-muted">
       <ArrowLeft className="size-4" />Back to {returnView}

@@ -88,10 +88,27 @@ export function normalizeReturnView(from: string | null | undefined): ReturnView
     : 'Prospects'
 }
 
-/** Href that reopens the shell on the given view. */
+/**
+ * Href that reopens the shell on the given view. Every view is explicit in
+ * the URL (including Overview): the shell is one page with local-state
+ * views, so a bare "/" history entry remounts on Overview no matter which
+ * view the user was actually on — the PR #52 back-button defect
+ * (Pipeline -> Overview, Companies -> Prospects search).
+ */
 export function returnHrefForView(view: string): string {
   const normalized = normalizeReturnView(view)
   return normalized === 'Prospects' ? '/prospects' : `/?view=${encodeURIComponent(normalized)}`
+}
+
+/** URL the shell writes for the active view so history entries restore it. */
+export function viewUrlForView(view: string): string {
+  if (view === 'Prospects') return '/prospects'
+  if (view === 'Tasks') return returnHrefForView('Tasks & activities')
+  if (view === 'Reports') return returnHrefForView('Reporting & analytics')
+  if (view === 'CRM' || view === 'Contacts & companies') return returnHrefForView('Companies')
+  if (view === 'Campaigns') return returnHrefForView('Outreach')
+  if (view === 'Email') return returnHrefForView('Email integration')
+  return `/?view=${encodeURIComponent(view)}`
 }
 
 export function isCrmReturnView(view: string): boolean {
@@ -100,24 +117,80 @@ export function isCrmReturnView(view: string): boolean {
 
 /**
  * Marker set just before navigating to a detail page, so Back can use
- * real history (preserving list filters/search/scroll) only when the
- * previous entry really is this app — never bounce a direct-link or
- * external arrival out of Prospect OS.
+ * real history (preserving list filters/search/scroll) only when this
+ * exact navigation came from inside the app. The nonce is carried in the
+ * detail URL (?ret=) and must match the marker: a stale marker from an
+ * earlier detail visit must never send Back to an unrelated history
+ * entry (the Companies -> /prospects defect), and a direct-link arrival
+ * falls back to the labelled return href.
  */
 export const RETURN_MARKER_KEY = 'prospect-os-detail-return'
+export const RETURN_MARKER_MAX_AGE_MS = 30 * 60 * 1000
 
-export function markDetailReturn(view: string): void {
+export type DetailReturnMarker = { view: ReturnView; at: number; nonce: string; scrollY: number }
+
+export function markDetailReturn(view: string): string {
+  const nonce = Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
   try {
-    window.sessionStorage.setItem(RETURN_MARKER_KEY, JSON.stringify({ view: normalizeReturnView(view), at: Date.now() }))
+    const marker: DetailReturnMarker = {
+      view: normalizeReturnView(view),
+      at: Date.now(),
+      nonce,
+      scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+    }
+    window.sessionStorage.setItem(RETURN_MARKER_KEY, JSON.stringify(marker))
   } catch {
     // Session storage unavailable; Back falls back to the return href.
+  }
+  return nonce
+}
+
+export function readDetailReturnMarker(): DetailReturnMarker | null {
+  try {
+    const raw = window.sessionStorage.getItem(RETURN_MARKER_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<DetailReturnMarker>
+    if (typeof parsed.nonce !== 'string' || typeof parsed.at !== 'number') return null
+    return {
+      view: normalizeReturnView(parsed.view),
+      at: parsed.at,
+      nonce: parsed.nonce,
+      scrollY: typeof parsed.scrollY === 'number' ? parsed.scrollY : 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function clearDetailReturnMarker(): void {
+  try {
+    window.sessionStorage.removeItem(RETURN_MARKER_KEY)
+  } catch {
+    // Nothing to clear.
   }
 }
 
 export function hasDetailReturnMarker(): boolean {
-  try {
-    return window.sessionStorage.getItem(RETURN_MARKER_KEY) !== null
-  } catch {
-    return false
-  }
+  return readDetailReturnMarker() !== null
+}
+
+/**
+ * Decide how a detail page's Back button returns: real history only when
+ * the marker proves this detail page was opened from the labelled view
+ * in this session (nonce + view match, fresh, history exists); otherwise
+ * push the labelled view's href, which the shell restores from ?view=.
+ */
+export function decideBackAction(input: {
+  marker: DetailReturnMarker | null
+  view: string
+  nonce: string | null | undefined
+  historyLength: number
+  now?: number
+}): 'history' | 'href' {
+  const { marker, nonce, historyLength } = input
+  if (!marker || !nonce || historyLength <= 1) return 'href'
+  if (marker.nonce !== nonce) return 'href'
+  if (marker.view !== normalizeReturnView(input.view)) return 'href'
+  if ((input.now ?? Date.now()) - marker.at > RETURN_MARKER_MAX_AGE_MS) return 'href'
+  return 'history'
 }

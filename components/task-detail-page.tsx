@@ -5,16 +5,17 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, CalendarClock, CheckCircle2, Mail, MessageSquare, Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AppShell } from '@/components/app-shell'
-import { hasDetailReturnMarker } from '@/lib/shell-navigation'
+import { clearDetailReturnMarker, decideBackAction, readDetailReturnMarker, returnHrefForView } from '@/lib/shell-navigation'
 
 type Task = { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; task_type: string | null; outcome: string | null; metadata: Record<string, unknown> | null; created_at: string }
 type Activity = { id: string; activity_type: string; body: string | null; scheduled_for: string | null; completed_at: string | null; metadata?: Record<string, unknown> | null; created_at: string }
 
-export function TaskDetailPage({ task }: { task: Task }) {
+export function TaskDetailPage({ task, returnNonce }: { task: Task; returnNonce?: string }) {
   const router = useRouter()
   const goBack = () => {
-    if (hasDetailReturnMarker() && window.history.length > 1) router.back()
-    else router.push('/tasks')
+    const action = decideBackAction({ marker: readDetailReturnMarker(), view: 'Tasks & activities', nonce: returnNonce, historyLength: window.history.length })
+    if (action === 'history') router.back()
+    else { clearDetailReturnMarker(); router.push(returnHrefForView('Tasks & activities')) }
   }
   const [current, setCurrent] = useState(task), [activities, setActivities] = useState<Activity[]>([]), [activityType, setActivityType] = useState('note'), [activityBody, setActivityBody] = useState(''), [scheduledFor, setScheduledFor] = useState(''), [phone, setPhone] = useState(String(task.metadata?.phone ?? '')), [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [completion, setCompletion] = useState(false)
   async function startCall() { setBusy(true); const r = await fetch('/api/tasks/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId: current.id, to: phone, message: `Hello, this is Alghahim calling for ${current.title}. We would like to discuss a software solutions services partnership. Is now a good time to talk?` }) }); const b = await r.json(); setBusy(false); if (!r.ok) return setMessage(b.error || 'Unable to start call.'); setMessage(`Call started${b.callSid ? ` (${b.callSid})` : ''}.`); setActivities((items) => [{ id: crypto.randomUUID(), activity_type: 'call', body: `Outbound call started to ${phone}.`, scheduled_for: null, completed_at: null, created_at: new Date().toISOString() }, ...items]) }
