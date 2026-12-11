@@ -5,6 +5,7 @@ import {
   BOOKING_COLUMNS,
   BOOKING_PAGE_COLUMNS,
   bookedTimesForDate,
+  externalBusyRangesForDate,
   cancelBooking,
   createBooking,
   nextBookingAvailability,
@@ -60,7 +61,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
   if (date) {
     if (!isValidDate(date)) return NextResponse.json({ error: 'Use the date format YYYY-MM-DD.' }, { status: 400 })
-    const slots = openBookingSlots(page, date, await bookedTimesForDate(service, page.id, date))
+    const slots = openBookingSlots(page, date, await bookedTimesForDate(service, page.id, date), Date.now(), await externalBusyRangesForDate(service, page, date))
     const next = slots.length ? [] : await nextBookingAvailability(service, page, date > today ? date : today, 5)
     return NextResponse.json({
       title: page.title, durationMinutes: page.duration_minutes, types, date, label: formatDay(date), slots, next,
@@ -113,7 +114,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (!result.ok) {
     const date = typeof body.date === 'string' ? body.date : ''
     const slots = isValidDate(date)
-      ? openBookingSlots(page, date, await bookedTimesForDate(service, page.id, date))
+      ? openBookingSlots(page, date, await bookedTimesForDate(service, page.id, date), Date.now(), await externalBusyRangesForDate(service, page, date))
       : []
     return NextResponse.json({ error: result.error, slots }, { status: result.status })
   }

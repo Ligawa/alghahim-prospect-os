@@ -29,6 +29,7 @@ import {
   type MeetingType,
 } from '@/lib/meetings'
 import { linkOrCreateProspect, normaliseEmail } from '@/lib/prospect-linking'
+import { busyMinuteRangesForNairobiDate, slotBlockedByBusy } from '@/lib/calendar-sync'
 
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 export type Weekday = (typeof WEEKDAYS)[number]
@@ -213,14 +214,39 @@ export function openBookingSlots(
   date: string,
   bookedTimes: string[],
   now = Date.now(),
+  externalBusyRanges: { from: number; to: number }[] = [],
 ): string[] {
   const occupied = page.duration_minutes + page.buffer_minutes
   const booked = bookedTimes.map(minutesOf)
   return candidateSlots(page, date).filter((time) => {
     if (!isBookable(slotStart(date, time), now)) return false
     const start = minutesOf(time)
+    if (slotBlockedByBusy(start, occupied, externalBusyRanges)) return false
     return !booked.some((bookedStart) => start < bookedStart + occupied && bookedStart < start + occupied)
   })
+}
+
+/**
+ * Busy ranges from calendars the page owner connected (Google, Outlook,
+ * iCal feeds). Fail-open: calendar outages never break public booking.
+ */
+export async function externalBusyRangesForDate(
+  service: SupabaseClient,
+  page: Pick<BookingPage, 'workspace_id' | 'user_id'>,
+  date: string,
+): Promise<{ from: number; to: number }[]> {
+  try {
+    const { externalBusyIntervals } = await import('@/lib/integration-server')
+    const from = new Date(Date.parse(`${date}T00:00:00+03:00`)).toISOString()
+    const to = new Date(Date.parse(`${date}T00:00:00+03:00`) + 86400000).toISOString()
+    const busy = await externalBusyIntervals(
+      service as Parameters<typeof externalBusyIntervals>[0], page.workspace_id, page.user_id, from, to,
+    )
+    return busyMinuteRangesForNairobiDate(busy, date)
+  } catch (reason) {
+    console.error('[booking-pages] external calendar check failed (fail-open)', reason)
+    return []
+  }
 }
 
 export async function bookedTimesForDate(
@@ -248,7 +274,10 @@ export async function nextBookingAvailability(
   const days: { date: string; label: string; slots: string[] }[] = []
   for (let offset = 0; offset <= 30 && days.length < limit; offset += 1) {
     const date = addDays(fromDate, offset)
-    const slots = openBookingSlots(page, date, await bookedTimesForDate(service, page.id, date), now)
+    const slots = openBookingSlots(
+      page, date, await bookedTimesForDate(service, page.id, date), now,
+      await externalBusyRangesForDate(service, page, date),
+    )
     if (slots.length) days.push({ date, label: formatDay(date), slots })
   }
   return days
@@ -296,7 +325,10 @@ export async function createBooking(
   }
 
   const bookedTimes = await bookedTimesForDate(service, page.id, input.date)
-  const open = openBookingSlots(page, input.date, bookedTimes, input.now ?? Date.now())
+  const open = openBookingSlots(
+    page, input.date, bookedTimes, input.now ?? Date.now(),
+    await externalBusyRangesForDate(service, page, input.date),
+  )
   if (!open.includes(input.time)) {
     return { ok: false, status: 409, error: 'That time is not available. Please choose another slot.' }
   }
