@@ -11,8 +11,8 @@ type Inquiry = { id: string; name: string; email: string; company: string | null
 const TYPE_LABELS: Record<string, string> = { product_demo: 'Product demo', phone_call: 'Phone call', onboarding_session: 'Onboarding session', support_session: 'Support session' }
 
 export function RequestsView() {
-  const { data, error, isLoading, mutate } = useSWR<{ meetings: Meeting[]; inquiries: Inquiry[] }>('/api/admin/requests', fetcher)
-  const [tab, setTab] = useState<'meetings' | 'inquiries'>('meetings')
+  const { data, error, isLoading, mutate } = useSWR<{ meetings: Meeting[]; inquiries: Inquiry[]; formSubmissions?: Record<string, unknown>[] }>('/api/admin/requests', fetcher)
+  const [tab, setTab] = useState<'meetings' | 'inquiries' | 'forms'>('meetings')
   const [scope, setScope] = useState<'upcoming' | 'past'>('upcoming')
   const [message, setMessage] = useState<string | null>(null)
 
@@ -37,7 +37,7 @@ export function RequestsView() {
       {message && <Notice tone="danger">{message}</Notice>}
 
       <div role="tablist" aria-label="Request types" className="flex gap-1 border-b border-border">
-        {([['meetings', `Meetings${upcomingCount ? ` (${upcomingCount} upcoming)` : ''}`], ['inquiries', `Sales inquiries${data ? ` (${data.inquiries.length})` : ''}`]] as const).map(([value, label]) => (
+        {([['meetings', `Meetings${upcomingCount ? ` (${upcomingCount} upcoming)` : ''}`], ['inquiries', `Sales inquiries${data ? ` (${data.inquiries.length})` : ''}`], ['forms', `Site form submissions${data?.formSubmissions ? ` (${data.formSubmissions.length})` : ''}`]] as const).map(([value, label]) => (
           <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${tab === value ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>
         ))}
       </div>
@@ -73,6 +73,17 @@ export function RequestsView() {
             </ul>
           )}
         </>
+       ) : tab === 'forms' ? (
+        (data.formSubmissions ?? []).length === 0 ? <EmptyState>No site form submissions yet. Contact, demo and CRM form submissions land here.</EmptyState> : (
+          <ul className="flex flex-col gap-3">
+            {(data.formSubmissions ?? []).map((submission, index) => (
+              <li key={String(submission.id ?? index)} className="rounded-xl border border-border px-4 py-3 text-sm">
+                <p className="font-medium">{String(submission.name ?? submission.email ?? 'Form submission')}</p>
+                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{JSON.stringify(submission, null, 2)}</p>
+              </li>
+            ))}
+          </ul>
+        )
       ) : data.inquiries.length === 0 ? <EmptyState>No sales inquiries yet.</EmptyState> : (
         <ul className="flex flex-col gap-3">
           {data.inquiries.map((inquiry) => (

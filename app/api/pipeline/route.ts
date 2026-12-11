@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   const input = body
   const workspaceId = typeof input.workspaceId === 'string' ? input.workspaceId.trim() : ''
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
   const moduleError = await crmAccessError(auth.service, workspaceId)
   if (moduleError) return moduleError

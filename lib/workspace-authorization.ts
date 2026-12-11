@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 
-export async function authorizeWorkspace(workspaceId: string) {
+export async function authorizeWorkspace(workspaceId: string, options: { write?: boolean } = {}) {
   if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(workspaceId)) {
     return { response: NextResponse.json({ error: 'A valid workspace id is required.' }, { status: 400 }) }
   }
@@ -28,5 +28,10 @@ export async function authorizeWorkspace(workspaceId: string) {
     return { response: NextResponse.json({ error: 'You do not have access to this workspace.' }, { status: 403 }) }
   }
 
+  if (options.write) {
+    const { billingWriteGuard } = await import('@/lib/entitlements')
+    const suspended = await billingWriteGuard(service, workspaceId)
+    if (suspended) return { response: suspended }
+  }
   return { user, service, role: String(membership.role ?? '').toLowerCase() }
 }

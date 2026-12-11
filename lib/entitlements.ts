@@ -61,6 +61,8 @@ export type ResolvedSubscription = {
   state: BillingState
   /** True once grace has passed: data stays visible/exportable, writes pause. */
   readOnly: boolean
+  /** Suspended = grace passed unpaid (Wilson, 11 Dec 2026). Same as readOnly. */
+  suspended: boolean
   periodEnd: string | null
   graceEndsAt: string | null
   trialEndsAt: string | null
@@ -71,11 +73,11 @@ const PAID_STATUSES = new Set(['active', 'attention', 'non-renewing', 'trial', '
 /**
  * Resolve what a subscription row means right now. PayHero has no
  * auto-recurring charge, so an active plan whose period has ended enters
- * the 7-day grace window automatically, then read-only. Data is never
+ * the 2-day grace window automatically, then read-only. Data is never
  * deleted for non-payment; paying reactivates immediately.
  */
 export function resolveSubscription(subscription: SubscriptionRow | null, now = new Date()): ResolvedSubscription {
-  const empty: ResolvedSubscription = { tier: 'free', state: 'free', readOnly: false, periodEnd: null, graceEndsAt: null, trialEndsAt: null }
+  const empty: ResolvedSubscription = { tier: 'free', state: 'free', readOnly: false, suspended: false, periodEnd: null, graceEndsAt: null, trialEndsAt: null }
   if (!subscription || !(subscription.plan in PLANS) || !PAID_STATUSES.has(subscription.status)) return empty
   const plan = subscription.plan as PlanKey
   const periodEnd = subscription.current_period_end ? new Date(subscription.current_period_end) : null
@@ -85,29 +87,29 @@ export function resolveSubscription(subscription: SubscriptionRow | null, now = 
     const trialEnd = trialEndsAt ? new Date(trialEndsAt) : periodEnd
     if (trialEnd && trialEnd < now) {
       const graceEnd = addDays(trialEnd, BILLING_CONFIG.graceDays)
-      if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
-      return { tier: 'free', state: 'read_only', readOnly: true, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+      if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, suspended: false, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+      return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
     }
-    return { tier: plan, state: 'trial', readOnly: false, periodEnd: periodEnd?.toISOString() ?? trialEndsAt, graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'trial', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? trialEndsAt, graceEndsAt: null, trialEndsAt }
   }
 
   if (subscription.status === 'non-renewing') {
-    if (periodEnd && periodEnd < now) return { tier: 'free', state: 'free', readOnly: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
-    return { tier: plan, state: 'non_renewing', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+    if (periodEnd && periodEnd < now) return { tier: 'free', state: 'free', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'non_renewing', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
   }
 
   if (subscription.status === 'attention') {
-    return { tier: plan, state: 'attention', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
+    return { tier: plan, state: 'attention', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
   }
 
   // active / grace / past_due / read_only: derive from the period end so a
   // missed renewal degrades gracefully even if no job has run yet.
   if (!periodEnd || periodEnd >= now) {
-    return { tier: plan, state: 'active', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'active', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
   }
   const graceEnd = subscription.grace_ends_at ? new Date(subscription.grace_ends_at) : addDays(periodEnd, BILLING_CONFIG.graceDays)
-  if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
-  return { tier: 'free', state: 'read_only', readOnly: true, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+  if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+  return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
 }
 
 function resolveTier(subscription: SubscriptionRow | null): Tier {
@@ -198,7 +200,7 @@ export function upgradeRequired(message: string) {
 
 export function readOnlyResponse() {
   return NextResponse.json(
-    { error: 'This workspace is read-only because the plan period and grace window have ended. Your data is safe — pay in Billing to reactivate.', readOnly: true, upgradeRequired: true },
+    { error: 'This workspace is suspended because the 30-day period and 2-day grace window have ended unpaid. Your data is safe — pay in Settings > Billing to restore access immediately.', readOnly: true, suspended: true, upgradeRequired: true },
     { status: 402 },
   )
 }

@@ -81,7 +81,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({})) as Record<string, unknown>
   const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId : ''
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
   const conversationId = typeof body.conversationId === 'string' ? body.conversationId : ''
   const { data: conversation } = await auth.service
@@ -190,7 +190,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const body = await request.json().catch(() => ({})) as Record<string, unknown>
   const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId : ''
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
   if (!ADMIN_ROLES.has(auth.role)) {
     return NextResponse.json({ error: 'Only workspace admins can change live chat settings.' }, { status: 403 })

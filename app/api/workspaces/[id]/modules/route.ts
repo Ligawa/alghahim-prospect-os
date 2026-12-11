@@ -6,7 +6,7 @@ const MODULE_ADMIN_ROLES = new Set(['workspace_admin', 'workspace_owner', 'admin
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const auth = await authorizeWorkspace(id)
+  const auth = await authorizeWorkspace(id, { write: true })
   if ('response' in auth) return auth.response
   if (!MODULE_ADMIN_ROLES.has(auth.role)) {
     return NextResponse.json({ error: 'Only workspace admins and owners can change modules.' }, { status: 403 })

@@ -9,7 +9,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
   if (!id || !workspaceId) return NextResponse.json({ error: 'Document and workspace ids are required.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   const { data: document, error: lookupError } = await auth.service

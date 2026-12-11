@@ -1,17 +1,11 @@
 import { NextResponse } from 'next/server'
+import { getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 
-async function requireSuperAdmin() {
-  const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { supabase, user: null }
-  const { data: admin } = await supabase.from('app_admin_roles').select('role').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle()
-  return { supabase, user: admin ? user : null }
-}
 
 export async function GET() {
-  const { user } = await requireSuperAdmin()
+  const user = await requireSuperAdminUser()
   if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
   const service = createServiceClient()
   const [{ data: workspaces, error: workspaceError }, { data: members, error: memberError }, { data: subscriptions }, usersResult] = await Promise.all([
@@ -31,7 +25,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const { user } = await requireSuperAdmin()
+  const user = await requireSuperAdminUser()
   if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
   const body = await request.json()
   const name = String(body.name ?? '').trim()

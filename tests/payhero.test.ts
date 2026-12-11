@@ -24,7 +24,8 @@ describe('plan config', () => {
     expect(PLANS.growth.monthlyPrice).toBe(2999)
     expect(PLANS.professional.monthlyPrice).toBe(5999)
     expect(BILLING_CONFIG.pilotDays).toBe(28)
-    expect(BILLING_CONFIG.graceDays).toBe(7)
+    expect(BILLING_CONFIG.graceDays).toBe(2)
+    expect(BILLING_CONFIG.cycleDays).toBe(30)
     expect(BILLING_CONFIG.reminderDays).toEqual([5, 2, 0])
   })
 
@@ -143,7 +144,7 @@ describe('subscription state resolution', () => {
   it('keeps an active plan, then grace, then read-only without deleting data', () => {
     const sub = { plan: 'growth', status: 'active', current_period_end: '2026-12-20T00:00:00Z' }
     expect(resolveSubscription(sub, now)).toMatchObject({ tier: 'growth', state: 'active', readOnly: false })
-    expect(resolveSubscription({ ...sub, current_period_end: '2026-12-08T00:00:00Z' }, now)).toMatchObject({ tier: 'growth', state: 'grace', readOnly: false })
+    expect(resolveSubscription({ ...sub, current_period_end: '2026-12-10T00:00:00Z' }, now)).toMatchObject({ tier: 'growth', state: 'grace', readOnly: false })
     expect(resolveSubscription({ ...sub, current_period_end: '2026-11-20T00:00:00Z' }, now)).toMatchObject({ tier: 'free', state: 'read_only', readOnly: true })
   })
 

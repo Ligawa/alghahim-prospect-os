@@ -11,7 +11,7 @@ export async function GET() {
 
   const [fullTransactions, fullSubscriptions, workspaces, users] = await Promise.all([
     service.from('billing_transactions').select('reference, workspace_id, user_id, plan, amount, currency, status, created_at, provider, mpesa_receipt').order('created_at', { ascending: false }).limit(300),
-    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end, last_reference, paystack_subscription_code, provider'),
+    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end, trial_ends_at, grace_ends_at, billing_phone, last_reference, paystack_subscription_code, provider'),
     service.from('workspaces').select('id, name'),
     listAllAuthUsers(service),
   ])
@@ -59,6 +59,7 @@ export async function GET() {
       planPrices,
     },
     transactions: rows.map((row) => ({ ...row, workspace_name: workspaceName.get(row.workspace_id) ?? 'Deleted workspace', user_email: row.user_id ? emailById.get(row.user_id) ?? null : null })),
-    subscriptions: subs.map((sub) => ({ ...sub, workspace_name: workspaceName.get(sub.workspace_id) ?? 'Deleted workspace', manual: !!sub.last_reference?.startsWith('manual-') })).filter((sub) => sub.plan !== 'free' || sub.status !== 'cancelled'),
+    subscriptions: subs.map((sub) => ({ ...sub, workspace_name: workspaceName.get(sub.workspace_id) ?? 'Deleted workspace', manual: !!sub.last_reference?.startsWith('manual-') })),
+    workspaces: workspaces.data ?? [],
   })
 }

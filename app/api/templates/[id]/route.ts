@@ -5,7 +5,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const { id } = await params
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
   try {
     const { data } = await auth.service.from('sequence_templates').select('id').eq('id', id).eq('user_id', auth.user.id).maybeSingle()

@@ -37,10 +37,10 @@ export function PricingPlans() {
               ))}
             </ul>
             <Link
-              href={`/contact?plan=${plan.key}`}
+              href={`/signup?plan=${plan.key}`}
               className={`mt-8 inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium transition-opacity hover:opacity-90 ${highlighted ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'}`}
             >
-              Get started
+              Create account & pay
             </Link>
           </article>
         )

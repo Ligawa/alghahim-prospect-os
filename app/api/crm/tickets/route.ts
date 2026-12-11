@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   if (description.length > 5000) return NextResponse.json({ error: 'Ticket description must be 5,000 characters or fewer.' }, { status: 400 })
   if (!TICKET_PRIORITIES.has(priority)) return NextResponse.json({ error: 'Choose a valid ticket priority.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   const { data: workspace, error: workspaceError } = await auth.service
@@ -173,7 +173,7 @@ export async function PATCH(request: Request) {
   if (!workspaceId || !ticketId) return NextResponse.json({ error: 'Workspace and ticket ids are required.' }, { status: 400 })
   if (!TICKET_STATUSES.has(status)) return NextResponse.json({ error: 'Choose a valid ticket status.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   const { data: workspace, error: workspaceError } = await auth.service

@@ -194,7 +194,7 @@ export async function POST(request: Request) {
     return importError(`Import is limited to ${MAX_IMPORT_ROWS.toLocaleString()} rows per file. Split the file and import it in parts.`, 400)
   }
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   let preview: ImportPreview

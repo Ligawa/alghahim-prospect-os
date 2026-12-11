@@ -140,7 +140,7 @@ export async function startPayHeroCheckout(
   const currentPeriodEnd = subscription?.current_period_end ? new Date(subscription.current_period_end) : null
   const isRenewal = Boolean(subscription && subscription.plan === input.plan && currentPeriodEnd && currentPeriodEnd > now && resolved.state === 'active')
   const periodStart = isRenewal && currentPeriodEnd ? currentPeriodEnd : now
-  const periodEnd = addMonths(periodStart, 1)
+  const periodEnd = addDays(periodStart, BILLING_CONFIG.cycleDays)
   const purpose = isRenewal ? 'renewal' : resolved.state === 'read_only' || resolved.state === 'grace' ? 'reactivation' : subscription && subscription.plan !== input.plan && resolved.tier !== 'free' ? 'upgrade' : 'subscription'
 
   const founding = await foundingEligible(service, input.workspaceId)
@@ -289,7 +289,7 @@ export async function verifyAndActivatePayHeroIntent(
   }
 
   const periodStart = row.period_start && new Date(row.period_start) > now ? new Date(row.period_start) : now
-  const periodEnd = row.period_start && new Date(row.period_start) > now && row.period_end ? new Date(row.period_end) : addMonths(periodStart, 1)
+  const periodEnd = row.period_start && new Date(row.period_start) > now && row.period_end ? new Date(row.period_end) : addDays(periodStart, BILLING_CONFIG.cycleDays)
   const mpesaReceipt = status.providerReference || options.callback?.mpesaReference || null
   const fee = options.callback?.fee ?? payHeroFeeForAmount(expectedKes)
 
@@ -397,7 +397,7 @@ export async function reconcileBilling(
   options: { env?: Env; fetchImpl?: typeof fetch; now?: Date; siteUrl?: string } = {},
 ) {
   const now = options.now ?? new Date()
-  const summary = { checked: 0, activated: 0, failed: 0, expired: 0, stillPending: 0, remindersSent: 0, reminderErrors: 0 }
+  const summary = { checked: 0, activated: 0, failed: 0, expired: 0, stillPending: 0, remindersSent: 0, reminderErrors: 0, promptsSent: 0, promptErrors: 0, pastDue: 0, suspended: 0 }
 
   const staleBefore = new Date(now.getTime() - 60 * 60_000).toISOString()
   const { data: pending } = await service
@@ -430,6 +430,7 @@ export async function reconcileBilling(
     .eq('provider', 'payhero')
     .in('status', ['active', 'trial', 'grace', 'past_due'])
     .lte('current_period_end', horizon)
+    .gte('current_period_end', addDays(now, -(BILLING_CONFIG.graceDays + 30)).toISOString())
     .limit(200)
   for (const subscription of subscriptions ?? []) {
     if (!subscription.current_period_end || !isPlanKey(subscription.plan)) continue
@@ -480,6 +481,77 @@ export async function reconcileBilling(
       sent_at: now.toISOString(),
     })
     summary.remindersSent += 1
+  }
+
+  // Scheduled payment prompts (Wilson, 11 Dec 2026): on the due date the
+  // STK prompt is sent automatically to the billing phone, with one retry
+  // during the 2-day grace window. PayHero has no auto-recurring charge —
+  // each prompt is a fresh STK the customer approves with their PIN.
+  // Deduped in billing_reminders (offset -101 = due prompt, -102 = grace
+  // retry). After grace the subscription is marked read_only (suspended);
+  // payment reactivates immediately via callback/status verification.
+  const dueSubscriptions = (subscriptions ?? []).filter((sub) => sub.current_period_end && new Date(sub.current_period_end) <= now)
+  for (const subscription of dueSubscriptions) {
+    if (!subscription.current_period_end || !isPlanKey(subscription.plan)) continue
+    const periodEnd = new Date(subscription.current_period_end)
+    const graceEnd = addDays(periodEnd, BILLING_CONFIG.graceDays)
+    if (now > graceEnd) {
+      if (subscription.status !== 'read_only') {
+        await service.from('workspace_subscriptions').update({ status: 'read_only', grace_ends_at: graceEnd.toISOString(), updated_at: now.toISOString() }).eq('workspace_id', subscription.workspace_id)
+        summary.suspended += 1
+      }
+      continue
+    }
+    if (subscription.status === 'active' || subscription.status === 'trial') {
+      await service.from('workspace_subscriptions').update({ status: 'past_due', grace_ends_at: graceEnd.toISOString(), updated_at: now.toISOString() }).eq('workspace_id', subscription.workspace_id)
+      summary.pastDue += 1
+    }
+    if (!subscription.billing_phone || !options.siteUrl) continue
+    const daysPastDue = Math.floor((now.getTime() - periodEnd.getTime()) / 86_400_000)
+    const promptOffset = daysPastDue >= 1 ? -102 : -101
+    const { data: alreadyPrompted } = await service
+      .from('billing_reminders')
+      .select('id')
+      .eq('workspace_id', subscription.workspace_id)
+      .eq('period_end', subscription.current_period_end)
+      .eq('offset_days', promptOffset)
+      .maybeSingle()
+    if (alreadyPrompted) continue
+    const { data: membership } = await service.from('workspace_members').select('user_id').eq('workspace_id', subscription.workspace_id).eq('role', 'workspace_admin').limit(1).maybeSingle()
+    if (!membership?.user_id) continue
+    try {
+      await startPayHeroCheckout(service, {
+        workspaceId: subscription.workspace_id,
+        userId: membership.user_id,
+        userEmail: null,
+        plan: subscription.plan,
+        phoneNumber: subscription.billing_phone,
+        origin: options.siteUrl,
+      }, { env: options.env, fetchImpl: options.fetchImpl, now })
+      await service.from('billing_reminders').insert({
+        workspace_id: subscription.workspace_id,
+        period_end: subscription.current_period_end,
+        offset_days: promptOffset,
+        channel: 'stk_prompt',
+        sent_at: now.toISOString(),
+      })
+      summary.promptsSent += 1
+    } catch (error) {
+      // A live prompt already waiting (409) is not an error worth retrying
+      // today; anything else is recorded and retried on the next run.
+      if (error instanceof PayHeroError && error.status === 409) {
+        await service.from('billing_reminders').insert({
+          workspace_id: subscription.workspace_id,
+          period_end: subscription.current_period_end,
+          offset_days: promptOffset,
+          channel: 'stk_prompt',
+          sent_at: now.toISOString(),
+        })
+      } else {
+        console.error('[payhero-billing] scheduled prompt failed', { workspaceId: subscription.workspace_id, error })
+        summary.promptErrors += 1
+      }
+    }
   }
   return summary
 }

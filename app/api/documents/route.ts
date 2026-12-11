@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Upload a PDF, text, CSV, image, Word, Excel, or PowerPoint file.' }, { status: 415 })
   }
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   const objectPath = `${workspaceId}/${randomUUID()}${extension}`

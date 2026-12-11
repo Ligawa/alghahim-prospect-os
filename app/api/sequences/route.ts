@@ -83,7 +83,7 @@ export async function POST(request: Request) {
   if (stepsError) return NextResponse.json({ error: stepsError }, { status: 400 })
   const description = typeof body.description === 'string' ? body.description.trim().slice(0, 500) : null
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   const readOnly = await billingWriteGuard(auth.service, workspaceId)

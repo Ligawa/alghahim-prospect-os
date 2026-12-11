@@ -73,8 +73,10 @@ export const BILLING_CONFIG = {
   pilotPlan: 'growth' as PlanKey,
   /** Founding offer hooks: first N paying workspaces. */
   founding: { maxWorkspaces: 10, discountPercent: 20, discountMonths: 3, priceLockMonths: 12 },
-  /** Full access continues this many days after period end, then read-only. */
-  graceDays: 7,
+  /** Paid period length in days (Wilson, 11 Dec 2026: paid every 30 days). */
+  cycleDays: 30,
+  /** Full access continues this many days after the due date, then suspended. */
+  graceDays: 2,
   /** Renewal reminder offsets in days before period end. */
   reminderDays: [5, 2, 0] as const,
   /** Usage soft-warning threshold. Hard stop is always 100%. */

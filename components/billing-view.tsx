@@ -57,7 +57,7 @@ const statusLabels: Record<string, string> = {
   active: 'Active',
   trial: 'Free pilot',
   grace: 'Grace period — payment due',
-  read_only: 'Read-only — payment due',
+  read_only: 'Suspended — payment due',
   'non-renewing': 'Ends at period close',
   attention: 'Payment issue',
   cancelled: 'Cancelled',
@@ -250,13 +250,13 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
 
       {state === 'read_only' && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-          <span className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />This workspace is read-only because the plan period and grace window have ended. Your data is safe and exportable — pay below to reactivate instantly.</span>
+          <span className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />This workspace is suspended because the 30-day period and 2-day grace window ended unpaid. Your data is safe — pay below and access is restored immediately.</span>
           {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay {data.renewal.amount ? formatMoney(data.renewal.amount, data.currency) : ''} by M-Pesa</Button>}
         </div>
       )}
       {state === 'grace' && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-          <span>Your plan period has ended. You have full access until {formatDate(current.graceEndsAt)} — pay before then to avoid read-only mode.</span>
+          <span>Your plan period has ended. You have full access until {formatDate(current.graceEndsAt)} — pay before then to avoid suspension.</span>
           {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay by M-Pesa</Button>}
         </div>
       )}

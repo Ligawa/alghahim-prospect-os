@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   if (nameError) return NextResponse.json({ error: nameError }, { status: 400 })
   const description = typeof body.description === 'string' ? body.description.trim().slice(0, 500) : null
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {

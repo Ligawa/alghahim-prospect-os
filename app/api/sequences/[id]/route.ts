@@ -126,7 +126,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {
@@ -151,7 +151,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {

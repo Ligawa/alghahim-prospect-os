@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
   if (!leadId || leadId.length > 256) return NextResponse.json({ error: 'A valid prospect id is required.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {
@@ -87,7 +87,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
   if (!leadId) return NextResponse.json({ error: 'A valid prospect id is required.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {

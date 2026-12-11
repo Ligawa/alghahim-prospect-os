@@ -54,7 +54,7 @@ export async function POST(request: Request) {
   // The filters column stores the §3.2 filter set plus the location, as JSON.
   const { location, filters } = parseSavedSearchFilters(body.filters)
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {

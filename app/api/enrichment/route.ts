@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
-    const auth = await authorizeWorkspace(workspaceId)
+    const auth = await authorizeWorkspace(workspaceId, { write: true })
     if ('response' in auth) return auth.response
     const { data: workspace, error: workspaceError } = await auth.service.from('workspaces').select('crm_enabled').eq('id', workspaceId).maybeSingle()
     if (workspaceError) throw workspaceError
