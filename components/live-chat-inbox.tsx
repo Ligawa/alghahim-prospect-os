@@ -5,6 +5,7 @@ import { Loader2, MessageSquare, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NotificationSoundSettings } from '@/components/notification-sound-settings'
 import { armSoundUnlock, playNotificationSound } from '@/lib/notification-sounds'
+import { claimState } from '@/lib/live-chat'
 
 /**
  * Agent inbox for live chat (§3.4). Ships disabled: until a workspace
@@ -109,7 +110,17 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
         body: JSON.stringify({ workspaceId, conversationId: selected, ...payload }),
       })
       const body = await response.json().catch(() => ({}))
-      if (!response.ok) setError(body.error ?? 'That did not work.')
+      if (!response.ok) { setError(body.error ?? 'That did not work.'); return }
+      // Reflect assignment immediately; the poll then confirms it.
+      if (body.assignedTo && selected) {
+        setData((prev) => prev ? {
+          ...prev,
+          conversations: prev.conversations.map((c) =>
+            c.id === selected ? { ...c, assigned_to: body.assignedTo, status: 'open' as const } : c),
+        } : prev)
+        setAlert(payload.action === 'claim' ? 'Chat claimed by you.' : 'Chat reassigned.')
+      }
+      if (payload.action === 'create_ticket') setAlert('Support ticket created from this chat.')
       await load(selected)
     } finally {
       setBusy(false)
@@ -120,6 +131,8 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
   if (!data) return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading live chat</p>
 
   const active = data.availability.active
+  const selectedConversation = data.conversations.find((c) => c.id === selected) ?? null
+  const claim = claimState(selectedConversation, data.currentUserId, data.team ?? [])
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
@@ -227,6 +240,9 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
             ? <p className="mt-3 text-sm text-muted-foreground">Choose a conversation. Transcripts are visible only to this workspace.</p>
             : (
               <div className="mt-3 flex flex-col gap-3">
+                <p role="status" className={`rounded-xl px-3 py-2 text-sm font-medium ${claim.claimed ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'bg-orange-50 text-orange-900 dark:bg-orange-950 dark:text-orange-100'}`}>
+                  {claim.label}{selectedConversation?.escalated_at ? ' · escalated' : ''}
+                </p>
                 <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
                   {data.messages.map((message) => (
                     <div
@@ -240,11 +256,16 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                       }`}
                     >
                       {message.body}
+                      <span className="mt-1 block text-[10px] opacity-70">
+                        {message.sender === 'agent' ? 'You' : message.sender === 'visitor' ? 'Visitor' : 'System'} · {new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
                     </div>
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" disabled={busy} onClick={() => void act({ action: 'claim' })}>Claim chat</Button>
+                  {claim.showClaimButton && (
+                    <Button size="sm" disabled={busy} onClick={() => void act({ action: 'claim' })}>Claim chat</Button>
+                  )}
                   <select aria-label="Refer chat to" className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
                     value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
                     <option value="">Refer to…</option>
@@ -259,7 +280,9 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                   <Button size="sm" variant="outline" disabled={busy}
                     onClick={() => void act({ action: 'create_ticket' })}>Create ticket from chat</Button>
                 </div>
-                <textarea className={inputClass} rows={3} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Reply as a human — there is no chatbot." />
+                <textarea className={inputClass} rows={3} value={reply} onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && reply.trim()) { e.preventDefault(); void act({ action: 'reply', body: reply }); setReply('') } }}
+                  placeholder="Reply as a human — Enter to send, Shift+Enter for a new line." />
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busy || !reply.trim()} onClick={() => { void act({ action: 'reply', body: reply }); setReply('') }}>
                     <Send />Send reply

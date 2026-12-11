@@ -326,3 +326,39 @@ export async function processMissedChats(
   }
   return handled
 }
+
+export type ClaimState = {
+  claimed: boolean
+  mine: boolean
+  assigneeName: string | null
+  /** Button/banner label; Claim is only offered while unclaimed. */
+  label: string
+  showClaimButton: boolean
+}
+
+/**
+ * Claim presentation (Wilson, 11 Dec 2026): once claimed the Claim
+ * button must disappear and the assignee must be named — previously
+ * the button rendered unconditionally, so claiming looked broken.
+ */
+export function claimState(
+  conversation: { assigned_to?: string | null; status?: string } | null | undefined,
+  currentUserId: string | null | undefined,
+  team: { userId: string; name: string }[] = [],
+): ClaimState {
+  const assignee = conversation?.assigned_to ?? null
+  if (!assignee) {
+    return {
+      claimed: false, mine: false, assigneeName: null,
+      label: 'Unclaimed — claim this chat to respond',
+      showClaimButton: conversation?.status !== 'closed',
+    }
+  }
+  const mine = Boolean(currentUserId) && assignee === currentUserId
+  const assigneeName = team.find((m) => m.userId === assignee)?.name ?? 'a team member'
+  return {
+    claimed: true, mine, assigneeName,
+    label: mine ? 'Claimed by you' : `Claimed by ${assigneeName}`,
+    showClaimButton: false,
+  }
+}
