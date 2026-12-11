@@ -89,7 +89,7 @@ button,a.btn{background:${ORANGE};color:#fff;border:0;border-radius:10px;padding
   <table>${rows.map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`).join('')}</table>
   <div class="foot"><p class="thanks">Thank you for choosing Prospect OS.</p>
   <p>${RECEIPT_COMPANY.name}<br>${RECEIPT_COMPANY.addressLines.join('<br>')}<br>${RECEIPT_COMPANY.email} · ${RECEIPT_COMPANY.phone} · ${RECEIPT_COMPANY.site}</p>
-  <p>Keep this receipt for your records. It is also available any time under Settings &gt; Billing &gt; Payment history &amp; receipts.</p></div>
+  <p>Keep this receipt for your records. It is also available any time under Settings &gt; Billing &gt; Previous invoices &amp; payment history.</p></div>
 </div>
 <div class="actions"><button onclick="window.print()">Print / save as PDF</button><a class="btn" href="?reference=${encodeURIComponent(data.reference)}&amp;format=pdf">Download PDF</a></div>
 </body></html>`
@@ -97,23 +97,59 @@ button,a.btn{background:${ORANGE};color:#fff;border:0;border-radius:10px;padding
 
 export function receiptEmailHtml(data: ReceiptData) {
   const rows = receiptRows(data)
-  return `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:640px;margin:0 auto;color:${DARK};line-height:1.6">
-  <div style="background:linear-gradient(135deg,${ORANGE},#c2410c);color:#ffffff;border-radius:16px 16px 0 0;padding:32px 36px">
-    <div style="font-size:12px;letter-spacing:.22em;text-transform:uppercase;opacity:.9">${RECEIPT_COMPANY.name}</div>
-    <h1 style="margin:8px 0 4px;font-size:26px">Payment receipt</h1>
-    <p style="margin:0;opacity:.92">Your Prospect OS payment is confirmed. Thank you.</p>
-  </div>
-  <div style="border:1px solid #e7e5e4;border-top:0;border-radius:0 0 16px 16px;padding:28px 36px">
-    <p style="margin:0 0 4px;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#78716c">Amount paid</p>
-    <p style="margin:0 0 20px;font-size:36px;font-weight:800;color:${ORANGE}">KES ${data.amountKes.toLocaleString('en-KE')}</p>
-    <table style="width:100%;border-collapse:collapse">${rows.map(([label, value]) => `<tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4;color:#78716c">${escapeHtml(label)}</td><td style="padding:10px 0;border-bottom:1px solid #e7e5e4;font-weight:600;text-align:right">${escapeHtml(value)}</td></tr>`).join('')}</table>
-    <p style="margin:22px 0 0">Your receipt PDF is attached. You can also download it any time under <strong>Settings &gt; Billing &gt; Payment history &amp; receipts</strong> in Prospect OS.</p>
-    <p style="margin:18px 0 0;color:#57534e">${RECEIPT_COMPANY.name}<br>${RECEIPT_COMPANY.addressLines.join('<br>')}<br>${RECEIPT_COMPANY.email} · ${RECEIPT_COMPANY.phone}</p>
-  </div></div>`
+  const glance: [string, string][] = [
+    ['Plan', `${data.planName} (per workspace)`],
+    ['Amount paid', `KES ${data.amountKes.toLocaleString('en-KE')}`],
+    ...(data.mpesaReceipt ? [['M-Pesa receipt', data.mpesaReceipt] as [string, string]] : []),
+    ['Paid on', data.paidOn],
+    ['Paid until', data.paidUntil],
+    ['Workspace', data.workspaceName],
+  ]
+  const cell = 'padding:12px 16px;font-size:14px;line-height:1.5'
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Prospect OS payment receipt</title></head>
+<body style="margin:0;padding:0;background:#f5f5f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:${DARK}">
+<div style="display:none;max-height:0;overflow:hidden">Payment confirmed — KES ${data.amountKes.toLocaleString('en-KE')} for Prospect OS ${escapeHtml(data.planName)}. Your receipt PDF is attached.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f4;padding:32px 16px"><tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 10px 40px rgba(28,25,23,.08)">
+  <tr><td style="background:${ORANGE};background:linear-gradient(135deg,${ORANGE},#c2410c);color:#ffffff;padding:36px 40px">
+    <div style="font-size:12px;letter-spacing:.22em;text-transform:uppercase;opacity:.92">${RECEIPT_COMPANY.name}</div>
+    <h1 style="margin:10px 0 6px;font-size:28px;line-height:1.2;font-weight:800">Payment confirmed</h1>
+    <p style="margin:0;font-size:15px;line-height:1.6;opacity:.94">Thank you for your payment. Your Prospect OS ${escapeHtml(data.planName)} plan is active${data.adminTest ? ' (admin test)' : ''}.</p>
+  </td></tr>
+  <tr><td style="padding:32px 40px 8px">
+    <p style="margin:0;font-size:15px;line-height:1.7">Hello,</p>
+    <p style="margin:12px 0 0;font-size:15px;line-height:1.7">We have received your payment for <strong>${escapeHtml(data.workspaceName)}</strong>. Your invoice/receipt PDF is attached to this email, and the key details are below.</p>
+  </td></tr>
+  <tr><td style="padding:20px 40px 4px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff7ed;border:1px solid #fed7aa;border-radius:14px">
+      <tr><td style="padding:20px 22px 6px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#9a3412">Amount paid</td></tr>
+      <tr><td style="padding:0 22px 18px;font-size:36px;line-height:1.1;font-weight:800;color:${ORANGE}">KES ${data.amountKes.toLocaleString('en-KE')}</td></tr>
+      ${glance.map(([label, value]) => `<tr><td style="padding:0 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #ffedd5"><tr><td style="${cell};padding-left:0;color:#78716c;width:42%">${escapeHtml(label)}</td><td style="${cell};padding-right:0;font-weight:700;text-align:right;word-break:break-all">${escapeHtml(value)}</td></tr></table></td></tr>`).join('')}
+      <tr><td style="padding:8px 22px 14px"></td></tr>
+    </table>
+  </td></tr>
+  <tr><td style="padding:24px 40px 4px">
+    <h2 style="margin:0 0 6px;font-size:16px">Full payment details</h2>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      ${rows.map(([label, value]) => `<tr><td style="${cell};padding-left:0;border-bottom:1px solid #e7e5e4;color:#78716c;width:42%">${escapeHtml(label)}</td><td style="${cell};padding-right:0;border-bottom:1px solid #e7e5e4;font-weight:600;text-align:right;word-break:break-all">${escapeHtml(value)}</td></tr>`).join('')}
+    </table>
+  </td></tr>
+  <tr><td align="center" style="padding:28px 40px 8px">
+    <a href="https://${RECEIPT_COMPANY.site}/" style="display:inline-block;background:${ORANGE};color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;padding:14px 28px;border-radius:12px">Open Prospect OS</a>
+    <p style="margin:16px 0 0;font-size:13px;line-height:1.65;color:#57534e">Download this receipt any time under <strong>Settings &gt; Billing &gt; Previous invoices &amp; payment history</strong>.</p>
+  </td></tr>
+  <tr><td style="padding:20px 40px 36px;border-top:1px solid #e7e5e4">
+    <p style="margin:0;font-size:15px;line-height:1.7"><strong>Thank you for choosing Prospect OS.</strong></p>
+    <p style="margin:12px 0 0;font-size:13px;line-height:1.7;color:#57534e">${RECEIPT_COMPANY.name}<br>${RECEIPT_COMPANY.addressLines.join('<br>')}<br><a href="mailto:${RECEIPT_COMPANY.email}" style="color:${ORANGE};text-decoration:none">${RECEIPT_COMPANY.email}</a> · ${RECEIPT_COMPANY.phone} · ${RECEIPT_COMPANY.site}</p>
+    <p style="margin:16px 0 0;font-size:12px;line-height:1.6;color:#a8a29e">You received this email because a payment was made for your Prospect OS workspace. Keep it with the attached PDF for your records.</p>
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>`
 }
 
 export function receiptEmailText(data: ReceiptData) {
-  return `Thank you for your payment. Your Prospect OS payment is confirmed.\n\n${receiptRows(data).map(([label, value]) => `${label}: ${value}`).join('\n')}\n\nYour receipt PDF is attached, and is also available under Settings > Billing > Payment history & receipts.\n\n${RECEIPT_COMPANY.name}\n${RECEIPT_COMPANY.addressLines.join('\n')}\n${RECEIPT_COMPANY.email} · ${RECEIPT_COMPANY.phone}`
+  return `Thank you for your payment. Your Prospect OS payment is confirmed.\n\n${receiptRows(data).map(([label, value]) => `${label}: ${value}`).join('\n')}\n\nYour receipt PDF is attached, and is also available under Settings > Billing > Previous invoices & payment history.\n\n${RECEIPT_COMPANY.name}\n${RECEIPT_COMPANY.addressLines.join('\n')}\n${RECEIPT_COMPANY.email} · ${RECEIPT_COMPANY.phone}`
 }
 
 /* ---- Minimal dependency-free PDF (A4, Helvetica) ---- */
@@ -158,7 +194,7 @@ export function receiptPdf(data: ReceiptData): Buffer {
   }
   y -= 8
   text(56, y, 10, 'F1', 'Keep this receipt for your records. It is also available under Settings > Billing >', '0.47 0.45 0.43'); y -= 15
-  text(56, y, 10, 'F1', 'Payment history & receipts in Prospect OS.', '0.47 0.45 0.43')
+  text(56, y, 10, 'F1', 'Previous invoices & payment history in Prospect OS.', '0.47 0.45 0.43')
 
   const content = lines.join('\n')
   const objects = [
