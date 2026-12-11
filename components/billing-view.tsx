@@ -409,7 +409,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
               <div>
                 <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney((due?.amount ?? plan.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</span><span className="text-sm text-muted-foreground">/ workspace / {billingPeriod === 'annual' ? 'year' : '30 days'}</span></p>
                 {due && due.discountPercent > 0 && (
-                  <p className="mt-1 text-sm text-primary">Founding offer: {due.discountPercent}% off (normally {formatMoney(due.baseAmount, data.currency)}) for your first {data.billingConfig?.founding.discountMonths ?? 3} months, price locked for {data.billingConfig?.founding.priceLockMonths ?? 12} months.</p>
+                  <p className="mt-1 text-sm text-primary">Founding offer: {due.discountPercent}% off (normally {formatMoney(due.baseAmount * (billingPeriod === 'annual' ? 10 : 1), data.currency)}{billingPeriod === 'annual' ? ' per year' : ''}){billingPeriod === 'annual' ? ' on your first annual payment' : ` for your first ${data.billingConfig?.founding.discountMonths ?? 3} months`}, price locked for {data.billingConfig?.founding.priceLockMonths ?? 12} months.</p>
                 )}
               </div>
               <ul className="flex flex-1 flex-col gap-2.5">

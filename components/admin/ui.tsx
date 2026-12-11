@@ -16,7 +16,7 @@ export async function postJson(url: string, body: unknown, method = 'POST') {
 
 export const inputClass = 'h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
-export const PLAN_LABELS: Record<string, string> = { free: 'Free', starter: 'Starter', growth: 'Growth', professional: 'Professional' }
+export const PLAN_LABELS: Record<string, string> = { free: 'Free', starter: 'Starter', growth: 'Growth', professional: 'Professional', starter_trial: 'Starter trial', growth_trial: 'Growth trial', professional_trial: 'Professional trial', starter_grace: 'Starter (grace)', growth_grace: 'Growth (grace)', professional_grace: 'Professional (grace)' }
 export const ROLE_LABELS: Record<string, string> = { workspace_admin: 'Workspace Admin', manager: 'Manager', sdr: 'Sales rep' }
 
 export function fmtDate(value?: string | null, withTime = false) {

@@ -8,7 +8,7 @@ import { Badge, EmptyState, Notice, PLAN_LABELS, PageHeader, Panel, Skeleton, St
 
 type Billing = {
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; wallet: { availableBalance: number; currency: string; lowFloat: boolean; thresholdKes: number } | null; walletError: string | null }
-  summary: { collected: number; collectedThisMonth: number; successful: number; failed: number; pending: number; activeSubscriptions: number; manualSubscriptions: number; atRisk: number }
+  summary: { collected: number; collectedThisMonth: number; successful: number; failed: number; pending: number; activeSubscriptions: number; trialSubscriptions?: number; manualSubscriptions: number; atRisk: number }
   transactions: { reference: string; workspace_id: string; plan: string; amount: number; currency: string; status: string; created_at: string; workspace_name: string; user_email: string | null; provider?: string | null; mpesa_receipt?: string | null }[]
   subscriptions: { workspace_id: string; workspace_name: string; plan: string; status: string; current_period_end: string | null; trial_ends_at?: string | null; grace_ends_at?: string | null; manual: boolean; provider?: string | null }[]
   workspaces: { id: string; name: string }[]
@@ -44,7 +44,7 @@ export function BillingView() {
           <>
             <StatCard icon={TrendingUp} label="Collected all time" value={fmtMoney(s.collected)} hint={`${s.successful} successful payments`} />
             <StatCard icon={CreditCard} label="Collected this month" value={fmtMoney(s.collectedThisMonth)} />
-            <StatCard icon={Receipt} label="Active paid plans" value={s.activeSubscriptions} hint={`${s.manualSubscriptions} granted manually`} />
+            <StatCard icon={Receipt} label="Active paid plans" value={s.activeSubscriptions} hint={`${s.trialSubscriptions ?? 0} on trial · ${s.manualSubscriptions} granted manually`} />
             <StatCard icon={AlertTriangle} label="Needs attention" value={s.atRisk + s.failed} hint={`${s.atRisk} at risk, ${s.failed} failed payments`} />
           </>
         )}

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
+import { resolveSubscription } from '@/lib/entitlements'
 
 export async function GET() {
   const auth = await requireAdminApi()
@@ -24,13 +25,13 @@ export async function GET() {
 
   const rows = (workspaces.data ?? []).map((workspace) => {
     const sub = subById.get(workspace.id)
-    const lapsed = sub?.status === 'non-renewing' && sub.current_period_end && new Date(sub.current_period_end).getTime() < now
-    const live = !!sub && ['active', 'attention', 'non-renewing'].includes(sub.status) && !lapsed
+    const resolved = resolveSubscription(sub ?? null)
+    const live = resolved.tier !== 'free'
     const owner = workspace.created_by ? userById.get(workspace.created_by) : null
     return {
       ...workspace,
       owner_email: owner?.email ?? null,
-      plan: live ? sub!.plan : 'free',
+      plan: resolved.tier,
       subscription_status: sub?.status ?? null,
       current_period_end: sub?.current_period_end ?? null,
       manual: !!sub && !sub.paystack_subscription_code && live,

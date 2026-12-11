@@ -8,6 +8,31 @@ const DAY = 86_400_000
  * (Wilson, 11 Dec 2026: graphs must tally with the database; no estimates,
  * honest zeros). Each series carries its source for display/export.
  */
+const PAGE_SIZE = 1000
+
+/**
+ * PostgREST caps every response at 1,000 rows regardless of .limit(), so a
+ * single select('country').limit(60000) silently returned the first 1,000
+ * dataset rows (Kenya 994 + Rwanda 6) against a 51,888 headline. Page
+ * through with .range() until a short page arrives so totals tally.
+ */
+export async function fetchAllRows<T>(query: () => any): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await query().range(from, from + PAGE_SIZE - 1)
+    if (error || !data?.length) break
+    rows.push(...data)
+    if (data.length < PAGE_SIZE) break
+  }
+  return rows
+}
+
+export function countByCountry(rows: { country: string | null }[]) {
+  const counts = new Map<string, number>()
+  for (const row of rows) counts.set(row.country ?? 'Unknown', (counts.get(row.country ?? 'Unknown') ?? 0) + 1)
+  return [...counts.entries()].map(([country, businesses]) => ({ country, businesses })).sort((a, b) => b.businesses - a.businesses)
+}
+
 export async function getAdminAnalytics(service: Service) {
   const now = Date.now()
   const since30 = new Date(now - 30 * DAY).toISOString()
@@ -18,15 +43,15 @@ export async function getAdminAnalytics(service: Service) {
   }
 
   const [transactions, subscriptions, workspaces, inquiries, formSubs, datasetByCountry] = await Promise.all([
-    service.from('billing_transactions').select('amount, status, plan, created_at').order('created_at', { ascending: true }).limit(10000),
+    fetchAllRows<any>(() => service.from('billing_transactions').select('amount, status, plan, created_at').order('created_at', { ascending: true })),
     service.from('workspace_subscriptions').select('plan, status, current_period_end, trial_ends_at'),
     service.from('workspaces').select('id, created_at'),
     service.from('sales_inquiries').select('id, created_at'),
     service.from('form_submissions').select('id, created_at'),
-    service.from('imported_businesses').select('country').limit(60000),
+    fetchAllRows<{ country: string | null }>(() => service.from('imported_businesses').select('country').order('id', { ascending: true })),
   ])
 
-  const paid = (transactions.data ?? []).filter((row) => row.status === 'success')
+  const paid = transactions.filter((row) => row.status === 'success')
   const revenueByDay = Array.from({ length: 30 }, (_, i) => {
     const start = new Date(now - (29 - i) * DAY); start.setUTCHours(0, 0, 0, 0)
     const end = start.getTime() + DAY
@@ -57,9 +82,7 @@ export async function getAdminAnalytics(service: Service) {
     return { date: start.toISOString().slice(0, 10), inquiries: within(inquiries.data ?? []), formSubmissions: within(formSubs.data ?? []) }
   })
 
-  const countryCounts = new Map<string, number>()
-  for (const row of datasetByCountry.data ?? []) countryCounts.set(row.country ?? 'Unknown', (countryCounts.get(row.country ?? 'Unknown') ?? 0) + 1)
-  const datasetCountries = [...countryCounts.entries()].map(([country, businesses]) => ({ country, businesses })).sort((a, b) => b.businesses - a.businesses)
+  const datasetCountries = countByCountry(datasetByCountry)
 
   const [datasetTotal, datasetWithEmail, datasetWithPhone, activity7d, usersTotal] = await Promise.all([
     count('imported_businesses'),

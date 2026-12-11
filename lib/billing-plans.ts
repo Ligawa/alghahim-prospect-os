@@ -115,7 +115,11 @@ export function planPriceFor(plan: PlanKey, options: { founding?: boolean; found
   const base = PLANS[plan].monthlyPrice * (options.period === 'annual' ? BILLING_CONFIG.annualMultiplier : 1)
   const discounted = Boolean(options.founding) && (options.foundingPaymentsMade ?? 0) < BILLING_CONFIG.founding.discountMonths
   if (!discounted) return { amount: base, baseAmount: base, discountPercent: 0 }
-  const amount = Math.round(base * (1 - BILLING_CONFIG.founding.discountPercent / 100))
+  // Discount the 30-day price first, then apply the annual multiplier, so the
+  // charged annual founding price matches the displayed one (Starter
+  // KES 1,199 x 10 = 11,990, not round(14,990 x 0.8) = 11,992).
+  const monthlyDiscounted = Math.round(PLANS[plan].monthlyPrice * (1 - BILLING_CONFIG.founding.discountPercent / 100))
+  const amount = monthlyDiscounted * (options.period === 'annual' ? BILLING_CONFIG.annualMultiplier : 1)
   return { amount, baseAmount: base, discountPercent: BILLING_CONFIG.founding.discountPercent }
 }
 

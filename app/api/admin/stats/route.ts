@@ -3,6 +3,7 @@ import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { PLANS } from '@/lib/paystack'
 import { BILLING_CONFIG, addDays } from '@/lib/billing-plans'
 import { payHeroBillingEnabled } from '@/lib/payhero-billing'
+import { planBreakdownKey, resolveSubscription } from '@/lib/entitlements'
 
 const DAY = 86_400_000
 
@@ -51,12 +52,19 @@ export async function GET() {
   const workspaceRows = workspaces.data ?? []
   const subRows = subscriptions.data ?? []
   const now = Date.now()
-  const live = subRows.filter((sub) => ['active', 'attention', 'non-renewing'].includes(sub.status) && !(sub.status === 'non-renewing' && sub.current_period_end && new Date(sub.current_period_end).getTime() < now))
-  const planBreakdown = { free: workspaceRows.length - live.length, starter: 0, growth: 0, professional: 0 } as Record<string, number>
+  const subByWorkspace = new Map(subRows.map((sub) => [sub.workspace_id, sub]))
+  const planBreakdown = {} as Record<string, number>
   let mrr = 0
-  for (const sub of live) {
-    if (sub.plan in planBreakdown) planBreakdown[sub.plan] += 1
-    if (sub.status !== 'non-renewing' && sub.plan in PLANS) mrr += PLANS[sub.plan as keyof typeof PLANS].monthlyPrice
+  let paidWorkspaces = 0
+  for (const workspace of workspaceRows) {
+    const sub = subByWorkspace.get(workspace.id) ?? null
+    const key = planBreakdownKey(sub)
+    planBreakdown[key] = (planBreakdown[key] ?? 0) + 1
+    const resolved = resolveSubscription(sub)
+    if (resolved.state === 'active' && resolved.tier !== 'free') {
+      paidWorkspaces += 1
+      mrr += PLANS[resolved.tier as keyof typeof PLANS].monthlyPrice
+    }
   }
 
   const signups = Array.from({ length: 14 }, (_, index) => {
@@ -86,7 +94,7 @@ export async function GET() {
   if (upcomingMeetings) attention.push({ tone: 'primary', label: `${upcomingMeetings} upcoming meeting${upcomingMeetings === 1 ? '' : 's'} booked`, href: '/admin/requests' })
 
   return NextResponse.json({
-    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces: live.length, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings, revenueTotal, revenue30d, trials, inGrace, suspended, datasetBusinesses: datasetCount, formSubmissions },
+    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings, revenueTotal, revenue30d, trials, inGrace, suspended, datasetBusinesses: datasetCount, formSubmissions },
     health: { billingEnabled: payHeroBillingEnabled(), cycleDays: BILLING_CONFIG.cycleDays, graceDays: BILLING_CONFIG.graceDays, lastBillingRunAt: lastCron.data?.sent_at ?? null },
     planBreakdown, signups, recentAudit, attention,
   })

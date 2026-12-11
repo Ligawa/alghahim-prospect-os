@@ -116,6 +116,29 @@ export function resolveSubscription(subscription: SubscriptionRow | null, now = 
   return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
 }
 
+/**
+ * Display label for a subscription row, e.g. "Growth trial". Admin Overview,
+ * Workspaces list, Billing and Analytics must all derive plan labelling from
+ * workspace_subscriptions through resolveSubscription — trial/grace workspaces
+ * were previously shown as "Free" in some views and "Growth trial" in others.
+ */
+export function planDisplayLabel(subscription: SubscriptionRow | null, now = new Date()): string {
+  const resolved = resolveSubscription(subscription, now)
+  if (resolved.tier === 'free') return 'Free'
+  const name = PLANS[resolved.tier].name
+  if (resolved.state === 'trial') return `${name} trial`
+  if (resolved.state === 'grace') return `${name} (grace)`
+  if (resolved.state === 'read_only') return `${name} (suspended)`
+  return name
+}
+
+/** Breakdown key matching planDisplayLabel, e.g. "growth_trial". */
+export function planBreakdownKey(subscription: SubscriptionRow | null, now = new Date()): string {
+  const resolved = resolveSubscription(subscription, now)
+  if (resolved.tier === 'free') return 'free'
+  return resolved.state === 'trial' || resolved.state === 'grace' ? `${resolved.tier}_${resolved.state}` : resolved.tier
+}
+
 function resolveTier(subscription: SubscriptionRow | null): Tier {
   return resolveSubscription(subscription).tier
 }
@@ -169,12 +192,24 @@ export async function countMonthlySms(service: Service, workspaceId: string) {
   return count ?? 0
 }
 
+/**
+ * Workspaces counting against the owner's plan limit: those the user belongs
+ * to as owner/admin — the same set Workspace settings lists. Counting
+ * workspaces.created_by instead included workspaces the user created for
+ * others / no longer belongs to (Billing showed 3/1 while Settings listed 1).
+ */
+export async function countOwnedWorkspaces(service: Service, userId: string): Promise<number> {
+  const { data } = await service.from('workspace_members').select('workspace_id, role').eq('user_id', userId)
+  const ids = new Set((data ?? []).filter((m) => canManageWorkspace(m.role)).map((m) => m.workspace_id))
+  return ids.size
+}
+
 export async function getWorkspaceUsage(service: Service, workspaceId: string, userId: string) {
-  const [{ count: seats }, smsThisMonth, { count: savedLeads }, { count: workspaces }, sequences] = await Promise.all([
+  const [{ count: seats }, smsThisMonth, { count: savedLeads }, workspaces, sequences] = await Promise.all([
     service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
     countMonthlySms(service, workspaceId),
     service.from('saved_leads').select('id', { count: 'exact', head: true }).eq('user_id', userId),
-    service.from('workspaces').select('id', { count: 'exact', head: true }).eq('created_by', userId),
+    countOwnedWorkspaces(service, userId),
     service.from('sequences').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
   ])
   return {
@@ -183,7 +218,7 @@ export async function getWorkspaceUsage(service: Service, workspaceId: string, u
     savedLeads: savedLeads ?? 0,
     contacts: savedLeads ?? 0,
     sequences: sequences.count ?? 0,
-    workspaces: workspaces ?? 0,
+    workspaces,
   }
 }
 
