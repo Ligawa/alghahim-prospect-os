@@ -163,8 +163,18 @@ export async function DELETE(request: Request) {
         { status: 403 },
       )
     }
-    const { error } = await auth.service.from('outreach_suppressions').delete().eq('id', id)
+    const { data: deleted, error } = await auth.service
+      .from('outreach_suppressions')
+      .delete()
+      .eq('id', id)
+      .select('id')
     if (error) throw new Error(error.message)
+    if (!deleted || deleted.length === 0) {
+      return NextResponse.json(
+        { error: 'That entry could not be removed because it is no longer owned by this workspace. Refresh the list and try again.' },
+        { status: 409 },
+      )
+    }
     await recordAuditEvent(auth.service, {
       actorId: auth.user.id,
       workspaceId,

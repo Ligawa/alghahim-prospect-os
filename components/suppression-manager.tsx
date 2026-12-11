@@ -23,6 +23,8 @@ export function SuppressionManager({ workspaceId }: { workspaceId: string | null
   const [rows, setRows] = useState<Suppression[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [form, setForm] = useState({ email: '', phone: '', domain: '', reason: '' })
@@ -72,8 +74,7 @@ export function SuppressionManager({ workspaceId }: { workspaceId: string | null
   async function remove(row: Suppression) {
     if (!workspaceId) return
     const label = row.email || row.domain || row.phone || 'this entry'
-    if (!window.confirm(`Remove ${label} from the do-not-contact list? Outreach to it will be allowed again.`)) return
-    setBusy(true); setError(''); setNotice('')
+    setRemovingId(row.id); setError(''); setNotice('')
     try {
       const response = await fetch(
         `/api/outreach/suppressions?workspaceId=${encodeURIComponent(workspaceId)}&id=${encodeURIComponent(row.id)}`,
@@ -81,12 +82,14 @@ export function SuppressionManager({ workspaceId }: { workspaceId: string | null
       )
       const body = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(body.error ?? 'The entry could not be removed.')
-      setNotice(`Removed ${label} from the do-not-contact list.`)
+      setRows((current) => current.filter((candidate) => candidate.id !== row.id))
+      setConfirmingId(null)
+      setNotice(`Removed ${label} from the do-not-contact list. Outreach to it is allowed again.`)
       await load()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The entry could not be removed.')
     } finally {
-      setBusy(false)
+      setRemovingId(null)
     }
   }
 
@@ -151,9 +154,22 @@ export function SuppressionManager({ workspaceId }: { workspaceId: string | null
                     {row.createdAt ? ` · added ${new Date(row.createdAt).toLocaleDateString()}` : ''}
                   </p>
                 </div>
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove(row)}>
-                  <Trash2 className="size-3.5" /> Remove
-                </Button>
+                {confirmingId === row.id ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted-foreground">Allow outreach again?</span>
+                    <Button type="button" variant="destructive" size="sm" disabled={removingId === row.id} onClick={() => void remove(row)}>
+                      {removingId === row.id ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                      Confirm removal
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" disabled={removingId === row.id} onClick={() => setConfirmingId(null)}>
+                      Cancel
+                    </Button>
+                  </span>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" disabled={busy || removingId !== null} onClick={() => { setError(''); setNotice(''); setConfirmingId(row.id) }}>
+                    <Trash2 className="size-3.5" /> Remove
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
