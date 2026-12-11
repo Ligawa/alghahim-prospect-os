@@ -21,7 +21,7 @@ export function EmailIntegrationWorkspace({ workspaceId, onNotice, onError }: {
     <div>
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Connected tools</p>
       <h2 className="mt-1 text-2xl font-semibold tracking-tight">Email integration</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Connect your personal Google or Outlook account, or configure workspace SMTP delivery.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Connect your personal Google account, or configure workspace SMTP delivery.</p>
     </div>
     <AccountConnections workspaceId={workspaceId} area="email" />
     <SmtpSettings workspaceId={workspaceId} onNotice={onNotice} onError={onError} />

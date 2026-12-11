@@ -24,10 +24,12 @@ export function PricingPlans() {
               {highlighted && <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground">Most popular</span>}
             </div>
             <p className={`mt-2 text-sm leading-relaxed ${highlighted ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>{plan.tagline}</p>
-            <p className="mt-6 flex items-baseline gap-1">
-              <span className="text-3xl font-semibold tracking-tight">{formatPrice(plan.monthlyPrice)}</span>
+            <p className="mt-6 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-3xl font-semibold tracking-tight">{formatPrice(Math.round(plan.monthlyPrice * 0.8))}</span>
+              <span className={`text-base line-through ${highlighted ? 'text-primary-foreground/60' : 'text-muted-foreground'}`}>{formatPrice(plan.monthlyPrice)}</span>
               <span className={`text-sm ${highlighted ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>/ month</span>
             </p>
+            <p className={`mt-1 text-xs font-medium ${highlighted ? 'text-accent' : 'text-primary'}`}>Founding offer: 20% off your first 3 months, price locked 12 months.</p>
             <ul className="mt-6 flex flex-1 flex-col gap-3 text-sm">
               {plan.features.map((feature) => (
                 <li key={feature} className="flex gap-2.5">

@@ -3,16 +3,15 @@
 import { Suspense, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import useSWR from 'swr'
-import { Copy, ExternalLink, Loader2, Megaphone, Unplug } from 'lucide-react'
+import { Copy, ExternalLink, Loader2, Unplug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, Notice, Panel, Skeleton, fetcher } from '@/components/admin/ui'
 
-type Provider = 'meta' | 'linkedin'
+type Provider = 'linkedin'
 type Connection = { display_name: string | null; token_expires_at: string | null; scopes: string[]; expired: boolean; updated_at: string }
 type Data = { connections: Partial<Record<Provider, Connection>>; providers: Record<Provider, { configured: boolean; redirectUri: string; scopes: string[] }> }
 
 const info: Record<Provider, { name: string; dashboard: string; redirectHint: string }> = {
-  meta: { name: 'Facebook & Meta', dashboard: 'https://developers.facebook.com/apps', redirectHint: 'Facebook Login > Settings > Valid OAuth Redirect URIs' },
   linkedin: { name: 'LinkedIn', dashboard: 'https://www.linkedin.com/developers/apps', redirectHint: 'Auth > Authorized redirect URLs for your app' },
 }
 
@@ -80,7 +79,7 @@ function Accounts() {
   }
 
   return (
-    <Panel title="Shared social accounts" description="Connect one LinkedIn and one Facebook & Meta account here. Every workspace publishes through these accounts, so workspace owners never need to connect their own.">
+    <Panel title="Shared social accounts" description="Connect the shared LinkedIn account here. Every workspace publishes through these accounts, so workspace owners never need to connect their own.">
       <div className="flex flex-col gap-4">
         {error && <Notice tone="danger">{error.message}</Notice>}
         {problem && <Notice tone="danger">{problem}</Notice>}
@@ -92,7 +91,7 @@ function Accounts() {
         )}
         {isLoading || !data ? <Skeleton className="h-48" /> : (
           <div className="grid gap-4 lg:grid-cols-2">
-            {(['linkedin', 'meta'] as Provider[]).map((provider) => {
+            {(['linkedin'] as Provider[]).map((provider) => {
               const connection = data.connections[provider]
               const config = data.providers[provider]
               return (
@@ -109,7 +108,7 @@ function Accounts() {
                   ) : <p className="text-sm text-muted-foreground">Sign in with the account you want the whole platform to use.</p>}
                   {!config.configured && <p className="text-sm text-destructive">The API credentials for this app are not set in the project variables.</p>}
                   <div className="flex flex-wrap gap-2">
-                    <Button onClick={() => connect(provider)} disabled={busy === provider || !config.configured}>{busy === provider ? <Loader2 className="animate-spin" /> : provider === 'meta' ? <Megaphone /> : null}{connection ? 'Reconnect' : `Connect ${info[provider].name}`}</Button>
+                    <Button onClick={() => connect(provider)} disabled={busy === provider || !config.configured}>{busy === provider ? <Loader2 className="animate-spin" /> : null}{connection ? 'Reconnect' : `Connect ${info[provider].name}`}</Button>
                     {connection && <Button variant="outline" onClick={() => disconnect(provider)} disabled={busy === provider}><Unplug />Disconnect</Button>}
                   </div>
                   <details open={!connection} className="rounded-lg border border-border px-3 py-2 text-sm">

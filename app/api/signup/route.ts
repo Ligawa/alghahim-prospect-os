@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isPlanKey } from '@/lib/billing-plans'
 import { recordAuditEvent } from '@/lib/audit'
+import { validatePromoCode, type PromoCodeRow } from '@/lib/promo-codes'
 
 /**
  * Self-serve signup (Wilson, 11 Dec 2026): pricing CTA -> create account ->
@@ -20,6 +21,12 @@ export async function POST(request: Request) {
   }
 
   const service = createServiceClient()
+  let promo: PromoCodeRow | null = null
+  if (body.promoCode) {
+    const validated = await validatePromoCode(service, body.promoCode)
+    if ('error' in validated) return NextResponse.json({ error: validated.error }, { status: 400 })
+    promo = validated.row
+  }
   const { data: created, error: userError } = await service.auth.admin.createUser({
     email,
     password,
@@ -27,7 +34,10 @@ export async function POST(request: Request) {
     user_metadata: { full_name: name, company_name: company, phone, chosen_plan: planKey },
     app_metadata: { approval_status: 'approved', payment_status: 'pending', chosen_plan: planKey },
   })
-  if (userError || !created.user) return NextResponse.json({ error: userError?.message ?? 'Could not create account.' }, { status: 400 })
+  if (userError || !created.user) {
+    const duplicate = /already|exists|registered/i.test(userError?.message ?? '')
+    return NextResponse.json({ error: duplicate ? 'An account with this email already exists. Sign in instead, or reset your password.' : (userError?.message ?? 'Could not create account.') }, { status: 400 })
+  }
 
   const { data: workspace, error: workspaceError } = await service
     .from('workspaces')
@@ -53,6 +63,10 @@ export async function POST(request: Request) {
     updated_at: new Date().toISOString(),
   }, { onConflict: 'workspace_id' })
 
-  await recordAuditEvent(service, { actorId: created.user.id, workspaceId: workspace.id, eventType: 'signup_created', metadata: { plan: planKey, company } })
+  if (promo) {
+    await service.from('promo_redemptions').insert({ promo_code_id: promo.id, code: promo.code, workspace_id: workspace.id, user_id: created.user.id, discount_percent: promo.discount_percent })
+    await service.from('promo_codes').update({ uses_count: promo.uses_count + 1, updated_at: new Date().toISOString() }).eq('id', promo.id)
+  }
+  await recordAuditEvent(service, { actorId: created.user.id, workspaceId: workspace.id, eventType: 'signup_created', metadata: { plan: planKey, company, promoCode: promo?.code ?? null } })
   return NextResponse.json({ ok: true, workspaceId: workspace.id, plan: planKey, redirect: '/?view=Onboarding' })
 }

@@ -108,11 +108,11 @@ function OverviewTab({ data }: { data: Detail }) {
         <Panel title="Integrations" icon={Plug} description="Channels this workspace has connected.">
           <ul className="flex flex-col gap-3 text-sm">
             <li className="flex items-center justify-between gap-3"><span>Custom email (SMTP)</span>{data.smtp ? <span className="truncate text-muted-foreground">{data.smtp.from_email} via {data.smtp.host}</span> : <Badge>Not set</Badge>}</li>
-            {['meta', 'linkedin'].map((provider) => {
+            {['linkedin'].map((provider) => {
               const connection = data.connections.find((item) => item.provider === provider)
               return (
                 <li key={provider} className="flex items-center justify-between gap-3">
-                  <span>{provider === 'meta' ? 'Facebook and Meta Ads' : 'LinkedIn'}</span>
+                  <span>LinkedIn</span>
                   {connection ? <span className="truncate text-muted-foreground">{connection.display_name ?? 'Connected'}{connection.token_expires_at && new Date(connection.token_expires_at) < new Date() ? ' (token expired)' : ''}</span> : <Badge>Not connected</Badge>}
                 </li>
               )
