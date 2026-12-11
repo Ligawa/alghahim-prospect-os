@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 /**
  * Calendar sync helpers (Wilson, 11 Dec 2026): busy-interval maths and
  * iCal feed parsing shared by Google, Outlook and iCal subscriptions.
@@ -126,4 +127,34 @@ export function validateIcalFeedUrl(raw: unknown): { ok: true; url: string } | {
   }
   if (host.includes(':')) return { ok: false, error: 'That feed host is not allowed.' }
   return { ok: true, url: url.toString() }
+}
+
+/* ---------------- iCal export (subscribe to Prospect OS) ---------------- */
+const icsKey = crypto.createHash('sha256')
+  .update(`ical-export:${process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key'}`).digest()
+export function signIcalExportToken(payload: { w: string; u: string }) {
+  const body = Buffer.from(JSON.stringify({ ...payload, p: 'ical', exp: Date.now() + 365 * 24 * 3600 * 1000 })).toString('base64url')
+  return `${body}.${crypto.createHmac('sha256', icsKey).update(body).digest('base64url')}`
+}
+export function verifyIcalExportToken(value: string | null): { w: string; u: string } | null {
+  if (!value) return null
+  const [body, signature] = value.split('.')
+  if (!body || !signature) return null
+  const expected = crypto.createHmac('sha256', icsKey).update(body).digest()
+  const actual = Buffer.from(signature, 'base64url')
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
+    return payload.p === 'ical' && payload.exp > Date.now() ? { w: payload.w, u: payload.u } : null
+  } catch { return null }
+}
+const icsEscape = (v: string) => v.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n')
+const icsDate = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+export function buildIcsFeed(events: { id: string; title: string; start: string; end: string; description?: string }[], name = 'Prospect OS bookings') {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Alghahim Africa//Prospect OS//EN', `X-WR-CALNAME:${icsEscape(name)}`]
+  for (const e of events) lines.push('BEGIN:VEVENT', `UID:${e.id}@prospect.alghahim.co.ke`, `DTSTAMP:${icsDate(new Date().toISOString())}`,
+    `DTSTART:${icsDate(e.start)}`, `DTEND:${icsDate(e.end)}`, `SUMMARY:${icsEscape(e.title)}`,
+    ...(e.description ? [`DESCRIPTION:${icsEscape(e.description)}`] : []), 'END:VEVENT')
+  lines.push('END:VCALENDAR')
+  return lines.join('\r\n') + '\r\n'
 }

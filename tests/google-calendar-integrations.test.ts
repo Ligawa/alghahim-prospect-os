@@ -86,11 +86,11 @@ describe('per-user Google connect', () => {
 })
 
 describe('Outlook calendar + iCal feeds', () => {
-  it('outlook calendar-only scopes, no Mail', () => {
+  it('microsoft calendar + mail send scopes', () => {
     expect([...OUTLOOK_USER_SCOPES]).toContain('Calendars.ReadWrite')
-    expect(OUTLOOK_USER_SCOPES.join(' ')).not.toMatch(/Mail/)
+    expect([...OUTLOOK_USER_SCOPES]).toContain('Mail.Send')
     const url = new URL(outlookAuthUrl({ clientId: 'abc', origin, state: 's' }))
-    expect(url.searchParams.get('redirect_uri')).toBe(`${origin}/api/integrations/outlook/callback`)
+    expect(url.searchParams.get('redirect_uri')).toBe(`${origin}/api/integrations/microsoft/callback`)
     expect(outlookConfigured({ MICROSOFT_CLIENT_ID: 'x', MICROSOFT_CLIENT_SECRET: 'y' })).toBe(true)
     expect(outlookConfigured({})).toBe(false)
   })

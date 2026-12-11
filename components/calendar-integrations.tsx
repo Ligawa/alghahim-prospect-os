@@ -45,9 +45,9 @@ export function CalendarIntegrations({ workspaceId, onNotice, onError }: { works
   return (
     <section className="rounded-2xl border border-border bg-card p-6">
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Integrations</p>
-      <h3 className="mt-1 text-lg font-semibold">Outlook Calendar &amp; calendar feeds</h3>
+      <h3 className="mt-1 text-lg font-semibold">Microsoft (Outlook) &amp; iCalendar feeds</h3>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-        Connect your own Outlook Calendar, or subscribe to any iCal feed (Google, Outlook or Apple secret address).
+        Connect your own Microsoft account for Outlook calendar and mail sending, subscribe to any iCal feed, or get your Prospect OS bookings as an iCal feed.
         Busy times from connected calendars block your booking-page slots automatically.
       </p>
       <div className="mt-4 flex flex-col gap-5">
@@ -60,12 +60,12 @@ export function CalendarIntegrations({ workspaceId, onNotice, onError }: { works
                 </p>
               )}
               {connected && <p className="flex items-center gap-2 rounded-xl bg-muted/60 p-4 text-sm"><CheckCircle2 className="size-4 text-primary" />Outlook connected as <strong>{outlook.displayName}</strong>{outlook.email ? ` (${outlook.email})` : ''}</p>}
-              {outlook.status === 'not_connected' && <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Outlook Calendar not connected yet.</p>}
+              {outlook.status === 'not_connected' && <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Microsoft not connected yet.</p>}
               {outlook.status === 'expired' && <p className="rounded-xl bg-muted/60 p-4 text-sm text-destructive">Your Outlook connection has expired. Reconnect to continue.</p>}
               <div className="flex flex-wrap gap-2">
                 {outlook.status !== 'setup_required' && outlook.status !== 'migration_required' && (
-                  <a href={`/api/integrations/outlook/connect?workspaceId=${encodeURIComponent(workspaceId)}`} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                    {connected || outlook.status === 'expired' ? 'Reconnect Outlook Calendar' : 'Connect Outlook Calendar'}
+                  <a href={`/api/integrations/microsoft/connect?workspaceId=${encodeURIComponent(workspaceId)}`} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                    {connected || outlook.status === 'expired' ? 'Reconnect Microsoft' : 'Connect Microsoft'}
                   </a>
                 )}
                 {connected && <>
@@ -119,6 +119,16 @@ export function CalendarIntegrations({ workspaceId, onNotice, onError }: { works
               if (!response.ok) throw new Error(body.error ?? 'Unable to add feed.')
               setFeedName(''); setFeedUrl(''); onNotice('Calendar feed subscribed. Busy times now block your booking slots.'); await load()
             })}><Link2 />Subscribe</Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void act(async () => {
+              const response = await fetch('/api/integrations/calendar/ical/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId }) })
+              const body = await response.json()
+              if (!response.ok) throw new Error(body.error ?? 'Unable to create calendar link.')
+              await navigator.clipboard.writeText(body.url).catch(() => {})
+              onNotice(`Your private iCal subscribe link (copied): ${body.url}`)
+            })}>Copy my Prospect OS iCal link</Button>
+            <span className="text-xs text-muted-foreground">Paste it into Google, Outlook or Apple Calendar as a subscribed calendar to see your bookings there. Keep it private.</span>
           </div>
           <p className="text-xs text-muted-foreground">Use the secret iCal address from your calendar settings. Feed URLs are stored encrypted and never shown again.</p>
         </div>
