@@ -72,7 +72,7 @@ export async function GET(request: Request) {
   const availability = chatAvailability(settings)
   if (!conversationId) {
     return NextResponse.json(
-      { enabled: availability.active, withinHours: availability.withinHours, message: availability.message, workspaceName },
+      { enabled: availability.active, withinHours: availability.withinHours, message: availability.message, workspaceName, answererName: settings.answererName, replyWithinMinutes: settings.replyWithinMinutes },
       { headers: CORS },
     )
   }
