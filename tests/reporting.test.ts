@@ -13,6 +13,7 @@ describe('summarizeReporting (live rows only, range actually applied)', () => {
     expect(report.metrics).toEqual({
       tasksCreated: 0, tasksCompleted: 0, completionRate: 0, overdueTasks: 0,
       outreachDrafts: 0, prospectsSaved: 0, savedProspects: 0, prospectsWithoutNextStep: 0,
+      prospectsWithOpenTaskNoNextAction: 0, triageNoNextStep: 0,
     })
     expect(report.bookings).toBeNull()
     expect(report.sequences).toBeNull()
@@ -66,6 +67,10 @@ describe('summarizeReporting (live rows only, range actually applied)', () => {
     // next action, b has an open task -> 0 needing a next step.
     expect(week.metrics.overdueTasks).toBe(1)
     expect(week.metrics.prospectsWithoutNextStep).toBe(0)
+    // Triage reconciliation: b has no next action (Triage counts 1) but
+    // has an open task, so the KPI excludes it and says so.
+    expect(week.metrics.triageNoNextStep).toBe(1)
+    expect(week.metrics.prospectsWithOpenTaskNoNextAction).toBe(1)
     expect(week.metrics.outreachDrafts).toBe(1)
     expect(week.metrics.prospectsSaved).toBe(1)
     expect(week.metrics.savedProspects).toBe(2) // archived excluded
@@ -82,5 +87,11 @@ describe('summarizeReporting (live rows only, range actually applied)', () => {
     expect(quarter.metrics.completionRate).toBe(50)
     expect(quarter.metrics.outreachDrafts).toBe(2)
     expect(quarter.emailCounts).toEqual({ delivered: 1, replied: 1 })
+    // Breakdowns window with the range, never all-time under a window label:
+    expect(week.bookings?.byStatus).toEqual([['booked', 1]])
+    expect(quarter.bookings?.byStatus).toEqual([['booked', 1], ['cancelled', 1]])
+    expect(week.chats?.byStatus).toEqual([['open', 1]])
+    expect(quarter.chats?.byStatus).toEqual([['open', 1], ['closed', 1]])
+    expect(week.sequences?.eventsByType).toEqual([['sent', 1]])
   })
 })

@@ -21,30 +21,34 @@ type Summary = {
 }
 
 export function CrmReportSummary({ workspaceId, range }: { workspaceId: string | null; range: 7 | 30 | 90 }) {
-  const [summary, setSummary] = useState<Summary | null>(null)
+  const [loaded, setLoaded] = useState<{ range: number; summary: Summary } | null>(null)
+  const summary = loaded && loaded.range === range && loaded.summary.range === range ? loaded.summary : null
   const [error, setError] = useState('')
 
   useEffect(() => {
-    let active = true
     if (!workspaceId) {
       setError('Select a workspace to load CRM reporting.')
-      return () => { active = false }
+      return
     }
-
-    fetch(`/api/crm/reports?workspaceId=${encodeURIComponent(workspaceId)}&range=${range}`, { cache: 'no-store' })
+    const controller = new AbortController()
+    setError('')
+    fetch(`/api/crm/reports?workspaceId=${encodeURIComponent(workspaceId)}&range=${range}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         const body = await response.json()
         if (!response.ok) throw new Error(body.error ?? 'CRM reporting could not be loaded.')
-        if (active) setSummary(body)
+        if (controller.signal.aborted) return
+        if (body.range !== range) throw new Error('CRM reporting returned for the wrong range.')
+        setLoaded({ range, summary: body })
       })
       .catch((reason) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'CRM reporting could not be loaded.')
+        if (controller.signal.aborted) return
+        setError(reason instanceof Error ? reason.message : 'CRM reporting could not be loaded.')
       })
-    return () => { active = false }
+    return () => { controller.abort() }
   }, [workspaceId, range])
 
   return <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
-    <div><p className="font-mono text-xs uppercase tracking-[0.16em] text-primary">Support & operations</p><h3 className="mt-1 text-lg font-semibold">CRM health</h3><p className="mt-1 text-sm text-muted-foreground">Ticket service levels, workload, and rule activity for this workspace.</p></div>
+    <div><p className="font-mono text-xs uppercase tracking-[0.16em] text-primary">Support & operations</p><h3 className="mt-1 text-lg font-semibold">CRM health</h3><p className="mt-1 text-sm text-muted-foreground">Ticket counts are current; CRM events below are for the last {range} days.</p></div>
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
     {summary && <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -54,12 +58,12 @@ export function CrmReportSummary({ workspaceId, range }: { workspaceId: string |
         <Metric icon={Workflow} label="Enabled automations" value={summary.automations.enabled} detail={`${summary.automations.total} workspace rules`} />
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
-        <CountList title="Tickets by priority" values={summary.tickets.byPriority} empty="No tickets to report." />
-        <CountList title="Tickets by status" values={summary.tickets.byStatus} empty="No tickets to report." />
+        <CountList title="Tickets by priority · current" values={summary.tickets.byPriority} empty="No tickets to report." />
+        <CountList title="Tickets by status · current" values={summary.tickets.byStatus} empty="No tickets to report." />
       </div>
       <p className="flex items-center gap-2 text-xs text-muted-foreground"><Activity className="size-3.5" />{summary.activityInRange} CRM events in the last {summary.range} days · Updated {new Date(summary.generatedAt).toLocaleString()}</p>
     </>}
-    {!summary && !error && <p className="text-sm text-muted-foreground">Loading CRM health…</p>}
+    {!summary && !error && <p className="text-sm text-muted-foreground">Loading CRM health for the last {range} days…</p>}
   </section>
 }
 
