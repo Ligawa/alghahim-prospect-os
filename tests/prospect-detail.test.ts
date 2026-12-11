@@ -155,9 +155,11 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
     expect(body.error).toBe('This prospect is no longer available.')
   })
 
-  it('returns the dataset contact for a saved dataset prospect with no contact_enrichment row', async () => {
+  it('returns the stored contact by saved row id, plus the dataset contact, for a saved dataset prospect', async () => {
     const savedId = '11111111-1111-4111-8111-111111111111'
+    const savedRowId = '22222222-2222-4222-8222-222222222222'
     const saved = {
+      id: savedRowId,
       lead_id: savedId,
       place_id: DATASET_PLACE_ID,
       company: 'Acorn Special Tutorials',
@@ -176,6 +178,9 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
     const { service, eqCalls } = recordingService((table, calls) => {
       if (table === 'workspaces') return { crm_enabled: true }
       if (table === 'saved_leads') return eqValue(calls, 'lead_id') === savedId ? saved : null
+      if (table === 'contact_enrichment') return eqValue(calls, 'lead_id') === savedRowId
+        ? { contact_name: 'Jane Wanjiru', job_title: 'Admissions lead', email: 'jane.wanjiru@acorn.ac.ke', phone: '+254711000000', email_verified: true, source: 'manual' }
+        : null
       if (table === 'leads') return { website: 'https://acorn-special.example' }
       if (table === 'imported_businesses') return { ...datasetRow, business_name: 'Acorn Special Tutorials', contact_person: 'Jane Wanjiru', email: 'jane.wanjiru@acorn.ac.ke' }
       return null
@@ -195,6 +200,12 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
     expect(body.prospect.place_id).toBe(DATASET_PLACE_ID)
     expect(body.datasetContact.contactPerson).toBe('Jane Wanjiru')
     expect(body.datasetContact.email).toBe('jane.wanjiru@acorn.ac.ke')
+    // The stored contact is keyed by the saved_leads row id
+    // (contact_enrichment.lead_id FK), never by leads.id.
+    expect(body.contact.contact_name).toBe('Jane Wanjiru')
+    expect(body.contact.email_verified).toBe(true)
+    expect(eqCalls).toContainEqual({ table: 'contact_enrichment', column: 'lead_id', value: savedRowId })
+    expect(eqCalls.filter((call) => call.table === 'contact_enrichment' && call.value === savedId)).toEqual([])
     // The saved row was found by lead_id; no place_id lookup on saved_leads ran.
     expect(eqCalls.filter((call) => call.table === 'saved_leads' && call.column === 'place_id')).toEqual([])
   })
@@ -202,6 +213,7 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
   it('still loads a saved non-dataset prospect by UUID with no dataset contact', async () => {
     const savedId = '22222222-2222-4222-8222-222222222222'
     const saved = {
+      id: 'saved-row-sheffield',
       lead_id: savedId,
       place_id: 'ChIJx27s51eZLh4ARRN7_8G7e0E',
       company: 'Sheffield Cargo Logistics',

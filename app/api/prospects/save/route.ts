@@ -15,16 +15,17 @@ const savedLeadColumns = 'id, lead_id, place_id, company, industry, location, we
  * per lead, so this is the single primary contact for the business.
  */
 async function seedDatasetContact(
-  supabase: Awaited<ReturnType<typeof createServerClient>>,
   service: ReturnType<typeof createServiceClient>,
   userId: string,
-  leadId: string,
+  // contact_enrichment.lead_id is an FK to saved_leads.id (the saved row),
+  // not leads.id — passing the lead id is what made every seed fail live.
+  savedLeadRowId: string,
   placeId: string,
 ) {
-  const { data: existing, error: existingError } = await supabase
+  const { data: existing, error: existingError } = await service
     .from('contact_enrichment')
     .select('lead_id')
-    .eq('lead_id', leadId)
+    .eq('lead_id', savedLeadRowId)
     .eq('user_id', userId)
     .maybeSingle()
   if (existingError) throw existingError
@@ -45,7 +46,7 @@ async function seedDatasetContact(
   // contact_enrichment fail live (RLS) — see lib/contact-enrichment.ts.
   // The caller has already established this user saved this lead.
   const { error: insertError } = await service.from('contact_enrichment').insert({
-    lead_id: leadId,
+    lead_id: savedLeadRowId,
     user_id: userId,
     contact_name: contactName,
     email: email && !isPlaceholderEmail(email) ? email : null,
@@ -139,7 +140,7 @@ export async function POST(request: NextRequest) {
     // must not fail the save itself — the prospect is already saved.
     if (lead.place_id.startsWith('east-africa:')) {
       try {
-        await seedDatasetContact(supabase, createServiceClient(), user.id, lead.id, lead.place_id)
+        await seedDatasetContact(createServiceClient(), user.id, data.id, lead.place_id)
       } catch (reason) {
         console.error('[v0] dataset contact seed failed', { requestId, message: reason instanceof Error ? reason.message : 'Unknown error' })
       }

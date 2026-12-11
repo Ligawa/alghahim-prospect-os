@@ -5,6 +5,7 @@ import { BirdError, birdConfigured, sendBirdSms } from '@/lib/bird'
 import { normalizeKenyanMobile } from '@/lib/phone'
 import { countMonthlySms, getWorkspaceEntitlements } from '@/lib/entitlements'
 import { unsubscribeUrl } from '@/lib/unsubscribe'
+import { resolveSavedLeadRowId } from '@/lib/contact-enrichment'
 
 function appOrigin() {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
@@ -37,7 +38,12 @@ async function advanceEnrollment(supabase: Service, enrollment: Enrollment, step
 
 async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string) {
   const { data: preference } = await supabase.from('contact_preferences').select('email_status').eq('lead_id', enrollment.lead_id).maybeSingle()
-  const { data: contact } = await supabase.from('contact_enrichment').select('email, email_verified').eq('lead_id', enrollment.lead_id).maybeSingle()
+  // Enrolments key by leads.id; contact_enrichment.lead_id is the
+  // saved_leads row id — resolve it user-scoped before reading.
+  const savedLeadRowId = await resolveSavedLeadRowId(supabase, enrollment.user_id, enrollment.lead_id).catch(() => null)
+  const { data: contact } = savedLeadRowId
+    ? await supabase.from('contact_enrichment').select('email, email_verified').eq('lead_id', savedLeadRowId).eq('user_id', enrollment.user_id).maybeSingle()
+    : { data: null }
   if (!contact?.email || !contact.email_verified || ['bounced', 'unsubscribed'].includes(preference?.email_status ?? '')) { await supabase.from('campaign_enrollments').update({ status: preference?.email_status === 'unsubscribed' ? 'unsubscribed' : 'bounced' }).eq('id', enrollment.id); return false }
   const { data: smtp } = await supabase.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', workspaceId).maybeSingle()
   if (!smtp) return false
@@ -53,7 +59,10 @@ async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: St
 async function sendSmsStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string) {
   const { data: preference } = await supabase.from('contact_preferences').select('sms_status').eq('lead_id', enrollment.lead_id).maybeSingle()
   if (preference?.sms_status === 'opted_out') { await supabase.from('campaign_enrollments').update({ status: 'unsubscribed', next_send_at: null }).eq('id', enrollment.id); return false }
-  const { data: contact } = await supabase.from('contact_enrichment').select('phone').eq('lead_id', enrollment.lead_id).maybeSingle()
+  const savedLeadRowId = await resolveSavedLeadRowId(supabase, enrollment.user_id, enrollment.lead_id).catch(() => null)
+  const { data: contact } = savedLeadRowId
+    ? await supabase.from('contact_enrichment').select('phone').eq('lead_id', savedLeadRowId).eq('user_id', enrollment.user_id).maybeSingle()
+    : { data: null }
   let rawPhone = contact?.phone ?? null
   if (!rawPhone) { const { data: lead } = await supabase.from('leads').select('phone').eq('id', enrollment.lead_id).maybeSingle(); rawPhone = lead?.phone ?? null }
   const phone = normalizeKenyanMobile(rawPhone)

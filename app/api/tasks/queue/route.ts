@@ -14,6 +14,7 @@ type TaskRow = {
 }
 
 type SavedLeadRow = {
+  id: string
   lead_id: string
   company?: string | null
   website?: string | null
@@ -67,9 +68,9 @@ export async function GET(request: Request) {
         .not('status', 'in', '(done,completed)')
         .order('due_at', { ascending: true })
         .limit(100),
-      auth.service.from('saved_leads').select('lead_id, company, website, phone, emails').eq('user_id', auth.user.id).limit(500),
+      auth.service.from('saved_leads').select('id, lead_id, company, website, phone, emails').eq('user_id', auth.user.id).limit(500),
       auth.service.from('lead_outcomes').select('lead_id, next_action, next_action_at').eq('user_id', auth.user.id),
-      auth.service.from('contact_enrichment').select('lead_id, contact_name, email, phone'),
+      auth.service.from('contact_enrichment').select('lead_id, contact_name, email, phone').eq('user_id', auth.user.id),
       auth.service.from('sequence_events').select('lead_id, event_type').in('event_type', ['opened', 'clicked', 'replied']).eq('user_id', auth.user.id).limit(1000),
     ])
     // Never swallow query errors: silently returning an empty queue hid
@@ -99,7 +100,9 @@ export async function GET(request: Request) {
     // prospect scored what it did, instead of a bare number.
     const scores = new Map<string, LeadScore>()
     for (const lead of leads) {
-      const contact = contactByLead.get(lead.lead_id)
+      // contact_enrichment.lead_id is the saved_leads row id; scores stay
+      // keyed by leads.id below for task/outcome matching.
+      const contact = contactByLead.get(lead.id)
       const seen = engaged.get(lead.lead_id) ?? new Set<string>()
       const facts: LeadScoreFacts = {
         hasEmail: Boolean((lead.emails ?? []).length || contact?.email),

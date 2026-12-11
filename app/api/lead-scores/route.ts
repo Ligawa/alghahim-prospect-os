@@ -19,8 +19,8 @@ export async function GET(request: Request) {
 
   try {
     const [{ data: savedLeads }, { data: contacts }, { data: events }] = await Promise.all([
-      auth.service.from('saved_leads').select('lead_id, company, website, phone, emails').eq('user_id', auth.user.id).limit(500),
-      auth.service.from('contact_enrichment').select('lead_id, contact_name, email, phone'),
+      auth.service.from('saved_leads').select('id, lead_id, company, website, phone, emails').eq('user_id', auth.user.id).limit(500),
+      auth.service.from('contact_enrichment').select('lead_id, contact_name, email, phone').eq('user_id', auth.user.id),
       auth.service.from('sequence_events').select('lead_id, event_type').in('event_type', ['opened', 'clicked', 'replied']).eq('user_id', auth.user.id).limit(2000),
     ])
     const contactByLead = new Map(((contacts ?? []) as { lead_id: string; contact_name: string | null; email: string | null; phone: string | null }[]).map((row) => [row.lead_id, row]))
@@ -29,8 +29,9 @@ export async function GET(request: Request) {
       if (!engaged.has(event.lead_id)) engaged.set(event.lead_id, new Set())
       engaged.get(event.lead_id)?.add(event.event_type)
     }
-    const scores = ((savedLeads ?? []) as { lead_id: string; company?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null }[]).map((lead) => {
-      const contact = contactByLead.get(lead.lead_id)
+    const scores = ((savedLeads ?? []) as { id: string; lead_id: string; company?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null }[]).map((lead) => {
+      // contact_enrichment.lead_id is the saved_leads row id.
+      const contact = contactByLead.get(lead.id)
       const seen = engaged.get(lead.lead_id) ?? new Set<string>()
       const facts: LeadScoreFacts = {
         hasEmail: Boolean((lead.emails ?? []).length || contact?.email),

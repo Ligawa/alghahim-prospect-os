@@ -67,10 +67,15 @@ type Recorded = { table: string; op: string; payload?: unknown }
  * fixtures; inserts/updates are recorded for assertions.
  */
 function fakeSupabase(fixtures: Record<string, unknown>, recorded: Recorded[]) {
+  const eqCalls: { table: string; column: string; value: unknown }[] = []
   function builder(table: string) {
     const query: Record<string, unknown> = {}
     const chain = () => query
-    for (const method of ['select', 'eq', 'lte', 'gte', 'order', 'limit']) query[method] = vi.fn(chain)
+    for (const method of ['select', 'lte', 'gte', 'order', 'limit']) query[method] = vi.fn(chain)
+    query.eq = vi.fn((column: string, value: unknown) => {
+      eqCalls.push({ table, column, value })
+      return query
+    })
     query.maybeSingle = vi.fn(async () => ({ data: fixtures[table] ?? null, error: null }))
     query.insert = vi.fn(async (payload: unknown) => {
       recorded.push({ table, op: 'insert', payload })
@@ -84,13 +89,15 @@ function fakeSupabase(fixtures: Record<string, unknown>, recorded: Recorded[]) {
       resolve({ data: fixtures[table] ?? null, error: null, count: 0 })
     return query
   }
-  return { from: (table: string) => builder(table) }
+  return { from: (table: string) => builder(table), eqCalls }
 }
 
+const LEAD_ID = '11111111-1111-4111-8111-111111111111'
+const SAVED_ROW_ID = '22222222-2222-4222-8222-222222222222'
 const enrollment = {
   id: 'enroll-1',
   sequence_id: 'seq-1',
-  lead_id: 'lead-1',
+  lead_id: LEAD_ID,
   user_id: 'user-1',
   status: 'active',
   current_step: 1,
@@ -113,7 +120,8 @@ describe('processDueSequenceSteps failure handling (11 Dec 2026 audit)', () => {
       sequences: sequence,
       sequence_steps: [{ id: 'step-1', step_order: 1, step_type: 'email', delay_days: 0, subject: 'Hi', body: 'Body', task_text: null, template_id: null, variant_b_subject: null, variant_b_body: null }],
       contact_preferences: null,
-      contact_enrichment: { email: 'wilsonligawa@gmail.com', email_verified: true, contact_name: 'Wilson' },
+      saved_leads: [{ id: SAVED_ROW_ID, lead_id: LEAD_ID, user_id: 'user-1' }],
+      contact_enrichment: { lead_id: SAVED_ROW_ID, user_id: 'user-1', email: 'wilsonligawa@gmail.com', email_verified: true, contact_name: 'Wilson' },
       leads: { company: 'TEST', phone: null, website: null },
       workspace_smtp_settings: null,
     }, recorded)
@@ -127,6 +135,34 @@ describe('processDueSequenceSteps failure handling (11 Dec 2026 audit)', () => {
     expect(recorded.filter((entry) => entry.table === 'sequence_enrollments')).toEqual([])
     const failureEvent = recorded.find((entry) => entry.table === 'sequence_events')
     expect(failureEvent?.payload).toMatchObject({ event_type: 'skipped', detail: { failure: true, reason: 'workspace SMTP settings missing' } })
+    // Reaching the SMTP check proves the verified contact was found:
+    // enrolment leads.id was resolved to the saved row id first.
+    expect(supabase.eqCalls).toContainEqual({ table: 'saved_leads', column: 'lead_id', value: LEAD_ID })
+    expect(supabase.eqCalls).toContainEqual({ table: 'contact_enrichment', column: 'lead_id', value: SAVED_ROW_ID })
+    expect(supabase.eqCalls.filter((call) => call.table === 'contact_enrichment' && call.value === LEAD_ID)).toEqual([])
+  })
+
+  it('skips the email step when there is no saved row to resolve a contact from', async () => {
+    const recorded: Recorded[] = []
+    const supabase = fakeSupabase({
+      sequence_enrollments: [enrollment],
+      sequences: sequence,
+      sequence_steps: [{ id: 'step-1', step_order: 1, step_type: 'email', delay_days: 0, subject: 'Hi', body: 'Body', task_text: null, template_id: null, variant_b_subject: null, variant_b_body: null }],
+      contact_preferences: null,
+      saved_leads: [],
+      contact_enrichment: { lead_id: SAVED_ROW_ID, user_id: 'user-1', email: 'wilsonligawa@gmail.com', email_verified: true, contact_name: 'Wilson' },
+      leads: { company: 'TEST', phone: null, website: null },
+      workspace_smtp_settings: null,
+    }, recorded)
+
+    const result = await processDueSequenceSteps(supabase as never, { sequenceId: 'seq-1' })
+
+    expect(result.skipped).toBe(1)
+    expect(result.failed).toBe(0)
+    expect(result.sent).toBe(0)
+    const skipEvent = recorded.find((entry) => entry.table === 'sequence_events')
+    expect(skipEvent?.payload).toMatchObject({ event_type: 'skipped', detail: { reason: 'no email on file' } })
+    expect(supabase.eqCalls.filter((call) => call.table === 'contact_enrichment')).toEqual([])
   })
 
   it('creates sequence tasks with due_at set so they reach the Task queue', async () => {

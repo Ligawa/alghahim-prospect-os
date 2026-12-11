@@ -100,6 +100,8 @@ export async function GET() {
         with: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id),
         without: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id),
       }),
+      // contact_enrichment.lead_id is the saved_leads row id; the client
+      // joins these rows to savedLeads by savedLeads[].id, not lead_id.
       supabase.from('contact_enrichment').select('lead_id, contact_name, job_title, email, phone, email_verified, source, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(500),
     ])
     const error = [leads, tasks, drafts, activity, members, scores, outcomes, contacts].find((result) => result.error)?.error

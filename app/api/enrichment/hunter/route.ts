@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { normalizeCompanyDomain, parseHunterDecisionMakers } from '@/lib/hunter'
+import { isUuid } from '@/lib/uuid'
 
 export const runtime = 'nodejs'
 
@@ -21,10 +22,14 @@ export async function POST(request: Request) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to find decision-makers.' }, { status: 401 })
 
-    let savedLeadResult = await supabase.from('saved_leads').select('lead_id, company, website').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+    // saved_leads.lead_id is a uuid column: only compare UUID-shaped ids
+    // against it, and use the text place_id column for place ids.
+    let savedLeadResult = isUuid(leadId)
+      ? await supabase.from('saved_leads').select('id, lead_id, company, website').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+      : { data: null, error: null }
     if (savedLeadResult.error) throw savedLeadResult.error
     if (!savedLeadResult.data) {
-      savedLeadResult = await supabase.from('saved_leads').select('lead_id, company, website').eq('user_id', user.id).eq('place_id', leadId).maybeSingle()
+      savedLeadResult = await supabase.from('saved_leads').select('id, lead_id, company, website').eq('user_id', user.id).eq('place_id', leadId).maybeSingle()
       if (savedLeadResult.error) throw savedLeadResult.error
     }
     const savedLead = savedLeadResult.data
@@ -40,7 +45,8 @@ export async function POST(request: Request) {
     const { data: existing, error: existingError } = await supabase
       .from('contact_enrichment')
       .select('contact_name, job_title, email, phone, email_verified')
-      .eq('lead_id', savedLead.lead_id)
+      // contact_enrichment.lead_id references saved_leads.id, not leads.id.
+      .eq('lead_id', savedLead.id)
       .eq('user_id', user.id)
       .maybeSingle()
     if (existingError) throw existingError
