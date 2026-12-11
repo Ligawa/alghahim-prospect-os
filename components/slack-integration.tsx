@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, Loader2, Send, Unplug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 type Alerts = { lead: boolean; booking: boolean; payment: boolean; ticket: boolean }
-type Status = { status: string; setupMessage: string | null; teamName: string | null; channelId: string | null; channelName: string | null; redirectUri: string; alerts: Alerts; channels: { id: string; name: string; isPrivate: boolean }[] }
+type Status = { status: string; setupMessage: string | null; warningMessage?: string | null; teamName: string | null; channelId: string | null; channelName: string | null; redirectUri: string; alerts: Alerts; channels: { id: string; name: string; isPrivate: boolean }[] }
 const LABELS: [keyof Alerts, string][] = [['lead', 'New lead / prospect'], ['booking', 'New booking'], ['payment', 'Payment received'], ['ticket', 'Support ticket / chat']]
 export function SlackIntegration({ workspaceId, onNotice, onError }: { workspaceId: string; onNotice: (m: string) => void; onError: (m: string) => void }) {
   const [data, setData] = useState<Status | null>(null); const [busy, setBusy] = useState(false)
@@ -31,10 +31,13 @@ export function SlackIntegration({ workspaceId, onNotice, onError }: { workspace
       {!data ? <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading Slack status…</p> : (
         <div className="mt-4 flex flex-col gap-4">
           {(data.status === 'setup_required' || data.status === 'migration_required') && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{data.setupMessage} Redirect URL to register in the Slack app: <span className="font-mono text-xs">{data.redirectUri}</span></p>}
+          {data.warningMessage && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{data.warningMessage}</p>}
           {connected && <p className="flex items-center gap-2 rounded-xl bg-muted/60 p-4 text-sm"><CheckCircle2 className="size-4 text-primary" />Connected to <strong>{data.teamName ?? 'Slack'}</strong>{data.channelName ? ` · alerts to #${data.channelName}` : ' · choose an alert channel below'}</p>}
           {data.status === 'not_connected' && <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Not connected yet.</p>}
           <div className="flex flex-wrap gap-2">
-            {data.status !== 'setup_required' && data.status !== 'migration_required' && <a href={`/api/integrations/slack/connect?workspaceId=${encodeURIComponent(workspaceId)}`} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">{connected ? 'Reconnect Slack' : 'Connect Slack'}</a>}
+            {(data.status === 'setup_required' || data.status === 'migration_required')
+              ? <Button type="button" disabled title={data.setupMessage ?? 'Slack setup required'}>Connect Slack</Button>
+              : <a href={`/api/integrations/slack/connect?workspaceId=${encodeURIComponent(workspaceId)}`} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">{connected ? 'Reconnect Slack' : 'Connect Slack'}</a>}
             {connected && <Button type="button" variant="outline" disabled={busy || !data.channelId} onClick={() => void act('/api/integrations/slack/test', 'POST', 'Test alert sent to Slack.')}><Send />Send test alert</Button>}
             {connected && <Button type="button" variant="outline" disabled={busy} onClick={() => { if (window.confirm('Disconnect Slack from this workspace?')) void act('/api/integrations/slack', 'DELETE', 'Slack disconnected.') }}><Unplug />Disconnect</Button>}
           </div>
