@@ -23,7 +23,7 @@ export function isAccountProvider(value: string): value is AccountProvider {
 
 export function accountProviderConfigured(provider: AccountProvider) {
   return provider === 'google'
-    ? Boolean(process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET)
+    ? Boolean((process.env.GOOGLE_CLIENT_ID ?? process.env.GOOGLE_OAUTH_CLIENT_ID) && (process.env.GOOGLE_CLIENT_SECRET ?? process.env.GOOGLE_OAUTH_CLIENT_SECRET))
     : Boolean(process.env.MICROSOFT_OAUTH_CLIENT_ID && process.env.MICROSOFT_OAUTH_CLIENT_SECRET)
 }
 
@@ -60,7 +60,7 @@ export function accountAuthorizationUrl(request: Request, workspaceId: string, u
   const state = signAccountState({ workspaceId, userId, provider })
   if (provider === 'google') {
     const params = new URLSearchParams({
-      client_id: process.env.GOOGLE_OAUTH_CLIENT_ID!,
+      client_id: (process.env.GOOGLE_CLIENT_ID ?? process.env.GOOGLE_OAUTH_CLIENT_ID)!,
       redirect_uri: redirectUri,
       response_type: 'code',
       scope: ACCOUNT_SCOPES.google.join(' '),

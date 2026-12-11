@@ -57,8 +57,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     const tokens = provider === 'google'
       ? await tokenRequest('https://oauth2.googleapis.com/token', {
         code,
-        client_id: process.env.GOOGLE_OAUTH_CLIENT_ID!,
-        client_secret: process.env.GOOGLE_OAUTH_CLIENT_SECRET!,
+        client_id: (process.env.GOOGLE_CLIENT_ID ?? process.env.GOOGLE_OAUTH_CLIENT_ID)!,
+        client_secret: (process.env.GOOGLE_CLIENT_SECRET ?? process.env.GOOGLE_OAUTH_CLIENT_SECRET)!,
         redirect_uri: redirectUri,
         grant_type: 'authorization_code',
       })

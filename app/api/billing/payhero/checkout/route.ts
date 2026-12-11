@@ -43,6 +43,7 @@ export async function POST(request: Request) {
       phoneNumber,
       origin: requestOrigin(request),
       testPayment,
+      promoCode: typeof body.promoCode === 'string' ? body.promoCode : null,
     })
     return NextResponse.json(result)
   } catch (error) {

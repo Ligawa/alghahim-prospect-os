@@ -128,6 +128,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [phone, setPhone] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [testPhone, setTestPhone] = useState('')
   const [startingTestPayment, setStartingTestPayment] = useState(false)
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
@@ -201,7 +202,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       const response = await fetch('/api/billing/payhero/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId, plan: selectedPlan, period: billingPeriod, phoneNumber: phone }),
+        body: JSON.stringify({ workspaceId, plan: selectedPlan, period: billingPeriod, phoneNumber: phone, promoCode: promoCode.trim() || undefined }),
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)
@@ -490,6 +491,11 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
               onChange={(event) => setPhone(event.target.value)}
               className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3"
             />
+          </label>
+          <label className="mt-4 block max-w-sm text-sm font-medium">
+            Promo code (optional)
+            <input value={promoCode} onChange={(event) => setPromoCode(event.target.value.toUpperCase())} placeholder="e.g. PROSPECT-ABC123" autoComplete="off" className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 uppercase" />
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">Validated on the server; the M-Pesa prompt shows the discounted amount.</span>
           </label>
           <div className="mt-5 flex flex-wrap gap-3">
             <Button onClick={confirmMpesaPayment} disabled={pendingPlan !== null || phone.trim().length < 9}>

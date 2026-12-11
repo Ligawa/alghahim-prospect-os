@@ -10,6 +10,7 @@ import { sendResendEmail } from '@/lib/resend'
 import { receiptEmailHtml, receiptEmailText, receiptFileName, receiptPdf, type ReceiptData } from '@/lib/receipt'
 import { recordAdminAuditLog, recordAuditEvent } from '@/lib/audit'
 import { ADMIN_EMAIL, isAdminEmail } from '@/lib/admin-identity'
+import { applyPromo, validatePromoCode, type PromoCodeRow } from '@/lib/promo-codes'
 
 export const ADMIN_TEST_PAYMENT_AMOUNT = 1
 export const ADMIN_TEST_PAYMENT_PURPOSE = 'admin_test_payment'
@@ -95,6 +96,7 @@ export type CheckoutInput = {
   period?: BillingPeriod
   /** Super-admin-only KES 1 live checkout test; forces Starter for 30 days. */
   testPayment?: boolean
+  promoCode?: string | null
 }
 
 export type CheckoutResult = {
@@ -172,9 +174,16 @@ export async function startPayHeroCheckout(
   const foundingPaymentsMade = founding
     ? (await service.from('billing_transactions').select('id', { count: 'exact', head: true }).eq('workspace_id', input.workspaceId).eq('provider', 'payhero').eq('founding_offer', true).eq('status', 'success')).count ?? 0
     : 0
-  const price = testPayment
+  const basePrice = testPayment
     ? { amount: ADMIN_TEST_PAYMENT_AMOUNT, baseAmount: PLANS.starter.monthlyPrice, discountPercent: 0 }
     : planPriceFor(plan, { founding, foundingPaymentsMade, period })
+  let promo: PromoCodeRow | null = null
+  if (!testPayment && input.promoCode) {
+    const validated = await validatePromoCode(service, input.promoCode)
+    if ('error' in validated) throw new PayHeroError(validated.error, 400)
+    promo = validated.row
+  }
+  const price = promo ? { ...basePrice, amount: applyPromo(basePrice.amount, promo.discount_percent) } : basePrice
 
   const reference = `pos-ph-${randomUUID()}`
   const expiresAt = new Date(now.getTime() + BILLING_CONFIG.intentExpiryMinutes * 60_000)
@@ -194,9 +203,14 @@ export async function startPayHeroCheckout(
     base_amount: toSubunit(price.baseAmount),
     discount_percent: price.discountPercent,
     founding_offer: founding && price.discountPercent > 0,
+    ...(promo ? { promo_code: promo.code, promo_discount_percent: promo.discount_percent } : {}),
     expires_at: expiresAt.toISOString(),
   })
   if (insertError) throw new PayHeroError('Could not start checkout. The billing migration may not be applied yet.', 500)
+  if (promo) {
+    await service.from('promo_redemptions').insert({ promo_code_id: promo.id, code: promo.code, workspace_id: input.workspaceId, user_id: input.userId, transaction_reference: reference, discount_percent: promo.discount_percent })
+    await service.from('promo_codes').update({ uses_count: promo.uses_count + 1, updated_at: now.toISOString() }).eq('id', promo.id)
+  }
 
   try {
     const stk = await initiateStkPush(
