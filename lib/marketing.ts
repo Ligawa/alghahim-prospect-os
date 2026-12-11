@@ -38,7 +38,7 @@ export function redirectUriFor(request: Request, provider: MarketingProvider) {
 
 const stateKey = crypto.createHash('sha256').update(`marketing-state:${process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key'}`).digest()
 
-type StatePayload = { w: string; u: string; p: MarketingProvider; exp: number; n: string }
+type StatePayload = { w: string; u: string; p: MarketingProvider | 'slack' | 'google' | 'microsoft' | 'outlook'; exp: number; n: string }
 
 export function signState(payload: Omit<StatePayload, 'exp' | 'n'>) {
   const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + 10 * 60 * 1000, n: crypto.randomBytes(8).toString('hex') })).toString('base64url')

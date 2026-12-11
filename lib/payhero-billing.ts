@@ -424,6 +424,7 @@ export async function verifyAndActivatePayHeroIntent(
       await service.auth?.admin?.updateUserById(membership.user_id, { app_metadata: { ...accountUser.app_metadata, payment_status: 'paid', paid_plan: row.plan, paid_at: now.toISOString() } })
     }
   }
+  await import('@/lib/slack-server').then((m) => m.sendSlackAlert(service as never, row.workspace_id, 'payment', `KES ${expectedKes.toLocaleString()} received for the ${row.plan} plan.`)).catch(() => null)
   await recordAuditEvent(service, { workspaceId: row.workspace_id, actorId: row.user_id ?? membership?.user_id ?? row.workspace_id, eventType: 'billing_payment_confirmed', metadata: { provider: 'payhero', plan: row.plan, reference, amount: expectedKes, purpose: row.purpose ?? null, testPayment } })
   if (testPayment) {
     const actor = row.user_id ? await getAuthUser(service, row.user_id) : null
