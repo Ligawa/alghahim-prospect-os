@@ -9,13 +9,14 @@ import { LinkedInPanel } from '@/components/marketing-linkedin'
 import { Card, ErrorNote, LinkedInMark, marketingFetcher } from '@/components/marketing-shared'
 
 type Provider = 'meta' | 'linkedin'
-type Connection = { provider: Provider; display_name: string | null; token_expires_at: string | null; scopes: string[]; expired: boolean; created_at: string }
-type ConnectionsData = { canManage: boolean; connections: Partial<Record<Provider, Connection>> }
+type Connection = { provider: Provider; status: string; source: 'own' | 'shared' | null; displayName: string | null; tokenExpiresAt: string | null; scopes: string[]; expired: boolean; connectedAt: string | null; lastCheckedAt: string; label: string; fixHint: string | null }
+type Capabilities = Record<Provider, { can: string[]; cannot: string[]; approvalNeeded: string[] }>
+type ConnectionsData = { canManage: boolean; connections: Record<Provider, Connection>; capabilities: Capabilities }
 type Tab = 'connections' | 'pages' | 'ads' | 'linkedin'
 
 const providerInfo: Record<Provider, { name: string; description: string }> = {
   meta: { name: 'Facebook & Meta', description: 'Manage Facebook Pages, publish posts, run Meta ad campaigns and see performance in one place.' },
-  linkedin: { name: 'LinkedIn', description: 'Publish updates to the shared LinkedIn profile and reach your professional network.' },
+  linkedin: { name: 'LinkedIn', description: 'Publish updates to the connected personal LinkedIn profile. Company Page posting needs LinkedIn Community Management API approval and is not available yet.' },
 }
 
 function MetaMark() {
@@ -28,8 +29,8 @@ export function MarketingWorkspace({ workspaceId }: { workspaceId: string | null
 
   if (!workspaceId) return <p className="text-sm text-muted-foreground">Select a workspace to manage marketing accounts.</p>
 
-  const metaConnected = Boolean(data?.connections.meta)
-  const linkedinConnected = Boolean(data?.connections.linkedin)
+  const metaConnected = Boolean(data && data.connections.meta.status !== 'not_connected' && !data.connections.meta.expired)
+  const linkedinConnected = Boolean(data && data.connections.linkedin.status !== 'not_connected' && !data.connections.linkedin.expired)
   const tabs: { key: Tab; label: string; needs?: boolean }[] = [
     { key: 'connections', label: 'Connections' },
     { key: 'pages', label: 'Facebook Pages', needs: metaConnected },
@@ -43,7 +44,7 @@ export function MarketingWorkspace({ workspaceId }: { workspaceId: string | null
       <header className="flex flex-col gap-1">
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Marketing</p>
         <h1 className="text-2xl font-semibold">Marketing tools</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">Connect your workspace&apos;s own LinkedIn and Meta accounts, publish from here, and keep each customer&apos;s content and permissions separate.</p>
+        <p className="max-w-2xl text-sm text-muted-foreground">Connect your workspace&apos;s own LinkedIn and Meta accounts, or use the shared platform account where one is connected — each card says whose account it is. Posts are recorded with their source.</p>
       </header>
 
       <nav aria-label="Marketing sections" className="flex gap-1 overflow-x-auto rounded-xl bg-muted p-1">
@@ -62,21 +63,46 @@ export function MarketingWorkspace({ workspaceId }: { workspaceId: string | null
             return (
               <Card key={provider} title={providerInfo[provider].name} description={providerInfo[provider].description} action={<span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">{provider === 'meta' ? <MetaMark /> : <LinkedInMark />}</span>}>
                 <div className="flex flex-col gap-4">
-                  {connection ? (
+                  {connection && connection.status !== 'not_connected' ? (
                     <div className="flex flex-col gap-1 rounded-xl bg-muted/60 p-4 text-sm">
-                      <p className="font-medium">{connection.display_name ?? 'Shared account'}</p>
-                      <p className={connection.expired ? 'text-destructive' : 'text-muted-foreground'}>{connection.expired ? 'This workspace connection expired. Reconnect it to restore publishing.' : connection.token_expires_at ? `Workspace account, active until ${new Date(connection.token_expires_at).toLocaleDateString()}` : 'Workspace account, connected'}</p>
+                      <p className="font-medium">{connection.displayName ?? connection.label}</p>
+                      <p className={connection.expired ? 'text-destructive' : 'text-muted-foreground'}>
+                        {connection.label}
+                        {connection.tokenExpiresAt ? ` · ${connection.expired ? 'expired' : 'active until'} ${new Date(connection.tokenExpiresAt).toLocaleDateString()}` : ''}
+                        {` · status checked ${new Date(connection.lastCheckedAt).toLocaleDateString()}`}
+                      </p>
+                      {connection.fixHint && <p className="text-muted-foreground">{connection.fixHint}</p>}
                     </div>
-                  ) : <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Not connected yet. A Workspace Owner/Admin can connect this workspace&apos;s own account securely through the provider.</p>}
+                  ) : <p className="rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">Not connected. A Workspace Owner/Admin can connect this workspace&apos;s own account securely through the provider{connection ? ` (status checked ${new Date(connection.lastCheckedAt).toLocaleDateString()})` : ''}.</p>}
                   <div className="flex flex-wrap gap-2">
-                    {canManage && <a href={`/api/marketing/connect/${provider}?workspaceId=${encodeURIComponent(workspaceId)}`} className={`inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium ${connection ? 'border border-input bg-background hover:bg-accent' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>{connection ? 'Reconnect account' : `Connect ${providerInfo[provider].name}`}</a>}
-                    {connection && !connection.expired && <Button variant="outline" onClick={() => setTab(provider === 'meta' ? 'pages' : 'linkedin')}>{provider === 'meta' ? <Megaphone /> : <LinkedInMark className="size-4" />}Open {providerInfo[provider].name}</Button>}
+                    {canManage && <a href={`/api/marketing/connect/${provider}?workspaceId=${encodeURIComponent(workspaceId)}`} className={`inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium ${connection ? 'border border-input bg-background hover:bg-accent' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>{connection && connection.status !== 'not_connected' ? (connection.source === 'own' ? 'Reconnect account' : 'Connect your own account') : `Connect ${providerInfo[provider].name}`}</a>}
+                    {connection && connection.status !== 'not_connected' && !connection.expired && <Button variant="outline" onClick={() => setTab(provider === 'meta' ? 'pages' : 'linkedin')}>{provider === 'meta' ? <Megaphone /> : <LinkedInMark className="size-4" />}Open {providerInfo[provider].name}</Button>}
                   </div>
                 </div>
               </Card>
             )
           })}
         </div>
+      )}
+
+      {data && tab === 'connections' && (
+        <Card title="What needs platform approval" description="Built only within the permissions that exist today. Nothing here scrapes LinkedIn or automates outreach — that breaches LinkedIn's terms and is never built.">
+          <div className="grid gap-5 text-sm lg:grid-cols-2">
+            {(['meta', 'linkedin'] as Provider[]).map((provider) => (
+              <div key={provider} className="flex flex-col gap-2">
+                <p className="font-medium">{providerInfo[provider].name}</p>
+                <ul className="list-disc pl-5 text-muted-foreground">
+                  {data.capabilities[provider].can.map((item) => <li key={item}>{item}</li>)}
+                  {data.capabilities[provider].cannot.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+                <p className="font-medium">Approvals needed</p>
+                <ul className="list-disc pl-5 text-muted-foreground">
+                  {data.capabilities[provider].approvalNeeded.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Card>
       )}
 
       {data && tab === 'pages' && metaConnected && <MetaPages workspaceId={workspaceId} canManage={canManage} />}

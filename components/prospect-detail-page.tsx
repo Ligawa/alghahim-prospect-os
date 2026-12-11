@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
+import { CustomFieldsPanel } from '@/components/custom-fields-panel'
+import { BookMeetingPanel } from '@/components/book-meeting-panel'
 import { Button } from '@/components/ui/button'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 import { buildBusinessContacts, type BusinessContact, type BusinessContactList } from '@/lib/contacts'
@@ -464,6 +466,14 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         <div className="mt-5"><Button onClick={() => void saveToCrm()} disabled={saving || data.saved}><Save data-icon="inline-start" />{saving ? 'Saving…' : data.saved ? 'Saved for outreach' : 'Save prospect'}</Button></div>
         <div className="mt-5">{addToListSection}</div>
       </section>}
+
+      {crmEnabled && data.saved && <div className="grid gap-4 xl:grid-cols-3">
+        <CustomFieldsPanel workspaceId={workspaceId} entity="prospect" entityId={record.lead_id} />
+        <CustomFieldsPanel workspaceId={workspaceId} entity="company" entityId={record.lead_id} />
+        <CustomFieldsPanel workspaceId={workspaceId} entity="deal" entityId={record.lead_id} />
+      </div>}
+
+      {crmEnabled && data.saved && <BookMeetingPanel workspaceId={workspaceId} prospectLeadId={record.lead_id} prospectName={data.contact?.contact_name || record.company || ''} prospectEmail={data.contact?.email || firstEmail} />}
 
       {crmEnabled && data.saved && <section className="rounded-2xl border border-violet-100 bg-card p-5 shadow-sm dark:border-violet-950 sm:p-6">
         <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-200"><Mail className="size-5" /></span><div><h2 className="font-semibold">Activity timeline</h2><p className="text-xs text-muted-foreground">Notes and interactions for this prospect.</p></div></div>

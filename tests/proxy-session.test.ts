@@ -77,4 +77,20 @@ describe('proxy session cookies (11 Dec 2026 sign-out regression)', () => {
     expect(setCookie).toContain('sb-test-auth-token.0=chunk-zero')
     expect(setCookie).toContain('sb-test-auth-token.1=chunk-one')
   })
+
+  it('does not delete auth cookies when refresh fails (race loser must not wipe the winner session)', async () => {
+    mocks.createServerClient.mockImplementation(() => ({
+      auth: {
+        getUser: async () => {
+          throw Object.assign(new Error('Invalid Refresh Token'), { code: 'invalid_refresh_token' })
+        },
+      },
+    }))
+    const response = await proxy(request('/dashboard'))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('http://localhost/login')
+    const setCookie = response.headers.get('set-cookie') ?? ''
+    expect(setCookie).not.toContain('sb-test-auth-token=')
+    expect(setCookie).not.toContain('Max-Age=0')
+  })
 })

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { withProbabilityFallback } from '@/lib/lead-outcomes'
+import { emitWorkflowEvent } from '@/lib/workflows'
 
 const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
 
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
   const { data: savedLead, error: savedLeadError } = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
   if (savedLeadError) return NextResponse.json({ error: 'Could not verify this prospect belongs to your CRM.' }, { status: 500 })
   if (!savedLead) return NextResponse.json({ error: 'Save this prospect to your workspace before adding it to the pipeline.' }, { status: 404 })
+  const { data: previousOutcome } = await auth.service.from('lead_outcomes').select('stage').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
+  const previousStage = previousOutcome?.stage ?? 'new'
   const basePayload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
   // The upsert writes `probability` only when the column exists; when
   // migration 202612110001 has not applied yet it retries without it, so
@@ -84,5 +87,13 @@ export async function POST(request: Request) {
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   await auth.service.from('activity_events').insert({ lead_id: input.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${basePayload.stage}`, stage: basePayload.stage, deal_value: basePayload.deal_value, actor_id: user.id } })
+  // Phase 3 §3.1 workflow triggers. Rules enrol/notify/create tasks;
+  // they never email the prospect. Emission never fails the stage move.
+  if (previousStage !== basePayload.stage) {
+    await emitWorkflowEvent(auth.service, { trigger: 'prospect_stage_changed', workspaceId, userId: user.id, leadId: input.leadId, stage: basePayload.stage, previousStage })
+    if (basePayload.stage === 'won' || basePayload.stage === 'lost') {
+      await emitWorkflowEvent(auth.service, { trigger: basePayload.stage === 'won' ? 'deal_won' : 'deal_lost', workspaceId, userId: user.id, leadId: input.leadId, stage: basePayload.stage, previousStage })
+    }
+  }
   return NextResponse.json({ outcome: data })
 }

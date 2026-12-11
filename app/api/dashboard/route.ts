@@ -3,26 +3,16 @@ import { headers } from 'next/headers'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/uuid'
 import { withProbabilityFallback } from '@/lib/lead-outcomes'
+import { loadSavedProspects } from '@/lib/saved-prospects'
 
 function workspaceSlug(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
 
 async function getAllSavedProspects(supabase: Awaited<ReturnType<typeof createServerClient>>, userId: string) {
-  const pageSize = 1000
-  const savedRows = []
-
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
-      .from('saved_leads')
-      .select('id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes, updated_at')
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: false })
-      .range(offset, offset + pageSize - 1)
-
-    if (error) throw error
-    const page = data ?? []
-    savedRows.push(...page)
-    if (page.length < pageSize) return savedRows
-  }
+  // Phase 3 §3.7: merged-away prospects are archived, never deleted,
+  // and leave the board/Reports population. The loader falls back to
+  // pre-migration columns when the archive columns do not exist yet.
+  const { rows } = await loadSavedProspects(supabase as never, userId)
+  return rows.filter((row) => !row.archived_at)
 }
 
 export async function GET() {

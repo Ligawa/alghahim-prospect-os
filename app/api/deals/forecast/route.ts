@@ -9,15 +9,27 @@ async function getSavedLeadIds(service: SupabaseClient, userId: string): Promise
   const pageSize = 1000
   const ids: string[] = []
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await service
+    // Archived (merged-away) prospects leave the forecast population,
+    // matching the board. archived_at exists only after migration
+    // 202612110002; fall back to ids only before that.
+    let result = await service
       .from('saved_leads')
-      .select('lead_id')
+      .select('lead_id, archived_at')
       .eq('user_id', userId)
       .order('updated_at', { ascending: false })
       .range(offset, offset + pageSize - 1)
+    if (result.error && (result.error.code === '42703' || result.error.code === 'PGRST204')) {
+      result = await service
+        .from('saved_leads')
+        .select('lead_id')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false })
+        .range(offset, offset + pageSize - 1) as typeof result
+    }
+    const { data, error } = result
     if (error) throw error
-    const page = data ?? []
-    ids.push(...page.map((row) => row.lead_id))
+    const page = (data ?? []) as { lead_id: string; archived_at?: string | null }[]
+    ids.push(...page.filter((row) => !row.archived_at).map((row) => row.lead_id))
     if (page.length < pageSize) return ids
   }
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Building2, ExternalLink, FileUp, MapPin, Phone, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyEmail } from '@/components/copy-email'
@@ -43,9 +43,28 @@ export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenC
 }) {
   const [query, setQuery] = useState('')
   const [showImport, setShowImport] = useState(false)
-  const filtered = useMemo(() => companies.filter((company) =>
-    `${company.company ?? ''} ${company.industry ?? ''} ${company.location ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
-  ), [companies, query])
+  // Phase 3 §3.6: filter prospects by a custom field (Phase 1 filter pattern).
+  const [fieldDefs, setFieldDefs] = useState<{ id: string; name: string; field_type: string; options: string[] }[]>([])
+  const [fieldValues, setFieldValues] = useState<{ definition_id: string; entity_id: string; value: string | null }[]>([])
+  const [fieldFilter, setFieldFilter] = useState<{ definitionId: string; value: string }>({ definitionId: '', value: '' })
+  useEffect(() => {
+    if (!workspaceId) return
+    const params = new URLSearchParams({ workspaceId, entity: 'prospect', values: 'all' })
+    fetch(`/api/crm/custom-fields?${params}`, { cache: 'no-store' })
+      .then(async (response) => {
+        const body = await response.json()
+        if (response.ok) { setFieldDefs(body.definitions ?? []); setFieldValues(body.values ?? []) }
+      })
+      .catch(() => undefined)
+  }, [workspaceId])
+  const fieldValueOptions = useMemo(() => [...new Set(fieldValues
+    .filter((row) => row.definition_id === fieldFilter.definitionId && row.value?.trim())
+    .map((row) => row.value!.trim()))].sort(), [fieldValues, fieldFilter.definitionId])
+  const filtered = useMemo(() => companies.filter((company) => {
+    if (!`${company.company ?? ''} ${company.industry ?? ''} ${company.location ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) return false
+    if (!fieldFilter.definitionId || !fieldFilter.value) return true
+    return fieldValues.some((row) => row.definition_id === fieldFilter.definitionId && row.entity_id === company.lead_id && row.value?.trim().toLowerCase() === fieldFilter.value.toLowerCase())
+  }), [companies, query, fieldFilter, fieldValues])
   // Primary named contact per company, from the stored contact row (seeded
   // from the dataset's contact_person when the prospect was saved).
   const contactNameByLead = useMemo(() => new Map(
@@ -69,6 +88,22 @@ export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenC
         {workspaceId && <Button size="sm" variant="outline" onClick={() => setShowImport((current) => !current)}><FileUp data-icon="inline-start" />Import CSV</Button>}
       </span>
     </div>
+    {fieldDefs.length > 0 && <div className="flex flex-wrap items-end gap-2">
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Filter by custom field
+        <select className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={fieldFilter.definitionId}
+          onChange={(event) => setFieldFilter({ definitionId: event.target.value, value: '' })}>
+          <option value="">No custom-field filter</option>
+          {fieldDefs.map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}
+        </select>
+      </label>
+      {fieldFilter.definitionId && <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Value
+        <select className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={fieldFilter.value}
+          onChange={(event) => setFieldFilter((current) => ({ ...current, value: event.target.value }))}>
+          <option value="">Any value</option>
+          {fieldValueOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </label>}
+    </div>}
     {showImport && workspaceId && <CsvImport workspaceId={workspaceId} onImported={() => { setShowImport(false); onImportComplete?.() }} />}
     {loading && companies.length === 0 ? <div className="space-y-3" aria-label="Loading companies"><p className="text-sm text-muted-foreground">Loading companies…</p><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((index) => <div key={index} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div></div> : filtered.length === 0 ? <section className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 px-6 py-14 text-center dark:border-emerald-950 dark:bg-emerald-950/20">
       <Building2 className="mx-auto size-9 text-emerald-600" />

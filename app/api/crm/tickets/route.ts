@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { emitWorkflowEvent } from '@/lib/workflows'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 
 const TICKET_STATUSES = new Set(['open', 'in_progress', 'waiting', 'resolved'])
@@ -145,44 +146,17 @@ export async function POST(request: Request) {
     console.error('[crm-tickets] created ticket activity could not be recorded', activityError)
     automationWarnings.push('The ticket was saved, but its activity event could not be recorded.')
   }
-  const { data: rules, error: rulesError } = await auth.service
-    .from('crm_automation_rules')
-    .select('id, name, config')
-    .eq('workspace_id', workspaceId)
-    .eq('enabled', true)
-    .eq('trigger_event', 'ticket_created')
-  if (rulesError && !['42P01', 'PGRST205'].includes(rulesError.code ?? '')) {
-    console.error('[crm-tickets] automation rules could not be loaded', rulesError)
-    automationWarnings.push('The ticket was saved, but follow-up rules could not run.')
-  } else if (rulesError) {
-    automationWarnings.push('Apply the CRM automation migration to enable follow-up rules.')
-  }
-
-  for (const rule of rules ?? []) {
-    const config = isRecord(rule.config) ? rule.config : {}
-    const taskTitle = typeof config.taskTitle === 'string' ? config.taskTitle.trim() : ''
-    const dueInDays = Number(config.dueInDays ?? 1)
-    if (!taskTitle || !Number.isInteger(dueInDays) || dueInDays < 0 || dueInDays > 30) {
-      automationWarnings.push(`Automation “${rule.name}” has invalid settings and was skipped.`)
-      continue
-    }
-
-    const dueAt = new Date(Date.now() + dueInDays * 86400000).toISOString()
-    const { error: taskError } = await auth.service.from('tasks').insert({
-      title: `${taskTitle}: ${title}`.slice(0, 200),
-      description: `Follow-up created by automation for support ticket ${ticket.id}.`,
-      status: 'todo',
-      priority: priority === 'urgent' || priority === 'high' ? 'high' : 'medium',
-      due_at: dueAt,
-      task_type: 'follow_up',
-      workspace_id: workspaceId,
-      metadata: { automationRuleId: rule.id, ticketId: ticket.id },
-      created_by: auth.user.id,
-      assigned_to: auth.user.id,
-    })
-    if (taskError) {
-      console.error('[crm-tickets] automation task could not be created', { ruleId: rule.id, ticketId: ticket.id, error: taskError })
-      automationWarnings.push(`Ticket saved, but automation “${rule.name}” could not create a follow-up task.`)
+  // Phase 3 §3.1: ticket rules run through the workflow evaluator so
+  // conditions and the run log cover them like every other trigger.
+  const workflowResults = await emitWorkflowEvent(auth.service, {
+    trigger: 'ticket_created',
+    workspaceId,
+    userId: auth.user.id,
+    facts: { company: title },
+  })
+  for (const result of workflowResults) {
+    if (result.status === 'failed') {
+      automationWarnings.push(`Ticket saved, but automation \u201c${result.ruleName}\u201d could not run: ${result.detail}`)
     }
   }
 

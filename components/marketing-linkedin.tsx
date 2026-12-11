@@ -29,7 +29,7 @@ export function LinkedInPanel({ workspaceId, canManage, onReconnect }: { workspa
 
   return (
     <div className="flex flex-col gap-5">
-      <Card title="Post to LinkedIn" description="Publish an update to your connected LinkedIn profile. It goes live immediately.">
+      <Card title="Post to LinkedIn (personal profile)" description="Publish an update to the connected personal LinkedIn profile — not a company Page. Company Page posting needs LinkedIn Community Management API approval (w_organization_social), which does not exist yet. It goes live immediately and is recorded with its source.">
         <form onSubmit={publish} className="flex flex-col gap-3">
           <label htmlFor="linkedin-post" className="sr-only">LinkedIn post</label>
           <textarea id="linkedin-post" value={text} onChange={(event) => setText(event.target.value)} rows={6} maxLength={3000} required disabled={!canManage} placeholder="Share an insight, a launch or a result your prospects care about." className={inputClass} />
@@ -38,7 +38,7 @@ export function LinkedInPanel({ workspaceId, canManage, onReconnect }: { workspa
             <Button type="submit" disabled={busy || !text.trim() || !canManage}>{busy ? <Loader2 className="animate-spin" /> : <Send />}Publish to LinkedIn</Button>
           </div>
           {!canManage && <p className="text-sm text-muted-foreground">Only the Workspace Owner/Admin can publish.</p>}
-          {done && <p className="flex items-center gap-2 text-sm text-primary"><CheckCircle2 className="size-4" />Your post is live on LinkedIn.</p>}
+          {done && <p className="flex items-center gap-2 text-sm text-primary"><CheckCircle2 className="size-4" />Your post is live on the connected personal LinkedIn profile.</p>}
           <ErrorNote error={error} onReconnect={onReconnect} />
         </form>
       </Card>

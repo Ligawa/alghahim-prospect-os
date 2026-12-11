@@ -22,7 +22,7 @@ export default function PrivacyPage() {
           <p className="mt-5 text-pretty text-lg leading-relaxed text-muted-foreground">
             This page explains what business information we use, why we use it, and how a business can ask us to correct or remove a listing or stop outreach.
           </p>
-          <p className="mt-3 text-sm text-muted-foreground">Last updated: December 9, 2026</p>
+          <p className="mt-3 text-sm text-muted-foreground">Last updated: December 11, 2026</p>
         </header>
 
         <div className="mt-10 rounded-xl border border-border bg-card p-5 sm:p-6">
@@ -32,6 +32,7 @@ export default function PrivacyPage() {
             <li>We use business information that has been made public; we do not buy lists or collect from private accounts or login-protected pages.</li>
             <li>Businesses can request access, correction, removal or an outreach opt-out by emailing us.</li>
             <li>Self-submitted directory profiles are publicly visible after approval; Prospect OS prospect records are available only to signed-in clients.</li>
+            <li>Website chat, enquiry forms and social-media connections are being introduced for clients; they stay switched off for a workspace until the safeguards described below are in place.</li>
           </ul>
         </div>
 
@@ -93,6 +94,39 @@ export default function PrivacyPage() {
             <p className="mt-3 leading-relaxed text-muted-foreground">
               An email or SMS campaign opt-out stops that channel&apos;s campaign messages; it does not by itself remove a business from the public directory or remove its prospect record. To request either of those, email us using the privacy request steps above. Prospect OS clients must only contact businesses for genuine business purposes, must not send spam or bulk unsolicited marketing, and must not copy, resell or share directory data outside the product. If a business asks a client directly not to be contacted, the client must stop outreach and tell us so we can handle any directory request. We may suspend accounts that misuse the directory.
             </p>
+          </section>
+
+          <section aria-labelledby="chat-forms-social">
+            <h2 id="chat-forms-social" className="text-2xl font-semibold tracking-tight">Website chat, enquiry forms and social connections</h2>
+            <p className="mt-3 leading-relaxed text-muted-foreground">
+              Prospect OS is adding tools that let a client business hear from its own website visitors and manage its own social-media presence. These features are switched off for a workspace until the safeguards in this section are in place, and website chat additionally stays off until the business has named who will answer it and during which hours. This section describes how the information is handled when a client switches them on.
+            </p>
+            <div className="mt-5 flex flex-col gap-6">
+              <div>
+                <h3 className="font-semibold">Website chat</h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">
+                  If a business enables chat on its website, a visitor can send messages to that business through Prospect OS. We store the conversation, and the visitor&apos;s name and email address only where the visitor chooses to give them — a visitor may chat without giving an email address. Transcripts are visible only to the business whose website the chat came from, and are used to answer the enquiry and, where the visitor agrees to be contacted, to follow up. Chat is answered by people, not by an automated system pretending to be a person, and the chat box shows when the business is offline rather than promising a live reply.
+                </p>
+              </div>
+              <div>
+                <h3 className="font-semibold">Enquiry forms</h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">
+                  A business can publish an enquiry form through Prospect OS. Submitting a form sends the details entered — typically a name, email address and message — to that business, which may keep them as a prospect record labelled with the form as its source and the date submitted. Every form includes a consent checkbox (“I agree to be contacted about this enquiry”); a form cannot be published without it, and submitting without ticking it is not accepted. Form details are visible only to the business that published the form.
+                </p>
+              </div>
+              <div>
+                <h3 className="font-semibold">Social-media connections</h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">
+                  A business can connect its own Facebook/Meta and LinkedIn accounts to Prospect OS so its authorised team members can publish posts to its own pages and profile and see how those posts perform. Connection is done through the platform&apos;s own sign-in and permission screens; we store an encrypted access token, the account name and the permissions granted, and we do not receive or store the account password. We do not scrape LinkedIn or any other platform, automate connection requests or messages, or use a personal account to prospect. A business can ask us to disconnect an account at any time, which removes the stored token. Where a platform lead form is used, the consent wording shown by that platform applies to the details submitted through it.
+                </p>
+              </div>
+              <div>
+                <h3 className="font-semibold">Your choices for chat, forms and social data</h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">
+                  If you contacted a business through its website chat or enquiry form and want a copy of what was submitted, a correction, or deletion, contact that business first — it controls its own prospect records — or email us at <a className="font-medium text-primary underline underline-offset-4" href="mailto:info@alghahim.co.ke">info@alghahim.co.ke</a> and we will help route the request. Opting out of outreach works as described above and applies however the contact details were obtained.
+                </p>
+              </div>
+            </div>
           </section>
 
           <section aria-labelledby="retention-and-law">
