@@ -49,7 +49,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: workspaceError?.message ?? 'Could not create workspace.' }, { status: 500 })
   }
   const { error: memberError } = await service.from('workspace_members').insert({ workspace_id: workspace.id, user_id: created.user.id, role: 'workspace_admin' })
-  if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
+  if (memberError) {
+    // Roll back so a retry with the same email is not blocked as a
+    // duplicate by a half-created account.
+    await service.from('workspaces').delete().eq('id', workspace.id)
+    await service.auth.admin.deleteUser(created.user.id)
+    return NextResponse.json({ error: memberError.message }, { status: 500 })
+  }
 
   // Record the chosen plan + billing phone so Settings > Billing and the
   // scheduled due-date prompt know where to send the STK. Access stays

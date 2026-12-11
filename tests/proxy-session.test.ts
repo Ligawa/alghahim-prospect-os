@@ -94,3 +94,20 @@ describe('proxy session cookies (11 Dec 2026 sign-out regression)', () => {
     expect(setCookie).not.toContain('Max-Age=0')
   })
 })
+
+describe('public signup API (12 Dec 2026 Sign in required regression)', () => {
+  it('lets a signed-out POST /api/signup through to the route handler', async () => {
+    mockAuth(null, [])
+    const response = await proxy(new NextRequest('http://localhost/api/signup', { method: 'POST', headers: { host: 'localhost' } }))
+    expect(response.status).toBe(200)
+  })
+
+  it('still requires sign-in for non-public APIs and signup lookalikes', async () => {
+    mockAuth(null, [])
+    for (const path of ['/api/workspaces', '/api/signup-admin', '/api/signup/extra']) {
+      const response = await proxy(new NextRequest(`http://localhost${path}`, { method: 'POST', headers: { host: 'localhost' } }))
+      expect(response.status).toBe(401)
+      await expect(response.json()).resolves.toEqual({ error: 'Sign in required.' })
+    }
+  })
+})
