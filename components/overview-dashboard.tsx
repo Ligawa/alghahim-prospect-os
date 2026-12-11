@@ -15,7 +15,7 @@ type Overview = {
   tasksOverdue: number
   newProspectsThisWeek: number
   triageRemaining: { noNextStep: number; overdueTasks: number; total: number }
-  coverage: { dataset: { businesses: number; emailPercent: number; namedContactPercent: number }; savedWithEmailPercent: number; savedWithNamedContactPercent: number }
+  coverage: { dataset: { businesses: number; emailPercent: number; namedContactPercent: number } | null; savedWithEmailPercent: number; savedWithNamedContactPercent: number }
 }
 
 const STAGES = ['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost']
@@ -61,7 +61,9 @@ export function OverviewDashboard({ workspaceId }: { workspaceId: string | null 
       <h2 className="text-2xl font-semibold tracking-tight">Overview</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Pipeline, forecast, outreach, tasks and triage — the same numbers as the board and Reports.
-        Coverage, honestly: the {overview.coverage.dataset.businesses.toLocaleString()}-business dataset has an email for {overview.coverage.dataset.emailPercent}% and a named contact for {overview.coverage.dataset.namedContactPercent}%;
+{overview.coverage.dataset
+          ? <>Coverage, honestly: the {overview.coverage.dataset.businesses.toLocaleString()}-business dataset has an email for {overview.coverage.dataset.emailPercent}% and a named contact for {overview.coverage.dataset.namedContactPercent}%; </>
+          : <>Dataset coverage could not be counted live just now; </>}
         your saved prospects have an email for {overview.coverage.savedWithEmailPercent}% and a named contact for {overview.coverage.savedWithNamedContactPercent}%.
       </p>
     </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -9,6 +9,7 @@ import {
   Target, Users, Workflow, X,
 } from 'lucide-react'
 import { CrmSidebar, type CrmView } from '@/components/crm-sidebar'
+import { SidebarBrand } from '@/components/sidebar-brand'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { isCrmReturnView, normalizeReturnView, returnHrefForView } from '@/lib/shell-navigation'
 
@@ -61,6 +62,15 @@ export function AppShell({
 }) {
   const router = useRouter()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [accountId, setAccountId] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    import('@/lib/supabase/client')
+      .then(({ createClient }) => createClient().auth.getUser())
+      .then(({ data }) => { if (active) setAccountId(data.user?.id ?? null) })
+      .catch(() => { if (active) setAccountId(null) })
+    return () => { active = false }
+  }, [])
   const active = normalizeReturnView(activeView)
   const inCrm = crmEnabled && isCrmReturnView(active)
 
@@ -81,10 +91,7 @@ export function AppShell({
       <div className="flex min-h-screen">
         <aside className={`fixed inset-y-0 left-0 z-20 flex h-screen max-h-screen w-64 flex-col overflow-hidden border-r border-border bg-card transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <div className="flex items-center justify-between border-b border-border px-5 py-5">
-            <Link href="/" className="flex items-center gap-3">
-              <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Target className="size-5" /></span>
-              <span><span className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Alghahim</span><span className="block text-sm font-semibold">Prospect OS</span></span>
-            </Link>
+            <Link href="/" aria-label="Prospect OS home"><SidebarBrand accountId={accountId} /></Link>
             <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X className="size-4" /></button>
           </div>
 

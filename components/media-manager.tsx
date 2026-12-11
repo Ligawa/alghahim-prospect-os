@@ -15,6 +15,7 @@ import { WorkspaceSettings } from '@/components/workspace-settings'
 import { TaskWorkspace } from '@/components/task-workspace'
 import { TeamProductivity } from '@/components/team-productivity'
 import { ReportsView } from '@/components/reports-view'
+import { SidebarBrand } from '@/components/sidebar-brand'
 import { AdminControlCenter } from '@/components/admin-control-center'
 import { CampaignWorkspace } from '@/components/campaign-workspace'
 import { BillingView } from '@/components/billing-view'
@@ -433,10 +434,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       <div className="flex min-h-screen">
         <aside className={`fixed inset-y-0 left-0 z-20 flex h-screen max-h-screen w-64 flex-col overflow-hidden border-r border-border bg-card transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <div className="flex items-center justify-between border-b border-border px-5 py-5">
-            <div className="flex items-center gap-3">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Target className="size-5" /></div>
-              <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Alghahim</p><p className="text-sm font-semibold">Prospect OS</p></div>
-            </div>
+            <SidebarBrand accountId={account?.userId} />
             <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X className="size-4" /></button>
           </div>
 
