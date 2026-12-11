@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forecastSummary, hasDealValue, probabilityFor, weightedValue } from '@/lib/deals'
+import { forecastDeals, forecastSummary, hasDealValue, probabilityFor, weightedValue } from '@/lib/deals'
 
 describe('probabilityFor', () => {
   it('uses the plan defaults per stage', () => {
@@ -52,6 +52,46 @@ describe('weightedValue', () => {
   it('a won deal is worth its full value and a lost deal nothing', () => {
     expect(weightedValue({ lead_id: 'a', stage: 'won', deal_value: 50_000 })).toBe(50_000)
     expect(weightedValue({ lead_id: 'a', stage: 'lost', deal_value: 50_000 })).toBe(0)
+  })
+})
+
+describe('forecastDeals', () => {
+  it('counts every saved prospect, defaulting to New with no value set when it has no outcome row', () => {
+    // The live 11 Dec 2026 case: 171 saved prospects, no outcome rows.
+    // The board showed 171 in New; the forecast showed New 0.
+    const savedLeadIds = Array.from({ length: 171 }, (_, index) => `lead-${index}`)
+    const deals = forecastDeals(savedLeadIds, [])
+    expect(deals).toHaveLength(171)
+    expect(deals.every((deal) => deal.stage === 'new' && deal.deal_value === null)).toBe(true)
+    const summary = forecastSummary(deals, new Date('2026-12-11T09:00:00Z'))
+    expect(summary.perStage.find((stage) => stage.stage === 'new')?.count).toBe(171)
+    expect(summary.dealsWithNoValue).toBe(171)
+    expect(summary.openPipelineValue).toBe(0)
+  })
+
+  it('prefers the outcome row stage and value when one exists', () => {
+    const deals = forecastDeals(['a', 'b'], [
+      { lead_id: 'a', stage: 'proposal', deal_value: 100_000, probability: 25 },
+    ])
+    expect(deals).toEqual([
+      { lead_id: 'a', stage: 'proposal', deal_value: 100_000, probability: 25 },
+      { lead_id: 'b', stage: 'new', deal_value: null, probability: null, next_action_at: null },
+    ])
+  })
+
+  it('drops outcome rows for leads that are no longer saved, as the board does', () => {
+    const deals = forecastDeals(['a'], [
+      { lead_id: 'a', stage: 'new', deal_value: null },
+      { lead_id: 'orphan', stage: 'won', deal_value: 50_000 },
+    ])
+    expect(deals.map((deal) => deal.lead_id)).toEqual(['a'])
+  })
+
+  it('falls back to New for an outcome in an unknown stage', () => {
+    const deals = forecastDeals(['a'], [
+      { lead_id: 'a', stage: 'mystery', deal_value: null },
+    ])
+    expect(deals[0]?.stage).toBe('new')
   })
 })
 

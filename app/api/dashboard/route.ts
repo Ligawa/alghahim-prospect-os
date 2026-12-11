@@ -92,9 +92,13 @@ export async function GET() {
       // query without it when it does not — a missing column must not fail
       // this whole dashboard (11 Dec 2026: it took down the dashboard,
       // Contacts, Companies and Pipeline board in one go).
+      // No `.limit()` here on purpose: the board builds one record per
+      // saved prospect from these outcomes, and a cap would make moved
+      // deals past the cap default back to New while the forecast (which
+      // has no cap) used their real stage.
       withProbabilityFallback({
-        with: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id).limit(100),
-        without: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).limit(100),
+        with: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id),
+        without: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id),
       }),
       supabase.from('contact_enrichment').select('lead_id, contact_name, job_title, email, phone, email_verified, source, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(500),
     ])

@@ -56,6 +56,36 @@ export type ForecastDeal = {
   next_action_at?: string | null
 }
 
+/**
+ * The deal list the forecast counts — the SAME population the CRM board,
+ * the sales dashboard and Reports count (see lib/report-utils.ts
+ * `summarizePipeline`): one deal per saved prospect. A prospect with a
+ * `lead_outcomes` row counts in that row's stage; a prospect without one
+ * counts in `new` with no value set, exactly as the board does
+ * (`deal?.stage ?? 'new'`). An outcome row for a lead that is no longer
+ * saved is dropped, because the board does not show it either, and an
+ * outcome in an unknown stage falls back to `new` for the same reason.
+ *
+ * Before this helper the forecast counted only `lead_outcomes` rows, so
+ * with 171 saved prospects and no outcome rows it reported New 0 while
+ * the board directly below it showed 171 in New (11 Dec 2026). No
+ * `lead_outcomes` row is created when a prospect is saved — only moving a
+ * deal in the pipeline creates one — so the forecast must not assume
+ * every saved prospect has one.
+ */
+export function forecastDeals(savedLeadIds: string[], outcomes: ForecastDeal[]): ForecastDeal[] {
+  const outcomeByLead = new Map(outcomes.map((outcome) => [outcome.lead_id, outcome]))
+  return savedLeadIds.map((lead_id) => {
+    const outcome = outcomeByLead.get(lead_id)
+    if (outcome) {
+      return isDealStage(outcome.stage)
+        ? outcome
+        : { ...outcome, stage: 'new' as const }
+    }
+    return { lead_id, stage: 'new' as const, deal_value: null, probability: null, next_action_at: null }
+  })
+}
+
 export function weightedValue(deal: ForecastDeal): number {
   if (!hasDealValue(deal.deal_value)) return 0
   if (deal.stage === 'won') return Number(deal.deal_value)

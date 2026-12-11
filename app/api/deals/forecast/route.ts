@@ -1,7 +1,26 @@
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
-import { forecastSummary } from '@/lib/deals'
+import { forecastDeals, forecastSummary } from '@/lib/deals'
 import { withProbabilityFallback } from '@/lib/lead-outcomes'
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+/** All saved prospect ids for the user, paginated (same pattern as the dashboard's getAllSavedProspects). Only ids are needed here. */
+async function getSavedLeadIds(service: SupabaseClient, userId: string): Promise<string[]> {
+  const pageSize = 1000
+  const ids: string[] = []
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await service
+      .from('saved_leads')
+      .select('lead_id')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false })
+      .range(offset, offset + pageSize - 1)
+    if (error) throw error
+    const page = data ?? []
+    ids.push(...page.map((row) => row.lead_id))
+    if (page.length < pageSize) return ids
+  }
+}
 
 /**
  * Forecast (plan §3.2): weighted pipeline by stage, expected closes this
@@ -25,7 +44,13 @@ export async function GET(request: Request) {
       without: () => auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, next_action_at').eq('user_id', auth.user.id),
     })
     if (error) return NextResponse.json({ error: 'The forecast could not be loaded.' }, { status: 500 })
-    return NextResponse.json({ forecast: forecastSummary((data ?? []) as never[]) })
+    // The forecast must count the same deals the board counts: one per
+    // saved prospect, defaulting to New when no outcome row exists yet.
+    // Counting only `lead_outcomes` rows reported New 0 while the board
+    // showed 171 in New (11 Dec 2026), because saving a prospect creates
+    // no outcome row — only moving a deal does.
+    const savedLeadIds = await getSavedLeadIds(auth.service, auth.user.id)
+    return NextResponse.json({ forecast: forecastSummary(forecastDeals(savedLeadIds, (data ?? []) as never[])) })
   } catch (reason) {
     console.error('[deals] failed to load forecast', reason)
     return NextResponse.json({ error: 'The forecast could not be loaded.' }, { status: 500 })
