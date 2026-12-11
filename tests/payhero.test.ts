@@ -132,6 +132,9 @@ describe('callback parsing', () => {
     expect(callbackSecretMatches('s3cret', secretEnv)).toBe(true)
     expect(callbackSecretMatches('wrong', secretEnv)).toBe(false)
     expect(callbackSecretMatches(null, {})).toBe(true)
+    // A stale PAYHERO_CALLBACK_URL must never override the canonical route.
+    expect(buildCallbackUrl('https://prospect.alghahim.co.ke', { PAYHERO_CALLBACK_URL: 'https://prospect.alghahim.co.ke/pay/callback' }))
+      .toBe('https://prospect.alghahim.co.ke/api/billing/payhero/callback')
   })
 })
 

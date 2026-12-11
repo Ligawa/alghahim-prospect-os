@@ -273,7 +273,12 @@ export function callbackSecretMatches(provided: string | null, env: Env = proces
 
 export function buildCallbackUrl(origin: string, env: Env = process.env) {
   const config = getPayHeroConfig(env)
-  const base = config.callbackUrl || `${origin.replace(/\/$/, '')}/api/billing/payhero/callback`
+  // Always hand PayHero the canonical callback route on this deployment,
+  // per request. PAYHERO_CALLBACK_URL / the PayHero profile callback are
+  // deliberately NOT used: a stale value (e.g. /pay/callback, which
+  // redirects to login) would silently swallow payment callbacks. The
+  // route is public in proxy.ts and verifies via the status API.
+  const base = `${origin.replace(/\/$/, '')}/api/billing/payhero/callback`
   if (!config.callbackSecret) return base
   const url = new URL(base)
   url.searchParams.set('secret', config.callbackSecret)
