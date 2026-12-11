@@ -2,16 +2,18 @@ import crypto from 'node:crypto'
 
 /**
  * Per-user Outlook Calendar connect (Wilson, 11 Dec 2026).
- * Calendar only: no Mail scopes are requested. Each user connects
+ * Outlook calendar + Mail.Send. Each user connects
  * their OWN Microsoft account; tokens encrypted server-side.
  */
-export const OUTLOOK_USER_SCOPES = ['openid', 'email', 'profile', 'offline_access', 'User.Read', 'Calendars.ReadWrite'] as const
+export const OUTLOOK_USER_SCOPES = ['openid', 'email', 'profile', 'offline_access', 'User.Read', 'Calendars.ReadWrite', 'Mail.Send'] as const
 export const OUTLOOK_AUTH_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
 export const OUTLOOK_TOKEN_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/token'
 export const OUTLOOK_ME_URL = 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName'
 export const OUTLOOK_EVENTS_URL = 'https://graph.microsoft.com/v1.0/me/calendarView'
 export const OUTLOOK_CREATE_EVENT_URL = 'https://graph.microsoft.com/v1.0/me/events'
-export const OUTLOOK_CALLBACK_PATH = '/api/integrations/outlook/callback'
+export const OUTLOOK_CALLBACK_PATH = '/api/integrations/microsoft/callback'
+export const MICROSOFT_CALLBACK_PATH = OUTLOOK_CALLBACK_PATH
+export const OUTLOOK_SEND_MAIL_URL = 'https://graph.microsoft.com/v1.0/me/sendMail'
 
 type Env = Record<string, string | undefined>
 export function outlookClientId(env: Env = process.env) { return env.MICROSOFT_CLIENT_ID ?? env.MICROSOFT_OAUTH_CLIENT_ID }
@@ -19,7 +21,7 @@ export function outlookClientSecret(env: Env = process.env) { return env.MICROSO
 export function outlookConfigured(env: Env = process.env) { return Boolean(outlookClientId(env) && outlookClientSecret(env)) }
 export function outlookSetupMessage(env: Env = process.env) {
   return outlookConfigured(env) ? null
-    : 'Outlook Calendar is setup-required: add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET in Vercel (Production, Preview, Development), then redeploy.'
+    : 'Microsoft is setup-required: add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET in Vercel (Production, Preview, Development), then redeploy.'
 }
 export function outlookRedirectUri(origin: string) { return `${origin.replace(/\/$/, '')}${OUTLOOK_CALLBACK_PATH}` }
 export function outlookAuthUrl(input: { clientId: string; origin: string; state: string }) {
@@ -63,4 +65,12 @@ export function outlookEventPayload(event: { title: string; start: string; end: 
     end: { dateTime: event.end.replace(/Z$/, ''), timeZone: 'UTC' },
     ...(event.attendees.length ? { attendees: event.attendees.map((email) => ({ emailAddress: { address: email }, type: 'required' })) } : {}),
   }
+}
+
+export function outlookSendMailPayload(input: { to: string[]; subject: string; body: string; html?: boolean }) {
+  return { message: {
+    subject: input.subject,
+    body: { contentType: input.html ? 'HTML' : 'Text', content: input.body },
+    toRecipients: input.to.map((address) => ({ emailAddress: { address } })),
+  }, saveToSentItems: true }
 }
