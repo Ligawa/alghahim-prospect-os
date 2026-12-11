@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { headers } from 'next/headers'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { isUuid } from '@/lib/uuid'
 
 function workspaceSlug(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
 
@@ -34,7 +35,15 @@ export async function GET() {
     const domainMembership = Array.isArray(membership) ? membership.find((item) => workspaceSlug(String((item as { workspaces?: { name?: string } }).workspaces?.name ?? '')) === domainSlug) : null
     const workspaceId = domainMembership?.workspace_id ?? (Array.isArray(membership) ? membership[0]?.workspace_id : (membership as { workspace_id?: string } | null)?.workspace_id)
     if (!workspaceId) return NextResponse.json({ error: 'Join a workspace to load dashboard data.' }, { status: 403 })
-    const { data: workspace, error: workspaceError } = await supabase.from('workspaces').select('id, name, company_name, industry, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled').eq('id', workspaceId).maybeSingle()
+    // `workspaces.industry` is deliberately NOT selected here: the column
+    // does not exist live (no migration adds it), and selecting it failed
+    // this whole query with Postgres 42703. The route then returned 503
+    // "Workspace module settings are not set up yet", which the workspace
+    // view showed as a banner with every count at 0 — even though the
+    // missing column has nothing to do with the CRM foundation migration.
+    // The workspace list route selects the same columns minus `industry`
+    // and works. `industry` is not read anywhere in the UI.
+    const { data: workspace, error: workspaceError } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled').eq('id', workspaceId).maybeSingle()
     if (workspaceError) {
       console.error('[dashboard] workspace settings lookup failed', workspaceError)
       const schemaMissing = workspaceError.code === '42703' || workspaceError.code === 'PGRST204'
@@ -48,8 +57,29 @@ export async function GET() {
     const { data: discoveries, error: discoveryError } = await supabase.from('prospect_discoveries').select('lead_id').eq('user_id', user.id).eq('workspace_id', workspaceId)
     if (discoveryError) throw discoveryError
     const discoveredLeadIds = [...new Set((discoveries ?? []).map((row) => row.lead_id))]
+    // Discovery ids are a mix of `leads.id` UUIDs and search-result place
+    // ids (`east-africa:<dataset_key>`, Google place ids). Comparing a
+    // place id against the uuid `leads.id` column throws Postgres 22P02,
+    // which would fail this whole dashboard once the workspace query
+    // above succeeds — so UUIDs are looked up by `id` and the rest by the
+    // text `place_id` column, then merged. Either list may be empty.
+    const discoveredUuidIds = discoveredLeadIds.filter(isUuid)
+    const discoveredPlaceIds = discoveredLeadIds.filter((value) => !isUuid(value))
+    const leadSelect = 'id, place_id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at'
+    async function loadDiscoveredLeads() {
+      const queries = []
+      if (discoveredUuidIds.length) queries.push(supabase.from('leads').select(leadSelect).in('id', discoveredUuidIds).order('updated_at', { ascending: false }).limit(100))
+      if (discoveredPlaceIds.length) queries.push(supabase.from('leads').select(leadSelect).in('place_id', discoveredPlaceIds).order('updated_at', { ascending: false }).limit(100))
+      if (!queries.length) return { data: [], error: null }
+      const results = await Promise.all(queries)
+      const error = results.find((result) => result.error)?.error ?? null
+      if (error) return { data: [], error }
+      const merged = [...new Map(results.flatMap((result) => result.data ?? []).map((row) => [row.id, row])).values()]
+      merged.sort((a, b) => new Date(b.updated_at ?? 0).getTime() - new Date(a.updated_at ?? 0).getTime())
+      return { data: merged.slice(0, 100), error: null }
+    }
     const [leads, savedRows, tasks, drafts, activity, members, scores, outcomes, contacts] = await Promise.all([
-      supabase.from('leads').select('id, place_id, company, industry, location, rating, website, phone, emails, contact_links, maps_url, updated_at').in('id', discoveredLeadIds.length ? discoveredLeadIds : ['00000000-0000-0000-0000-000000000000']).order('updated_at', { ascending: false }).limit(100),
+      loadDiscoveredLeads(),
       getAllSavedProspects(supabase, user.id),
       supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, created_by, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').or(`workspace_id.eq.${workspaceId},assigned_to.eq.${user.id},created_by.eq.${user.id}`).order('due_at', { ascending: true }).limit(100),
       supabase.from('outreach_drafts').select('id, subject, body, status, lead_id, created_at, updated_at').order('updated_at', { ascending: false }).limit(50),

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
+import { isPlaceholderEmail } from '@/lib/email-utils'
+import { isUuid } from '@/lib/uuid'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 
-const LEAD_FIELDS = 'lead_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes'
+const LEAD_FIELDS = 'lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes'
 const BUSINESS_FIELDS = 'id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -28,9 +30,18 @@ function validHttpUrl(value: unknown) {
 }
 
 async function findSavedProspect(supabase: Awaited<ReturnType<typeof createServerClient>>, userId: string, id: string) {
-  const byLeadId = await supabase.from('saved_leads').select(LEAD_FIELDS).eq('user_id', userId).eq('lead_id', id).maybeSingle()
-  if (byLeadId.error) throw byLeadId.error
-  if (byLeadId.data) return byLeadId.data
+  // `saved_leads.lead_id` is a uuid column. Search results are addressed by
+  // their place id instead (an East Africa dataset row's
+  // `east-africa:<dataset_key>`, a Google place id), and comparing one of
+  // those against a uuid column throws Postgres error 22P02 — which used to
+  // surface as "This prospect could not be loaded." for every unsaved
+  // dataset prospect. Only compare against `lead_id` for UUID-shaped ids;
+  // `place_id` is text, so it is safe for every id shape.
+  if (isUuid(id)) {
+    const byLeadId = await supabase.from('saved_leads').select(LEAD_FIELDS).eq('user_id', userId).eq('lead_id', id).maybeSingle()
+    if (byLeadId.error) throw byLeadId.error
+    if (byLeadId.data) return byLeadId.data
+  }
 
   const byPlaceId = await supabase.from('saved_leads').select(LEAD_FIELDS).eq('user_id', userId).eq('place_id', id).maybeSingle()
   if (byPlaceId.error) throw byPlaceId.error
@@ -52,25 +63,47 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const saved = await findSavedProspect(auth.service, auth.user.id, id)
     let lead: Record<string, unknown> | null = saved
     if (!saved) {
-      const { data: discovery, error: discoveryError } = await auth.service
-        .from('prospect_discoveries')
-        .select('lead_id')
-        .eq('user_id', auth.user.id)
-        .eq('lead_id', id)
-        .eq('workspace_id', workspaceId)
-        .limit(1)
-        .maybeSingle()
-      if (discoveryError) throw discoveryError
-      if (!discovery) return NextResponse.json({ error: 'This prospect was not found in your workspace.' }, { status: 404 })
+      // Unsaved prospects are addressed two ways. A UUID id is a `leads.id`
+      // value: keep the original behaviour — the prospect must have been
+      // discovered in this workspace, then it is read by `id`. Any other id
+      // is a search-result place id (an East Africa dataset row's
+      // `east-africa:<dataset_key>`, a Google place id). The search flow
+      // persists every result into `leads` keyed by `place_id`, so that is
+      // the lookup. The discovery gate is skipped for place ids: the search
+      // API already returns these rows to any signed-in user, so the gate
+      // adds no protection for them — and comparing a non-UUID id against
+      // `prospect_discoveries.lead_id` risks the same 22P02 error that used
+      // to break this page.
+      if (isUuid(id)) {
+        const { data: discovery, error: discoveryError } = await auth.service
+          .from('prospect_discoveries')
+          .select('lead_id')
+          .eq('user_id', auth.user.id)
+          .eq('lead_id', id)
+          .eq('workspace_id', workspaceId)
+          .limit(1)
+          .maybeSingle()
+        if (discoveryError) throw discoveryError
+        if (!discovery) return NextResponse.json({ error: 'This prospect was not found in your workspace.' }, { status: 404 })
 
-      const { data: discoveredLead, error: leadError } = await auth.service
-        .from('leads')
-        .select(BUSINESS_FIELDS)
-        .eq('id', id)
-        .maybeSingle()
-      if (leadError) throw leadError
-      if (!discoveredLead) return NextResponse.json({ error: 'This prospect is no longer available.' }, { status: 404 })
-      lead = { ...discoveredLead, lead_id: discoveredLead.id, status: 'discovered', notes: null }
+        const { data: discoveredLead, error: leadError } = await auth.service
+          .from('leads')
+          .select(BUSINESS_FIELDS)
+          .eq('id', id)
+          .maybeSingle()
+        if (leadError) throw leadError
+        if (!discoveredLead) return NextResponse.json({ error: 'This prospect is no longer available.' }, { status: 404 })
+        lead = { ...discoveredLead, lead_id: discoveredLead.id, status: 'discovered', notes: null }
+      } else {
+        const { data: discoveredLead, error: leadError } = await auth.service
+          .from('leads')
+          .select(BUSINESS_FIELDS)
+          .eq('place_id', id)
+          .maybeSingle()
+        if (leadError) throw leadError
+        if (!discoveredLead) return NextResponse.json({ error: 'This prospect is no longer available.' }, { status: 404 })
+        lead = { ...discoveredLead, lead_id: discoveredLead.id, status: 'discovered', notes: null }
+      }
     }
 
     const [outcomeResult, contactResult] = saved
@@ -82,12 +115,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (outcomeResult.error) throw outcomeResult.error
     if (contactResult.error) throw contactResult.error
 
-    // Phase 1 §3.1: for an unsaved dataset prospect, also return the
-    // dataset row's published contact person / email / phone so the detail
-    // page can show it without inventing a contact. Saved prospects get
-    // their named contact from contact_enrichment instead (seeded on save).
+    // Phase 1 §3.1, extended here: return the dataset row's published
+    // contact person / email / phone so the detail page can show it without
+    // inventing a contact. This applies to saved dataset prospects as well
+    // as unsaved ones — a prospect saved before Phase 1 (or whose contact
+    // seed failed) has no `contact_enrichment` row, and without this
+    // fallback it wrongly shows "No named contact on file" even though the
+    // dataset publishes a contact person. The detail page merges this with
+    // the stored contact and never lists the same person twice.
     let datasetContact: { contactPerson: string | null; email: string | null; phone: string | null; sourceUrl: string | null } | null = null
-    if (!saved && lead) {
+    if (lead) {
       const placeId = typeof lead.place_id === 'string' ? lead.place_id : ''
       if (placeId.startsWith('east-africa:')) {
         const { data: datasetRow, error: datasetError } = await auth.service
@@ -97,9 +134,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           .maybeSingle()
         if (datasetError) throw datasetError
         if (datasetRow) {
+          const datasetEmail = typeof datasetRow.email === 'string' ? datasetRow.email.trim() : ''
           datasetContact = {
             contactPerson: typeof datasetRow.contact_person === 'string' ? datasetRow.contact_person.trim() || null : null,
-            email: typeof datasetRow.email === 'string' ? datasetRow.email.trim() || null : null,
+            // A placeholder address from the dataset is never a real
+            // contact point, so it is dropped here — not just in the UI.
+            email: datasetEmail && !isPlaceholderEmail(datasetEmail) ? datasetEmail : null,
             phone: typeof datasetRow.phone === 'string' ? datasetRow.phone.trim() || null : null,
             sourceUrl: typeof datasetRow.source_url === 'string' ? datasetRow.source_url.trim() || null : null,
           }
