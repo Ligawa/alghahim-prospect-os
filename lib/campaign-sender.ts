@@ -13,12 +13,12 @@ function appOrigin() {
   return deployment ? `https://${deployment}` : 'http://localhost:3000'
 }
 
-function emailBody(body: string, leadId: string) {
+export function emailBody(body: string, leadId: string) {
   const link = unsubscribeUrl(appOrigin(), leadId)
   return `${body}\n\n---\nTo stop receiving these emails, unsubscribe here: ${link}`
 }
 
-function emailHeaders(leadId: string) {
+export function emailHeaders(leadId: string) {
   const link = unsubscribeUrl(appOrigin(), leadId)
   return { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
 }

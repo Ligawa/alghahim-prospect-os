@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, CreditCard, FileText, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
+import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, CreditCard, FileText, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { SEARCH_SOURCE_LABELS, type SearchSource } from '@/lib/search-utils'
@@ -33,19 +33,27 @@ import { CrmAutomations } from '@/components/crm-automations'
 import { ListsWorkspace } from '@/components/lists-workspace'
 import { SavedSearches } from '@/components/saved-searches'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
+import { CrmSidebar } from '@/components/crm-sidebar'
+import { SequencesWorkspace } from '@/components/sequences-workspace'
+import { TaskQueueWorkspace } from '@/components/task-queue-workspace'
+import { TriageWorkspace } from '@/components/triage-workspace'
+import { ForecastPanel } from '@/components/forecast-panel'
 import type { SavedSearchPayload } from '@/lib/lists'
 
 type Lead = { id: string; place_id?: string | null; company: string; industry: string | null; location: string | null; rating: number | null; website: string | null; phone: string | null; emails: string[] | null; contact_links: string[] | null; maps_url: string | null; contactPerson?: string | null }
 type Workspace = { id: string; name: string; company_name: string; description: string; offer: string; audience: string; geography: string; tone: string; goals: string[]; outreach_rules: string; crm_enabled?: boolean; role?: string | null; industry?: string | null; created_at?: string; updated_at?: string }
-type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
+type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; probability: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
-type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Support' | 'Automations' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
+type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Support' | 'Automations' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
 const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Contacts', icon: BriefcaseBusiness },
   { label: 'Briefings', icon: CalendarClock },
   { label: 'Companies', icon: BriefcaseBusiness },
   { label: 'Pipeline', icon: Target },
+  { label: 'Sequences', icon: Mail },
+  { label: 'Task queue', icon: ListChecks },
+  { label: 'Triage', icon: Inbox },
   { label: 'Support', icon: LifeBuoy },
   { label: 'Automations', icon: Workflow },
   { label: 'Prospects', icon: Users },
@@ -59,7 +67,7 @@ const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Team', icon: CircleUserRound },
   { label: 'Marketing', icon: Megaphone },
 ]
-const crmOnlyViews: View[] = ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Support', 'Automations', 'Tasks', 'Tasks & activities', 'Reports', 'Reporting & analytics']
+const crmOnlyViews: View[] = ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Support', 'Automations', 'Tasks', 'Tasks & activities', 'Reports', 'Reporting & analytics']
 
 export function MediaManager({ taskId, initialView }: { taskId?: string; initialView?: View } = {}) {
   const router = useRouter()
@@ -322,6 +330,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     { title: 'Grow', items: navItems('Marketing') },
     { title: 'Manage', items: [...(crmEnabled ? navItems('Support', 'Automations', 'Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
   ]
+  // The CRM has its own sidebar (Wilson, 11 Dec 2026): when the user is in a
+  // CRM view, the aside shows CRM navigation plus a way back to prospecting.
+  const inCrm = crmEnabled && ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Reports', 'Reporting & analytics', 'Support', 'Automations', 'Tasks', 'Tasks & activities'].includes(active)
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -336,6 +347,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col p-3">
+            {inCrm ? <CrmSidebar active={active} onNavigate={(view) => switchView(view)} onBackToProspecting={() => switchView('Prospects')} /> : (
             <nav className="min-h-0 flex-1 overflow-y-auto">
               {navGroups.map((group) => <section key={group.title} className="mb-4">
                 <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{group.title}</p>
@@ -345,6 +357,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
               </section>)}
               {isSuperAdmin && <div className="mb-4"><p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Platform</p><SidebarItem label="Admin" icon={ShieldCheck} active={false} onClick={() => { window.sessionStorage.setItem('prospect-os-return-context', JSON.stringify({ active, workspaceId: workspace?.id ?? data?.workspace?.id ?? null })); window.location.href = '/admin' }} /></div>}
             </nav>
+            )}
             <div className="mt-3 border-t border-border pt-3">
               <div className="mb-2 flex items-center gap-2.5 rounded-lg px-2 py-2">
                 <div className="flex size-8 items-center justify-center rounded-full bg-secondary text-secondary-foreground"><CircleUserRound className="size-4" /></div>
@@ -380,7 +393,10 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {crmEnabled && active === 'Contacts' && <ContactDirectory contacts={data?.contacts ?? []} companies={data?.savedLeads ?? []} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Contacts')} />}
             {crmEnabled && (active === 'CRM' || active === 'Contacts & companies' || active === 'Companies') && <CompanyDirectory companies={data?.savedLeads ?? []} contacts={data?.contacts ?? []} onDiscover={() => switchView('Prospects')} onOpenCompany={(leadId) => openProspect(leadId, 'Companies')} loading={busy} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onImportComplete={loadDashboard} />}
             {active === 'Lists' && <ListsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} userId={account?.userId} />}
-            {crmEnabled && active === 'Pipeline' && <CrmWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? ''} contacts={data?.savedLeads ?? []} personContacts={data?.contacts ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Pipeline')} view="pipeline" initialLayout="board" loading={busy} />}
+            {crmEnabled && active === 'Pipeline' && <div className="space-y-4"><ForecastPanel workspaceId={workspace?.id ?? data?.workspace?.id ?? null} /><CrmWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? ''} contacts={data?.savedLeads ?? []} personContacts={data?.contacts ?? []} deals={data?.outcomes ?? []} onRefresh={loadDashboard} onDiscover={() => switchView('Prospects')} onOpenProspect={(leadId) => openProspect(leadId, 'Pipeline')} view="pipeline" initialLayout="board" loading={busy} /></div>}
+            {crmEnabled && active === 'Sequences' && <SequencesWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
+            {crmEnabled && active === 'Task queue' && <TaskQueueWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onOpenProspect={(leadId) => openProspect(leadId, 'Task queue')} />}
+            {crmEnabled && active === 'Triage' && <TriageWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onOpenProspect={(leadId) => openProspect(leadId, 'Triage')} />}
             {crmEnabled && active === 'Support' && <SupportWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} companies={data?.savedLeads ?? []} />}
             {crmEnabled && active === 'Automations' && <CrmAutomations workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
             {active === 'Calendar' && <div className="space-y-5"><AccountConnections workspaceId={workspace?.id ?? data?.workspace?.id ?? null} area="calendar" /><CalendarWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} tasks={data?.tasks ?? []} outcomes={data?.outcomes ?? []} contacts={data?.savedLeads ?? []} /></div>}

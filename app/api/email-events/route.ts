@@ -9,6 +9,15 @@ export async function POST(request: Request) {
   if (!body.eventType || !['sent', 'delivered', 'opened', 'clicked', 'replied', 'bounced', 'unsubscribed'].includes(body.eventType)) return NextResponse.json({ error: 'Valid event type is required.' }, { status: 400 })
   const { data, error } = await supabase.from('email_events').insert({ user_id: user.id, lead_id: body.leadId ?? null, campaign_id: body.campaignId ?? null, enrollment_id: body.enrollmentId ?? null, event_type: body.eventType, recipient: body.recipient ?? null, metadata: body.metadata ?? {} }).select('id, event_type, created_at').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  // Phase 2: sequence opens / clicks / replies also land on the enrollment
+  // timeline (sequence_events) so the sequence summary can show them.
+  if (body.sequenceId && body.enrollmentId && ['sent', 'opened', 'clicked', 'replied', 'bounced', 'unsubscribed'].includes(body.eventType)) {
+    const step = Number((body.metadata as Record<string, unknown> | null)?.step ?? 0)
+    await supabase.from('sequence_events').insert({ enrollment_id: body.enrollmentId, sequence_id: body.sequenceId, user_id: user.id, lead_id: body.leadId ?? null, event_type: body.eventType, variant: null, detail: { step, channel: 'email' } })
+    if (body.eventType === 'replied') {
+      await supabase.from('sequence_enrollments').update({ status: 'replied', next_send_at: null, updated_at: new Date().toISOString() }).eq('id', body.enrollmentId)
+    }
+  }
   if (body.eventType === 'bounced' || body.eventType === 'unsubscribed') await supabase.from('contact_preferences').upsert({ lead_id: body.leadId, user_id: user.id, email_status: body.eventType === 'bounced' ? 'bounced' : 'unsubscribed', unsubscribed_at: body.eventType === 'unsubscribed' ? new Date().toISOString() : null, updated_at: new Date().toISOString() }, { onConflict: 'lead_id' })
   return NextResponse.json({ event: data }, { status: 201 })
 }

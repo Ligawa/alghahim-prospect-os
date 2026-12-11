@@ -108,7 +108,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     const [outcomeResult, contactResult] = saved
       ? await Promise.all([
-        auth.service.from('lead_outcomes').select('stage, deal_value, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
+        auth.service.from('lead_outcomes').select('stage, deal_value, probability, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
         auth.service.from('contact_enrichment').select('contact_name, job_title, email, phone, email_verified, source').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
       ])
       : [{ data: null, error: null }, { data: null, error: null }]

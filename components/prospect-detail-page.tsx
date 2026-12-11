@@ -24,7 +24,7 @@ type Prospect = {
   status: string
   notes: string | null
 }
-type Outcome = { stage: string; deal_value: number | null; next_action: string | null; next_action_at: string | null; updated_at: string } | null
+type Outcome = { stage: string; deal_value: number | null; probability: number | null; next_action: string | null; next_action_at: string | null; updated_at: string } | null
 type Contact = { contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null } | null
 type DatasetContact = { contactPerson: string | null; email: string | null; phone: string | null; sourceUrl: string | null } | null
 type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; datasetContact?: DatasetContact; crmEnabled: boolean; discoveredWebsite?: string | null }
@@ -65,7 +65,7 @@ function VerificationTag({ verification }: { verification: BusinessContact['veri
 export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEnabled }: { prospectId: string; returnView: string; workspaceId: string; crmEnabled: boolean }) {
   const [data, setData] = useState<PageData | null>(null)
   const [fields, setFields] = useState({ company: '', industry: '', location: '', website: '', phone: '', emails: '', contactLinks: '', notes: '' })
-  const [deal, setDeal] = useState({ stage: 'new', value: '0', nextAction: '', dueAt: '' })
+  const [deal, setDeal] = useState({ stage: 'new', value: '', probability: '', nextAction: '', dueAt: '' })
   const [contact, setContact] = useState({ name: '', title: '', email: '', phone: '' })
   const [replaceContact, setReplaceContact] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -139,7 +139,9 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
       })
       setDeal({
         stage: next.outcome?.stage ?? 'new',
-        value: String(next.outcome?.deal_value ?? 0),
+        // A blank value means "no value set" — never KES 0 by default.
+        value: next.outcome?.deal_value === null || next.outcome?.deal_value === undefined ? '' : String(next.outcome.deal_value),
+        probability: next.outcome?.probability === null || next.outcome?.probability === undefined ? '' : String(next.outcome.probability),
         nextAction: next.outcome?.next_action ?? '',
         dueAt: localDate(next.outcome?.next_action_at),
       })
@@ -233,9 +235,15 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
 
   async function saveDeal() {
     if (!data?.saved) return
-    const value = Number(deal.value)
-    if (!Number.isFinite(value) || value < 0) {
-      setError('Enter a valid deal value of zero or more.')
+    // A blank value means "no value set" — it is stored as null, never KES 0.
+    const value = deal.value.trim() === '' ? null : Number(deal.value)
+    if (value !== null && (!Number.isFinite(value) || value < 0)) {
+      setError('Enter a valid deal value of zero or more, or leave it blank.')
+      return
+    }
+    const probability = deal.probability.trim() === '' ? null : Number(deal.probability)
+    if (probability !== null && (!Number.isFinite(probability) || probability < 0 || probability > 100)) {
+      setError('Win probability must be between 0 and 100, or leave it blank.')
       return
     }
     setSavingDeal(true)
@@ -250,6 +258,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
           leadId: data.prospect.lead_id,
           stage: deal.stage,
           dealValue: value,
+          probability,
           nextAction: deal.nextAction.trim() || null,
           nextActionAt: deal.dueAt ? new Date(deal.dueAt).toISOString() : null,
         }),
@@ -374,7 +383,8 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
             </div>
             {!data.saved ? <p className="rounded-xl border border-dashed border-indigo-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-indigo-900 dark:bg-slate-900/60">Add this prospect to the CRM to manage its stage, value, and follow-up.</p> : <div className="space-y-3">
               <label className={labelClass}>Deal stage<select className={fieldClass} value={deal.stage} onChange={(event) => setDeal({ ...deal, stage: event.target.value })}>{stages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-              <label className={labelClass}>Deal value (KES)<input type="number" min="0" step="1" className={fieldClass} value={deal.value} onChange={(event) => setDeal({ ...deal, value: event.target.value })} /></label>
+              <label className={labelClass}>Deal value (KES) — leave blank if not set<input type="number" min="0" step="1" className={fieldClass} value={deal.value} onChange={(event) => setDeal({ ...deal, value: event.target.value })} /></label>
+              <label className={labelClass}>Win probability (%) — leave blank to use the stage default<input type="number" min="0" max="100" step="1" className={fieldClass} value={deal.probability} onChange={(event) => setDeal({ ...deal, probability: event.target.value })} /></label>
               <label className={labelClass}>Next action<input className={fieldClass} maxLength={500} placeholder="Call, send proposal…" value={deal.nextAction} onChange={(event) => setDeal({ ...deal, nextAction: event.target.value })} /></label>
               <label className={labelClass}>Due date<input type="datetime-local" className={fieldClass} value={deal.dueAt} onChange={(event) => setDeal({ ...deal, dueAt: event.target.value })} /></label>
               <Button className="w-full bg-indigo-600 text-white hover:bg-indigo-700" onClick={() => void saveDeal()} disabled={savingDeal}>{savingDeal ? 'Updating…' : 'Update pipeline'}</Button>
