@@ -41,7 +41,10 @@ async function seedDatasetContact(
   if (!contactName) return
 
   const email = typeof row?.email === 'string' ? row.email.trim().toLowerCase() : ''
-  const { error: insertError } = await supabase.from('contact_enrichment').insert({
+  // Service client, not the user client: user-client writes to
+  // contact_enrichment fail live (RLS) — see lib/contact-enrichment.ts.
+  // The caller has already established this user saved this lead.
+  const { error: insertError } = await service.from('contact_enrichment').insert({
     lead_id: leadId,
     user_id: userId,
     contact_name: contactName,
