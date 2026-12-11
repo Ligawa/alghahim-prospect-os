@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { withProbabilityFallback } from '@/lib/lead-outcomes'
 
 const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
+
+type OutcomeRow = { lead_id: string; stage: string; deal_value: number | null; probability?: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -33,7 +36,13 @@ export async function GET(request: Request) {
   if (moduleError) return moduleError
   const user = auth.user
   const [{ data: outcomes }, { data: tasks }, { data: scores }] = await Promise.all([
-    auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
+    // `probability` only exists once migration 202612110001 has applied;
+    // fall back to the same query without it when it does not (see
+    // lib/lead-outcomes.ts — the missing column must not fail the route).
+    withProbabilityFallback<OutcomeRow[]>({
+      with: () => auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
+      without: () => auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).order('next_action_at', { ascending: true, nullsFirst: false }),
+    }),
     auth.service.from('tasks').select('id, lead_id, title, status, priority, due_at').eq('assigned_to', user.id).not('status', 'in', '(completed,done)').order('due_at', { ascending: true }).limit(50),
     auth.service.from('lead_scores').select('lead_id, score, qualification, reasons').eq('user_id', user.id).order('score', { ascending: false }).limit(50),
   ])
@@ -65,9 +74,15 @@ export async function POST(request: Request) {
   const { data: savedLead, error: savedLeadError } = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
   if (savedLeadError) return NextResponse.json({ error: 'Could not verify this prospect belongs to your CRM.' }, { status: 500 })
   if (!savedLead) return NextResponse.json({ error: 'Save this prospect to your workspace before adding it to the pipeline.' }, { status: 404 })
-  const payload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, probability, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
-  const { data, error } = await auth.service.from('lead_outcomes').upsert(payload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, probability, source, next_action, next_action_at, updated_at').single()
+  const basePayload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
+  // The upsert writes `probability` only when the column exists; when
+  // migration 202612110001 has not applied yet it retries without it, so
+  // saving a deal still works and the stage default applies instead.
+  const { data, error } = await withProbabilityFallback({
+    with: () => auth.service.from('lead_outcomes').upsert({ ...basePayload, probability }, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, probability, source, next_action, next_action_at, updated_at').single(),
+    without: () => auth.service.from('lead_outcomes').upsert(basePayload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, source, next_action, next_action_at, updated_at').single(),
+  })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await auth.service.from('activity_events').insert({ lead_id: input.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${payload.stage}`, stage: payload.stage, deal_value: payload.deal_value, actor_id: user.id } })
+  await auth.service.from('activity_events').insert({ lead_id: input.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${basePayload.stage}`, stage: basePayload.stage, deal_value: basePayload.deal_value, actor_id: user.id } })
   return NextResponse.json({ outcome: data })
 }

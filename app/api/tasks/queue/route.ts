@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
-import { scoreProspect, type LeadScoreFacts } from '@/lib/lead-score'
+import { scoreProspect, type LeadScore, type LeadScoreBreakdown, type LeadScoreFacts } from '@/lib/lead-score'
 
 type TaskRow = {
   id: string
@@ -36,8 +36,8 @@ function isDueToday(task: Pick<TaskRow, 'due_at' | 'status'>): boolean {
 }
 
 export type QueueItem =
-  | { kind: 'task'; task: TaskRow; reason: 'overdue' | 'due_today'; score: number | null }
-  | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null }
+  | { kind: 'task'; task: TaskRow; reason: 'overdue' | 'due_today'; score: number | null; breakdown: LeadScoreBreakdown | null }
+  | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null; breakdown: LeadScoreBreakdown | null }
 
 /**
  * "Up next" task queue (plan §3.3): overdue tasks first, then tasks due
@@ -79,7 +79,9 @@ export async function GET(request: Request) {
       engaged.get(event.lead_id)?.add(event.event_type)
     }
 
-    const scores = new Map<string, number>()
+    // The breakdown travels with the score so the queue can show why a
+    // prospect scored what it did, instead of a bare number.
+    const scores = new Map<string, LeadScore>()
     for (const lead of leads) {
       const contact = contactByLead.get(lead.lead_id)
       const seen = engaged.get(lead.lead_id) ?? new Set<string>()
@@ -92,15 +94,21 @@ export async function GET(request: Request) {
         clickedSequenceEmail: seen.has('clicked'),
         repliedToSequenceEmail: seen.has('replied'),
       }
-      scores.set(lead.lead_id, scoreProspect(facts).score)
+      scores.set(lead.lead_id, scoreProspect(facts))
+    }
+
+    const scoreOf = (leadId: string | null): { score: number | null; breakdown: LeadScoreBreakdown | null } => {
+      if (!leadId) return { score: null, breakdown: null }
+      const found = scores.get(leadId)
+      return found ? { score: found.score, breakdown: found.breakdown } : { score: null, breakdown: null }
     }
 
     const items: QueueItem[] = []
     for (const task of taskRows) {
-      if (isOverdue(task)) items.push({ kind: 'task', task, reason: 'overdue', score: task.lead_id ? scores.get(task.lead_id) ?? null : null })
+      if (isOverdue(task)) items.push({ kind: 'task', task, reason: 'overdue', ...scoreOf(task.lead_id) })
     }
     for (const task of taskRows) {
-      if (!isOverdue(task) && isDueToday(task)) items.push({ kind: 'task', task, reason: 'due_today', score: task.lead_id ? scores.get(task.lead_id) ?? null : null })
+      if (!isOverdue(task) && isDueToday(task)) items.push({ kind: 'task', task, reason: 'due_today', ...scoreOf(task.lead_id) })
     }
     const archived = await auth.service.from('triage_archive').select('lead_id').eq('user_id', auth.user.id)
     const archivedIds = new Set(((archived.data ?? []) as { lead_id: string }[]).map((row) => row.lead_id))
@@ -108,7 +116,7 @@ export async function GET(request: Request) {
       const outcome = outcomeByLead.get(lead.lead_id)
       const hasNextStep = Boolean(outcome?.next_action?.trim() || outcome?.next_action_at)
       if (!hasNextStep && !archivedIds.has(lead.lead_id)) {
-        items.push({ kind: 'prospect', leadId: lead.lead_id, company: lead.company ?? null, reason: 'no_next_step', score: scores.get(lead.lead_id) ?? null })
+        items.push({ kind: 'prospect', leadId: lead.lead_id, company: lead.company ?? null, reason: 'no_next_step', ...scoreOf(lead.lead_id) })
       }
     }
 

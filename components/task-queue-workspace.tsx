@@ -4,9 +4,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 
 type QueueTask = { id: string; lead_id: string | null; title: string; status: string; priority: string; due_at: string | null; task_type: string | null; created_at: string }
+type ScoreBreakdownPart = { label: string; points: number; earned: boolean }
 type QueueItem =
-  | { kind: 'task'; task: QueueTask; reason: 'overdue' | 'due_today'; score: number | null }
-  | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null }
+  | { kind: 'task'; task: QueueTask; reason: 'overdue' | 'due_today'; score: number | null; breakdown: ScoreBreakdownPart[] | null }
+  | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null; breakdown: ScoreBreakdownPart[] | null }
 
 const REASON_LABEL: Record<QueueItem['reason'], string> = { overdue: 'Overdue', due_today: 'Due today', no_next_step: 'No next step' }
 
@@ -62,6 +63,12 @@ export function TaskQueueWorkspace({ workspaceId, onOpenProspect }: { workspaceI
                   {item.kind === 'task' && item.task.due_at ? ` · due ${new Date(item.task.due_at).toLocaleDateString()}` : ''}
                   {item.score !== null && item.score !== undefined ? ` · lead score ${item.score}` : ''}
                 </p>
+                {item.breakdown && <details className="mt-1 text-xs text-muted-foreground">
+                  <summary className="cursor-pointer hover:text-foreground">Why this score</summary>
+                  <ul className="mt-1 space-y-0.5">
+                    {item.breakdown.map((part) => <li key={part.label} className={part.earned ? '' : 'opacity-60'}>{part.earned ? `+${part.points}` : '0'} · {part.label}</li>)}
+                  </ul>
+                </details>}
               </div>
               {item.kind === 'task' && item.task.lead_id ? (
                 <Button size="sm" variant="outline" onClick={() => onOpenProspect(item.task.lead_id as string)}>Open prospect</Button>
