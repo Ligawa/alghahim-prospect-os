@@ -22,6 +22,7 @@
  * purpose: the type-level select parser cannot handle a conditional
  * column list (a ternary of two literals, or a plain `string`).
  */
+import { normalizeDealStage } from '@/lib/deals'
 
 export type OutcomeQueryError = { code?: string | null; message: string } | null
 
@@ -125,7 +126,7 @@ export async function writeLeadOutcome(
     const base = {
       lead_id: candidate,
       user_id: input.userId,
-      stage: input.stage,
+      stage: normalizeDealStage(input.stage) ?? input.stage,
       deal_value: input.dealValue ?? 0,
       source: input.source ?? null,
       next_action: input.nextAction ?? null,

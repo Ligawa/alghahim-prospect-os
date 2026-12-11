@@ -4,8 +4,7 @@ import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { outcomeLeadIdCandidates, withProbabilityFallback, writeLeadOutcome } from '@/lib/lead-outcomes'
 import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
 import { emitWorkflowEvent } from '@/lib/workflows'
-
-const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
+import { normalizeDealStage } from '@/lib/deals'
 
 type OutcomeRow = { lead_id: string; stage: string; deal_value: number | null; probability?: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }
 
@@ -66,7 +65,8 @@ export async function POST(request: Request) {
   const dealValue = input.dealValue == null ? null : Number(input.dealValue)
   const probability = input.probability == null ? null : Number(input.probability)
   if (typeof input.leadId !== 'string' || !input.leadId) return NextResponse.json({ error: 'Lead id is required.' }, { status: 400 })
-  if (typeof input.stage !== 'string' || !STAGES.has(input.stage)) return NextResponse.json({ error: 'Choose a valid pipeline stage.' }, { status: 400 })
+  const stage = normalizeDealStage(input.stage)
+  if (!stage) return NextResponse.json({ error: 'Choose a valid pipeline stage.' }, { status: 400 })
   if (dealValue !== null && (!Number.isFinite(dealValue) || dealValue < 0)) return NextResponse.json({ error: 'Deal value must be zero or more.' }, { status: 400 })
   if (probability !== null && (!Number.isFinite(probability) || probability < 0 || probability > 100)) return NextResponse.json({ error: 'Probability must be between 0 and 100.' }, { status: 400 })
   if (input.nextAction != null && typeof input.nextAction !== 'string') return NextResponse.json({ error: 'Next action must be text.' }, { status: 400 })
@@ -81,12 +81,12 @@ export async function POST(request: Request) {
   // any entered deal value survive a board move that sends neither.
   const { data: previousOutcome } = await auth.service.from('lead_outcomes').select('stage, deal_value').eq('user_id', user.id).in('lead_id', outcomeLeadIdCandidates(input.leadId, savedLead.id)).limit(1).maybeSingle()
   const previousStage = previousOutcome?.stage ?? 'new'
-  const basePayload = { stage: input.stage, deal_value: dealValue ?? previousOutcome?.deal_value ?? 0 }
+  const basePayload = { stage, deal_value: dealValue ?? previousOutcome?.deal_value ?? 0 }
   const { data, error } = await writeLeadOutcome(auth.service as never, {
     leadId: input.leadId,
     savedLeadRowId: savedLead.id,
     userId: user.id,
-    stage: input.stage,
+    stage,
     dealValue: basePayload.deal_value,
     probability,
     source: typeof input.source === 'string' ? input.source : null,
