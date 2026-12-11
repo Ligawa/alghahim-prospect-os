@@ -1,8 +1,7 @@
 import { redirect } from 'next/navigation'
 import { ProspectDetailPage } from '@/components/prospect-detail-page'
 import { createServerClient } from '@/lib/supabase/server'
-
-const returnViews = new Set(['Prospects', 'Contacts', 'Companies', 'Pipeline', 'Outreach', 'Overview', 'Tasks'])
+import { normalizeReturnView } from '@/lib/shell-navigation'
 
 export default async function ProspectPage({
   params,
@@ -34,6 +33,6 @@ export default async function ProspectPage({
     .maybeSingle()
   if (workspaceError) throw workspaceError
 
-  const returnView = search.from && returnViews.has(search.from) ? search.from : 'Prospects'
+  const returnView = normalizeReturnView(search.from)
   return <ProspectDetailPage prospectId={id} returnView={returnView} workspaceId={workspaceId} crmEnabled={workspace?.crm_enabled !== false} />
 }
