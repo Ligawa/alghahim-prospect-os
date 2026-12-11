@@ -7,6 +7,7 @@ import {
   parsePayHeroCallback, payHeroFeeForAmount, sameKenyanPhone, toPayHeroPhone, type PayHeroCallback,
 } from '@/lib/payhero'
 import { sendResendEmail } from '@/lib/resend'
+import { receiptEmailHtml, receiptEmailText, receiptFileName, receiptPdf, type ReceiptData } from '@/lib/receipt'
 import { recordAdminAuditLog, recordAuditEvent } from '@/lib/audit'
 import { ADMIN_EMAIL, isAdminEmail } from '@/lib/admin-identity'
 
@@ -237,37 +238,62 @@ export type VerifyResult =
   | { ok: true; status: 'success'; duplicate?: boolean; workspaceId: string; plan: PlanKey; periodEnd: string }
   | { ok: false; status: 'pending' | 'failed' | 'expired' | 'unknown' | 'mismatch'; reason: string }
 
+/**
+ * Email the beautiful receipt (PDF attached) to the client after a
+ * verified payment. Recipient: payer, falling back to the workspace
+ * owner/admin. Failure never breaks activation — it is logged and
+ * recorded in the admin audit log so it surfaces in the console.
+ */
 async function sendReceiptEmail(service: Service, intent: PaymentIntent, mpesaReceipt: string | null, periodEnd: string) {
   try {
-    if (!intent.user_id) return
-    const accountUser = await getAuthUser(service, intent.user_id)
-    const email = accountUser?.email
-    if (!email) return
+    let email: string | null = null
+    if (intent.user_id) email = (await getAuthUser(service, intent.user_id))?.email ?? null
+    if (!email) {
+      const { data: owner } = await service.from('workspace_members').select('user_id').eq('workspace_id', intent.workspace_id).eq('role', 'workspace_admin').limit(1).maybeSingle()
+      if (owner?.user_id) email = (await getAuthUser(service, owner.user_id))?.email ?? null
+    }
+    if (!email) throw new Error('No recipient email for receipt (payer and workspace owner missing).')
+    const { data: workspace } = await service.from('workspaces').select('name').eq('id', intent.workspace_id).maybeSingle()
     const plan = isPlanKey(intent.plan) ? PLANS[intent.plan] : null
-    const amount = fromSubunit(intent.amount)
-    const periodEndText = new Date(periodEnd).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
-    const lines = [
-      ...(intent.purpose === ADMIN_TEST_PAYMENT_PURPOSE ? ['Test payment: admin-only KES 1 live checkout test'] : []),
-      `Plan: ${plan?.name ?? intent.plan}`,
-      `Amount paid: ${formatKes(amount)}`,
-      ...(mpesaReceipt ? [`M-Pesa receipt: ${mpesaReceipt}`] : []),
-      `Paid until: ${periodEndText}`,
-      `Reference: ${intent.reference}`,
-    ]
+    const dateText = (value: string) => new Date(value).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
+    const data: ReceiptData = {
+      workspaceName: workspace?.name ?? 'Prospect OS workspace',
+      planName: plan?.name ?? intent.plan,
+      amountKes: fromSubunit(intent.amount),
+      baseAmountKes: intent.base_amount ? fromSubunit(intent.base_amount) : null,
+      discountPercent: intent.discount_percent ?? null,
+      foundingOffer: Boolean(intent.founding_offer),
+      adminTest: intent.purpose === ADMIN_TEST_PAYMENT_PURPOSE,
+      mpesaReceipt,
+      phoneMasked: maskPhone(intent.phone_number),
+      reference: intent.reference,
+      paidOn: dateText(new Date().toISOString()),
+      paidUntil: dateText(periodEnd),
+      providerLabel: 'M-Pesa via PayHero',
+    }
     const result = await sendResendEmail(
       {
         from: process.env.BILLING_EMAIL_FROM || 'Alghahim Africa Ltd <info@alghahim.co.ke>',
         to: [email],
-        subject: `Prospect OS receipt — ${plan?.name ?? 'plan'} (${formatKes(amount)})`,
-        text: `Thank you for your payment.\n\n${lines.join('\n')}\n\nAlghahim Africa Ltd · info@alghahim.co.ke`,
-        html: `<p>Thank you for your payment.</p><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul><p>Alghahim Africa Ltd · info@alghahim.co.ke</p>`,
+        subject: `Prospect OS receipt — ${data.planName} plan (${formatKes(data.amountKes)})`,
+        text: receiptEmailText(data),
+        html: receiptEmailHtml(data),
         replyTo: 'info@alghahim.co.ke',
+        attachments: [{ filename: receiptFileName(data), content: receiptPdf(data).toString('base64') }],
       },
       `billing-receipt/${intent.reference}`,
     )
-    if (result.ok) await service.from('billing_transactions').update({ receipt_email_sent_at: new Date().toISOString() }).eq('reference', intent.reference)
+    if (!result.ok) throw new Error(result.error || 'Receipt email was not accepted.')
+    await service.from('billing_transactions').update({ receipt_email_sent_at: new Date().toISOString() }).eq('reference', intent.reference)
   } catch (error) {
     console.error('[payhero-billing] receipt email failed', error)
+    await recordAdminAuditLog(service, {
+      actorEmail: ADMIN_EMAIL,
+      workspaceId: intent.workspace_id,
+      action: 'receipt_email_failed',
+      detail: `Receipt email failed for ${intent.reference}: ${error instanceof Error ? error.message : 'unknown error'}. Payment activation was not affected; receipt remains available under Settings > Billing.`,
+      metadata: { reference: intent.reference, mpesaReceipt },
+    }).catch(() => undefined)
   }
 }
 

@@ -11,7 +11,7 @@ type Settings = {
   plans: { key: string; name: string; price: number; tagline: string; limits: { seats: number; workspaces: number; savedLeads: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean } }[]
   currency: string
   superAdmins: { user_id: string; email: string | null; since: string }[]
-  platform: { paystackWebhook: string | null; environment: string; region: string | null; commit: string | null }
+  platform: { payheroCallback: string | null; environment: string; region: string | null; commit: string | null }
 }
 
 function Flag({ on }: { on: boolean }) {
@@ -91,7 +91,7 @@ export function SettingsView() {
                 <dt className="text-muted-foreground">Environment</dt><dd className="font-medium capitalize">{data.platform.environment}</dd>
                 <dt className="text-muted-foreground">Region</dt><dd className="font-medium">{data.platform.region ?? 'Not reported'}</dd>
                 <dt className="text-muted-foreground">Build</dt><dd className="font-mono font-medium">{data.platform.commit ?? 'Local'}</dd>
-                <dt className="text-muted-foreground">Paystack webhook</dt><dd className="break-all font-mono text-xs font-medium">{data.platform.paystackWebhook ?? 'Not set'}</dd>
+                <dt className="text-muted-foreground">PayHero callback</dt><dd className="break-all font-mono text-xs font-medium">{data.platform.payheroCallback ?? 'Not set'}</dd>
               </dl>
             </Panel>
           </div>

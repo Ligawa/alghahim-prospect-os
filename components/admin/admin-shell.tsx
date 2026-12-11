@@ -2,9 +2,9 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { ArrowLeft, BarChart3, Building2, CreditCard, FolderOpen, Inbox, LayoutDashboard, ScrollText, Settings, ShieldCheck, UserCog, Users } from 'lucide-react'
+import { ArrowLeft, BarChart3, Building2, CreditCard, FolderOpen, Inbox, LayoutDashboard, ScrollText, Settings, ShieldCheck, UserCog, Users, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 
 const NAV = [
   { group: 'Platform', items: [
@@ -29,27 +29,40 @@ function isActive(pathname: string, href: string) {
 
 export function AdminShell({ email, children }: { email: string; children: ReactNode }) {
   const pathname = usePathname()
+  // The admin console has its own persistent sidebar: it stays put across
+  // navigation and only collapses when the admin chooses (remembered).
+  const [collapsed, setCollapsed] = useState(false)
+  useEffect(() => { setCollapsed(window.localStorage.getItem('admin-sidebar-collapsed') === '1') }, [])
+  const toggleSidebar = () => setCollapsed((value) => {
+    window.localStorage.setItem('admin-sidebar-collapsed', value ? '0' : '1')
+    return !value
+  })
   const flat = NAV.flatMap((section) => section.items)
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-card p-4 lg:flex">
+      <aside className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-card p-4 transition-[width] md:flex ${collapsed ? 'w-[4.5rem]' : 'w-64'}`}>
         <div className="flex items-center gap-3 border-b border-border px-1 pb-4">
           <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><ShieldCheck className="size-5" /></span>
-          <div className="min-w-0">
-            <p className="font-semibold leading-tight">Prospect OS</p>
-            <p className="text-xs text-muted-foreground">Platform console</p>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold leading-tight">Prospect OS</p>
+              <p className="text-xs text-muted-foreground">Platform console</p>
+            </div>
+          )}
+          <button type="button" onClick={toggleSidebar} aria-label={collapsed ? 'Expand admin sidebar' : 'Collapse admin sidebar'} className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+            {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          </button>
         </div>
         <nav aria-label="Admin" className="flex flex-1 flex-col gap-5 overflow-y-auto py-5">
           {NAV.map((section) => (
             <div key={section.group} className="flex flex-col gap-1">
-              <p className="px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{section.group}</p>
+              {!collapsed && <p className="px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{section.group}</p>}
               {section.items.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href)
                 return (
-                  <Link key={href} href={href} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${active ? 'bg-primary/10 font-semibold text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
-                    <Icon className="size-4" />{label}
+                  <Link key={href} href={href} title={collapsed ? label : undefined} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${collapsed ? 'justify-center px-0' : ''} ${active ? 'bg-primary/10 font-semibold text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+                    <Icon className="size-4 shrink-0" />{!collapsed && label}
                   </Link>
                 )
               })}
@@ -57,13 +70,13 @@ export function AdminShell({ email, children }: { email: string; children: React
           ))}
         </nav>
         <div className="flex flex-col gap-2 border-t border-border pt-4">
-          <div className="flex items-center justify-between gap-2 px-1"><p className="truncate text-xs text-muted-foreground" title={email}>{email}</p><ThemeToggle /></div>
-          <Link href="/?restoreAdmin=1" className="flex items-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><ArrowLeft className="size-4" />Open workspace</Link>
+          <div className="flex items-center justify-between gap-2 px-1">{!collapsed && <p className="truncate text-xs text-muted-foreground" title={email}>{email}</p>}<ThemeToggle /></div>
+          <Link href="/?restoreAdmin=1" title={collapsed ? 'Open workspace' : undefined} className={`flex items-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground ${collapsed ? 'justify-center px-0' : ''}`}><ArrowLeft className="size-4 shrink-0" />{!collapsed && 'Open workspace'}</Link>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur md:hidden">
           <div className="flex items-center justify-between px-4 py-3">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><ShieldCheck className="size-4" /></span>

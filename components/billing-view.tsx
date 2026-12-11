@@ -490,7 +490,10 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                 <span className="text-muted-foreground">{transaction.provider === 'payhero' ? `M-Pesa${transaction.mpesa_receipt ? ` · ${transaction.mpesa_receipt}` : ''}` : 'Paystack'}</span>
                 <span className="rounded-full bg-muted px-2.5 py-1 text-xs capitalize">{transaction.status.replaceAll('_', ' ')}</span>
                 {transaction.status === 'success' && (
-                  <a href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}`} target="_blank" rel="noreferrer" className="font-medium text-primary underline">Receipt</a>
+                  <span className="flex items-center gap-3">
+                    <a href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}`} target="_blank" rel="noreferrer" className="font-medium text-primary underline">Receipt</a>
+                    <a href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}&format=pdf`} className="font-medium text-primary underline">Download PDF</a>
+                  </span>
                 )}
               </li>
             ))}
