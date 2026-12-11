@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
 import { emitWorkflowEvent } from '@/lib/workflows'
-import { recordActivityEvent } from '@/lib/activity-events'
+import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
 
 const TEAM_TASKS_MESSAGE = 'Assigning tasks to teammates is available on Growth and Professional.'
 
@@ -34,18 +34,20 @@ export async function POST(request: Request) {
     if (leadId) { const { data: saved } = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle(); if (!saved) return NextResponse.json({ error: 'Save this prospect before linking a task.' }, { status: 403 }); const { data: duplicate } = await supabase.from('tasks').select('id').eq('lead_id', leadId).eq('task_type', taskType).not('status', 'in', '(done,completed)').limit(1).maybeSingle(); if (duplicate) return NextResponse.json({ error: 'An open task of this type already exists for this prospect.' }, { status: 409 }) }
     const { data, error } = await supabase.from('tasks').insert({ lead_id: leadId, title, description: description || null, due_at: dueAt || null, priority, status: 'todo', task_type: taskType, workspace_id: resolvedWorkspaceId, metadata, created_by: user.id, assigned_to: assignedTo || user.id }).select('id, title, description, status, priority, due_at, lead_id, workspace_id, task_type, metadata').single()
     if (error) throw error
+    let activity: Awaited<ReturnType<typeof recordActivityEvent>> | undefined
     if (leadId) {
       // Service client: user-client activity writes can fail silently
       // under RLS (see lib/activity-events.ts); the helper logs failures.
-      await recordActivityEvent(createServiceClient(), {
+      activity = await recordActivityEvent(createServiceClient(), {
         leadId,
+        workspaceId: resolvedWorkspaceId,
         eventType: 'task_created',
         summary: `Created task: ${title}`,
         actorId: user.id,
         details: { due_at: dueAt ?? null, task_type: taskType },
       })
     }
-    return NextResponse.json({ task: data })
+    return NextResponse.json({ task: data, activityWarning: activity ? activityWarning(activity) : undefined })
   } catch (error) {
     console.error('[v0] follow-up task failed', error)
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unable to create this follow-up task.' }, { status: 500 })

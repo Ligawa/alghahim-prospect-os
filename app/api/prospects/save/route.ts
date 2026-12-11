@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
 import { isPlaceholderEmail } from '@/lib/email-utils'
-import { recordActivityEvent } from '@/lib/activity-events'
+import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
 
 const savedLeadColumns = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status'
 
@@ -151,13 +151,14 @@ export async function POST(request: NextRequest) {
     // the previous user-client insert ignored its error, so an RLS
     // refusal (the failure mode proven live for contact_enrichment)
     // silently left no timeline row for the dashboard activity chart.
-    await recordActivityEvent(createServiceClient(), {
+    const activity = await recordActivityEvent(createServiceClient(), {
       leadId: lead.id,
+      savedLeadRowId: data.id,
       eventType: 'prospect_saved',
       summary: `Saved ${lead.company} to the outreach pipeline.`,
       actorId: user.id,
     })
-    return NextResponse.json({ savedLead: data, alreadySaved: false })
+    return NextResponse.json({ savedLead: data, alreadySaved: false, activityWarning: activityWarning(activity) })
   } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
     console.error('[v0] save prospect failed', { requestId, code, message: error instanceof Error ? error.message : 'Unknown save error' })

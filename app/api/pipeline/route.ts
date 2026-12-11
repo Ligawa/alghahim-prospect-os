@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { outcomeLeadIdCandidates, withProbabilityFallback, writeLeadOutcome } from '@/lib/lead-outcomes'
-import { recordActivityEvent } from '@/lib/activity-events'
+import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
 import { emitWorkflowEvent } from '@/lib/workflows'
 
 const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
@@ -95,7 +95,7 @@ export async function POST(request: Request) {
     lostReason: typeof input.lostReason === 'string' ? input.lostReason : null,
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await recordActivityEvent(auth.service, { leadId: input.leadId, eventType: 'pipeline_updated', summary: `Pipeline moved to ${basePayload.stage}`, actorId: user.id, details: { stage: basePayload.stage, deal_value: basePayload.deal_value } })
+  const activity = await recordActivityEvent(auth.service, { leadId: input.leadId, savedLeadRowId: savedLead.id, workspaceId, eventType: 'pipeline_updated', summary: `Pipeline moved to ${basePayload.stage}`, actorId: user.id, details: { stage: basePayload.stage, deal_value: basePayload.deal_value } })
   // Phase 3 §3.1 workflow triggers. Rules enrol/notify/create tasks;
   // they never email the prospect. Emission never fails the stage move.
   if (previousStage !== basePayload.stage) {
@@ -104,5 +104,5 @@ export async function POST(request: Request) {
       await emitWorkflowEvent(auth.service, { trigger: basePayload.stage === 'won' ? 'deal_won' : 'deal_lost', workspaceId, userId: user.id, leadId: input.leadId, stage: basePayload.stage, previousStage })
     }
   }
-  return NextResponse.json({ outcome: data ? { ...data, lead_id: input.leadId } : data })
+  return NextResponse.json({ outcome: data ? { ...data, lead_id: input.leadId } : data, activityWarning: activityWarning(activity) })
 }

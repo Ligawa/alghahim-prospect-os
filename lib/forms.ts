@@ -273,6 +273,7 @@ export async function recordSubmission(
     await service.from('form_submissions').update({ prospect_lead_id: prospectLeadId }).eq('id', submissionId)
     await recordActivityEvent(service, {
       leadId: prospectLeadId,
+      workspaceId: form.workspace_id,
       eventType: 'form_submitted',
       summary: `Submitted form "${form.name}" on ${todayInNairobi()} (self-reported, consent given).`,
       actorId: form.owner_id,

@@ -31,6 +31,7 @@
  * below — the hooks exist now so those parts only call them.
  */
 
+import { recordActivityEvent } from '@/lib/activity-events'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { firstSendAt } from '@/lib/sequences'
 import { scoreProspect } from '@/lib/lead-score'
@@ -449,10 +450,13 @@ async function executeAction(
       })
       if (error) throw new Error(error.message)
       if (event.leadId) {
-        await supabase.from('activity_events').insert({
-          lead_id: event.leadId,
-          event_type: 'workflow_notification',
-          details: { summary: message, workflow_rule_id: rule.id, actor_id: event.userId },
+        await recordActivityEvent(supabase, {
+          leadId: event.leadId,
+          workspaceId: event.workspaceId,
+          eventType: 'workflow_notification',
+          summary: message,
+          actorId: event.userId,
+          details: { workflow_rule_id: rule.id },
         })
       }
       return 'Owner notified with an internal task.'

@@ -5,38 +5,47 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  * dashboard "Recent activity" panel, the activity-by-day chart and each
  * prospect's timeline.
  *
- * Root cause of the empty chart (11 Dec 2026): the chart read this
- * table, but most everyday actions never wrote to it. Contact saves,
- * sequence enrolments, sequence email sends and sequence task steps
- * wrote only to their own tables (`contact_enrichment`,
- * `sequence_enrollments`, `sequence_events`/`email_events`, `tasks`),
- * so a busy day produced no timeline rows at all. The one relevant
- * writer that did exist (prospect save) inserted through the user
- * client and ignored the error, so an RLS refusal would be silent —
- * the same user-client write failure already proven live for
- * `contact_enrichment` (see lib/contact-enrichment.ts). Every Phase 3
- * writer (booking pages, forms, live chat, pipeline) already uses the
- * service client for this table; new writers must do the same, after
- * the caller's own authorisation checks.
+ * Why the chart stayed at 0 (11 Dec 2026, two rounds):
+ * Round 1: most everyday actions never wrote to this table, and the
+ * one writer that did ignored its error. Writers were added for
+ * contact saves, enrolments, sequence sends/tasks, stage moves,
+ * bookings and forms, all through the service client.
+ * Round 2 (PR #42) assumed the inserts were FK-rejected because
+ * `activity_events.lead_id` targets `saved_leads.id` (the proven
+ * convention for `contact_enrichment` / `lead_outcomes`) and retried
+ * keyed by the saved row id on a 23503. Live retest after that deploy:
+ * stage move, workflow task, contact re-save and booking all
+ * succeeded, yet the chart and the record timeline still showed
+ * nothing. Every writer passes `leads.id` plus `details.actor_id`,
+ * and the dashboard reads by actor as well as by saved prospect — so
+ * had any row landed with a timestamp, the chart would have counted
+ * it. The inserts are therefore being rejected (or landing with a
+ * null `created_at`, which the chart window excludes) for a reason
+ * other than the FK convention PR #42 handled.
+ *
+ * The table was created outside the migrations (v0 era, Aug 2026;
+ * no DDL in repo history), so its live shape — check constraints on
+ * `event_type`, NOT NULL columns such as `user_id`/`workspace_id`, a
+ * `created_at` default, grants to `service_role` — cannot be verified
+ * from code. The writer below is therefore adaptive: it reads each
+ * rejection and retries with the shape the error asks for (saved-row
+ * id on FK/invalid-uuid, fill `user_id`/`workspace_id` on NOT NULL,
+ * drop a column the table does not have, preserve the original
+ * event type in details if a check constraint rejects it), sets
+ * `created_at` explicitly, and returns the outcome instead of
+ * swallowing it. Migration 202612110003 (file only until Wilson
+ * approves applying it) normalises the table so none of this
+ * adaptation is needed; the writer stays correct either way.
  *
  * Conventions:
- * - Callers pass `lead_id` as `leads.id`. Live evidence (Phase 3 test,
- *   11 Dec 2026) shows those inserts are rejected: the chart stayed at
- *   0 even for the test's own form submission and booking, whose
- *   writers set `details.actor_id` and would have matched the read
- *   scope had the rows landed. Like `contact_enrichment` and
- *   `lead_outcomes` (also created outside the migrations), the
- *   `activity_events.lead_id` FK evidently targets `saved_leads.id`.
- *   `recordActivityEvents` therefore retries an FK-rejected insert
- *   with the saved row id resolved from `leads.id`, and
- *   `loadRecentActivity` reads by both ids — correct under either
- *   convention, with no migration.
- * - No writer sets a workspace/user column (none is proven to exist),
- *   so the actor goes in `details.actor_id` and reads scope by the
- *   user's saved prospects plus their own actor events.
- * - `details.summary` is the human line the timeline renders.
- * - Recording is best-effort: a failed timeline write is logged and
- *   must never fail the action the user actually took.
+ * - Callers pass `lead_id` as `leads.id` (and `savedLeadRowId` when
+ *   they already know it). Reads scope by saved prospects (both id
+ *   conventions) plus the actor's own events.
+ * - `details.summary` is the human line the timeline renders;
+ *   `details.actor_id` is the user who caused the event.
+ * - Recording never throws and never fails the user's action, but a
+ *   failure is returned and logged with the database error — routes
+ *   surface it as a warning instead of hiding it.
  */
 
 export type ActivityEventInput = {
@@ -45,61 +54,173 @@ export type ActivityEventInput = {
   eventType: string
   summary: string
   actorId?: string | null
+  workspaceId?: string | null
+  /** `saved_leads.id` when the caller already resolved it. */
+  savedLeadRowId?: string | null
   details?: Record<string, unknown>
+  /** Override for tests/backfill; defaults to now. */
+  createdAt?: string
+}
+
+export type ActivityRecordResult = {
+  recorded: boolean
+  attempts: number
+  error?: { code?: string; message: string; details?: string; hint?: string }
 }
 
 type ActivityClient = Pick<SupabaseClient, 'from'>
 
-function toRow(input: ActivityEventInput) {
+type DbError = { code?: string; message?: string; details?: string; hint?: string }
+
+function toRow(input: ActivityEventInput, leadId: string) {
   return {
-    lead_id: input.leadId,
+    lead_id: leadId,
     event_type: input.eventType,
     details: {
       ...(input.details ?? {}),
       summary: input.summary,
       ...(input.actorId ? { actor_id: input.actorId } : {}),
     },
+    created_at: input.createdAt ?? new Date().toISOString(),
+  } as Record<string, unknown>
+}
+
+/** Column named by a Postgres/PostgREST error, when it names one. */
+function errorColumn(error: DbError): string | null {
+  const text = `${error.message ?? ''} ${error.details ?? ''} ${error.hint ?? ''}`
+  const patterns = [
+    /null value in column "([a-z_]+)"/i,
+    /column "?([a-z_]+)"? of relation/i,
+    /could not find the '([a-z_]+)' column/i,
+    /column activity_events\.([a-z_]+) does not exist/i,
+    /column "([a-z_]+)" does not exist/i,
+  ]
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (match) return match[1]
   }
+  return null
 }
 
-/** Record one timeline event. Never throws. */
-export async function recordActivityEvent(client: ActivityClient, input: ActivityEventInput): Promise<void> {
-  await recordActivityEvents(client, [input])
-}
-
-/** Record timeline events in one insert. Never throws. */
-export async function recordActivityEvents(client: ActivityClient, inputs: ActivityEventInput[]): Promise<void> {
-  const usable = inputs.filter((input) => input.leadId)
-  if (!usable.length) return
+async function resolveSavedRowId(client: ActivityClient, input: ActivityEventInput): Promise<string | null> {
+  if (input.savedLeadRowId) return input.savedLeadRowId
   try {
-    const { error } = await client.from('activity_events').insert(usable.map(toRow))
-    if (!error) return
-    if (error.code !== '23503') {
-      console.error('[activity] recording failed', error)
-      return
-    }
-    // FK rejected `leads.id`: retry each event keyed by the saved row
-    // id (`saved_leads.id`), resolved from the lead id and, when the
-    // actor is known, scoped to that user's saved prospect.
-    for (const input of usable) {
-      try {
-        let query = client.from('saved_leads').select('id').eq('lead_id', input.leadId)
-        if (input.actorId) query = query.eq('user_id', input.actorId)
-        const { data: saved } = await query.limit(1).maybeSingle()
-        const savedRowId = (saved as { id?: string } | null)?.id
-        if (!savedRowId || savedRowId === input.leadId) {
-          console.error('[activity] recording failed, no saved row to key by', error)
-          continue
-        }
-        const { error: retryError } = await client.from('activity_events').insert([toRow({ ...input, leadId: savedRowId })])
-        if (retryError) console.error('[activity] recording failed', retryError)
-      } catch (reason) {
-        console.error('[activity] recording failed', reason)
-      }
-    }
-  } catch (reason) {
-    console.error('[activity] recording failed', reason)
+    let query = client.from('saved_leads').select('id').eq('lead_id', input.leadId)
+    if (input.actorId) query = query.eq('user_id', input.actorId)
+    const { data } = await query.limit(1).maybeSingle()
+    return (data as { id?: string } | null)?.id ?? null
+  } catch {
+    return null
   }
+}
+
+const MAX_ATTEMPTS = 7
+
+/**
+ * Record one timeline event, adapting the row shape to whatever the
+ * live table rejects. Never throws; the result says whether it landed.
+ */
+export async function recordActivityEvent(
+  client: ActivityClient,
+  input: ActivityEventInput,
+): Promise<ActivityRecordResult> {
+  if (!input.leadId) return { recorded: false, attempts: 0, error: { message: 'No lead id for activity event.' } }
+  const row = toRow(input, input.leadId)
+  let lastError: DbError = { message: 'Activity recording did not run.' }
+  let triedSavedRowId = false
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let error: DbError | null = null
+    try {
+      const result = await client.from('activity_events').insert([{ ...row }])
+      error = (result.error as DbError | null) ?? null
+    } catch (reason) {
+      error = { message: reason instanceof Error ? reason.message : String(reason) }
+    }
+    if (!error) return { recorded: true, attempts: attempt }
+    lastError = error
+    const code = error.code ?? ''
+    const column = errorColumn(error)
+
+    // FK rejection or a uuid lead_id column fed a place id: key the
+    // event by the saved row id instead (the contact_enrichment /
+    // lead_outcomes convention), once.
+    if ((code === '23503' || code === '22P02') && !triedSavedRowId) {
+      triedSavedRowId = true
+      const savedRowId = await resolveSavedRowId(client, input)
+      if (savedRowId && savedRowId !== row.lead_id) {
+        row.lead_id = savedRowId
+        continue
+      }
+      break
+    }
+    // A NOT NULL column the row does not fill: fill the ones we know.
+    if (code === '23502' && column) {
+      if (column === 'user_id' && input.actorId && row.user_id == null) { row.user_id = input.actorId; continue }
+      if (column === 'workspace_id' && input.workspaceId && row.workspace_id == null) { row.workspace_id = input.workspaceId; continue }
+      if (column === 'created_at' && row.created_at == null) { row.created_at = new Date().toISOString(); continue }
+      if (column === 'details' && row.details == null) { row.details = { summary: input.summary }; continue }
+      break
+    }
+    // A column the live table does not have: drop it and retry.
+    if ((code === '42703' || code === 'PGRST204') && column && column in row) {
+      delete row[column]
+      continue
+    }
+    // A check constraint rejecting the event type (the table predates
+    // most current types): keep the original in details and retry
+    // under a generic type. Migration 202612110003 drops the
+    // constraint so this path disappears once applied.
+    if (code === '23514' && row.event_type !== 'note') {
+      const details = (row.details ?? {}) as Record<string, unknown>
+      row.details = { ...details, original_event_type: row.event_type }
+      row.event_type = 'note'
+      continue
+    }
+    break
+  }
+  const failure = {
+    code: lastError.code,
+    message: lastError.message ?? 'Activity recording failed.',
+    details: lastError.details,
+    hint: lastError.hint,
+  }
+  console.error('[activity] recording failed', { eventType: input.eventType, leadId: input.leadId, ...failure })
+  return { recorded: false, attempts: MAX_ATTEMPTS, error: failure }
+}
+
+/**
+ * Record timeline events. Tries one batch insert first; if the batch
+ * is rejected, falls back to the adaptive per-event writer so one
+ * bad row cannot block the rest. Never throws.
+ */
+export async function recordActivityEvents(
+  client: ActivityClient,
+  inputs: ActivityEventInput[],
+): Promise<ActivityRecordResult> {
+  const usable = inputs.filter((input) => input.leadId)
+  if (!usable.length) return { recorded: true, attempts: 0 }
+  if (usable.length === 1) return recordActivityEvent(client, usable[0])
+  try {
+    const { error } = await client.from('activity_events').insert(usable.map((input) => toRow(input, input.leadId)))
+    if (!error) return { recorded: true, attempts: 1 }
+    console.error('[activity] batch recording rejected, retrying per event', error)
+  } catch (reason) {
+    console.error('[activity] batch recording rejected, retrying per event', reason)
+  }
+  let recorded = true
+  let lastFailure: ActivityRecordResult | undefined
+  for (const input of usable) {
+    const result = await recordActivityEvent(client, input)
+    if (!result.recorded) { recorded = false; lastFailure = result }
+  }
+  return { recorded, attempts: usable.length, error: lastFailure?.error }
+}
+
+/** Warning text routes return when a timeline write did not land. */
+export function activityWarning(result: ActivityRecordResult): string | undefined {
+  if (result.recorded) return undefined
+  const code = result.error?.code ? ` (${result.error.code})` : ''
+  return `The action succeeded, but its activity timeline event could not be recorded${code}. The activity chart may not count it.`
 }
 
 export type ActivityRow = {

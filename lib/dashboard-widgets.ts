@@ -29,6 +29,7 @@ export type DashboardSavedLead = {
   lead_id: string
   company?: string | null
   industry?: string | null
+  updated_at?: string | null
 }
 
 export type DashboardDeal = {
@@ -74,6 +75,13 @@ export function summarizeDashboardWidgets<L extends DashboardSavedLead, D extend
     Number(b.deal?.deal_value ?? 0) - Number(a.deal?.deal_value ?? 0)
   const wonDeals = records.filter((record) => stageOf(record) === 'won').sort(byValueDesc)
   const lostDeals = records.filter((record) => stageOf(record) === 'lost').sort(byValueDesc)
+  // Top open opportunities: highest deal value first, most recently
+  // touched breaking ties (outcome update, else saved-prospect update).
+  const recency = (record: DashboardRecord<L, D>) =>
+    new Date(record.deal?.updated_at ?? record.lead.updated_at ?? 0).getTime() || 0
+  const topOpportunities = [...activeDeals].sort(
+    (a, b) => byValueDesc(a, b) || recency(b) - recency(a),
+  )
   const valuedDeals = records.filter((record) => Number(record.deal?.deal_value ?? 0) > 0)
   const industryCounts = savedLeads.reduce<Record<string, number>>((counts, lead) => {
     const industry = lead.industry?.trim() || 'Other'
@@ -85,6 +93,7 @@ export function summarizeDashboardWidgets<L extends DashboardSavedLead, D extend
     records,
     byStage,
     activeDeals,
+    topOpportunities,
     wonDeals,
     lostDeals,
     valuedDeals,

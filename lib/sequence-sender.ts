@@ -232,6 +232,7 @@ async function sendEmailStep(
     // (which reads activity_events) showed nothing on a sending day.
     await recordActivityEvent(supabase, {
       leadId: enrollment.lead_id,
+      workspaceId: sequence.workspace_id,
       eventType: 'sequence_email_sent',
       summary: `Sequence email sent${lead?.company ? ` to ${lead.company}` : ''} (step ${enrollment.current_step}).`,
       actorId: enrollment.user_id,
@@ -284,6 +285,7 @@ async function createStepTask(
   // sequence task steps count on the dashboard activity chart.
   await recordActivityEvent(supabase, {
     leadId: enrollment.lead_id,
+    workspaceId: sequence.workspace_id,
     eventType: 'task_created',
     summary: `Created task: ${title}`,
     actorId: enrollment.user_id,

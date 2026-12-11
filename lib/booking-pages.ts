@@ -352,6 +352,7 @@ export async function createBooking(
   if (prospectLeadId) {
     await recordActivityEvent(service, {
       leadId: prospectLeadId,
+      workspaceId: page.workspace_id,
       eventType: 'meeting_booked',
       summary: `${typeLabel} booked for ${formatDay(input.date)} at ${input.time} EAT via booking page "${page.title}".`,
       actorId: page.user_id,
@@ -393,14 +394,12 @@ export async function cancelBooking(
   if (error) throw error
   const booking = (data as Booking | null) ?? null
   if (booking?.prospect_lead_id) {
-    await service.from('activity_events').insert({
-      lead_id: booking.prospect_lead_id,
-      event_type: 'meeting_cancelled',
-      details: {
-        summary: `Meeting on ${formatDay(booking.meeting_date)} at ${String(booking.meeting_time).slice(0, 5)} EAT was cancelled; the slot is open again.`,
-        booking_id: booking.id,
-        source: 'booking_page',
-      },
+    await recordActivityEvent(service, {
+      leadId: booking.prospect_lead_id,
+      workspaceId: booking.workspace_id,
+      eventType: 'meeting_cancelled',
+      summary: `Meeting on ${formatDay(booking.meeting_date)} at ${String(booking.meeting_time).slice(0, 5)} EAT was cancelled; the slot is open again.`,
+      details: { booking_id: booking.id, source: 'booking_page' },
     })
   }
   return booking

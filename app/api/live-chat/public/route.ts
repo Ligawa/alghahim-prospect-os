@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { sendResendEmail } from '@/lib/resend'
 import { emitChatEvent } from '@/lib/workflows'
+import { recordActivityEvent } from '@/lib/activity-events'
 import {
   chatAvailability,
   conversationInWorkspace,
@@ -188,10 +189,12 @@ export async function POST(request: Request) {
     { conversation_id: conversation.id, workspace_id: workspaceId, sender: 'system', body: availability.message },
   ])
   if (prospectLeadId) {
-    await service.from('activity_events').insert({
-      lead_id: prospectLeadId,
-      event_type: 'live_chat_started',
-      details: { summary: `Website chat started${validated.name ? ` by ${validated.name}` : ''}.`, source: 'live_chat', conversation_id: conversation.id },
+    await recordActivityEvent(service, {
+      leadId: prospectLeadId,
+      workspaceId,
+      eventType: 'live_chat_started',
+      summary: `Website chat started${validated.name ? ` by ${validated.name}` : ''}.`,
+      details: { source: 'live_chat', conversation_id: conversation.id },
     })
   }
   const { data: members } = await service.from('workspace_members').select('user_id, role').eq('workspace_id', workspaceId)
