@@ -28,6 +28,7 @@ import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 import { birdConfigured, sendBirdSms } from '@/lib/bird'
 import { normalizeKenyanMobile } from '@/lib/phone'
 import { emailBody, emailHeaders } from '@/lib/campaign-sender'
+import { resolveSavedLeadRowId } from '@/lib/contact-enrichment'
 import {
   DAILY_SEQUENCE_EMAIL_CAP,
   assignVariant,
@@ -116,11 +117,19 @@ async function sendEmailStep(
       .eq('id', enrollment.id)
     return 'bounced'
   }
-  const { data: contact } = await supabase
-    .from('contact_enrichment')
-    .select('email, email_verified, contact_name')
-    .eq('lead_id', enrollment.lead_id)
-    .maybeSingle()
+  // Enrolments key by leads.id; contact_enrichment.lead_id is the
+  // saved_leads row id. Resolve it (user-scoped) before reading the
+  // contact. No saved row means no contact: the existing no-email skip
+  // below applies, and task/call steps still reach the prospect.
+  const savedLeadRowId = await resolveSavedLeadRowId(supabase, enrollment.user_id, enrollment.lead_id).catch(() => null)
+  const { data: contact } = savedLeadRowId
+    ? await supabase
+      .from('contact_enrichment')
+      .select('email, email_verified, contact_name')
+      .eq('lead_id', savedLeadRowId)
+      .eq('user_id', enrollment.user_id)
+      .maybeSingle()
+    : { data: null }
   const { data: lead } = await supabase
     .from('leads')
     .select('company, phone, website')

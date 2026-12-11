@@ -8,6 +8,8 @@ import { CsvImport } from '@/components/csv-import'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 
 type Company = {
+  /** saved_leads row id — contact_enrichment.lead_id references this. */
+  id: string
   lead_id: string
   company?: string | null
   industry?: string | null
@@ -18,7 +20,7 @@ type Company = {
   status?: string | null
 }
 
-/** Stored person contacts (contact_enrichment) for the saved companies. */
+/** Stored person contacts; lead_id here is the saved_leads row id. */
 type PersonContact = {
   lead_id: string
   contact_name: string | null
@@ -76,7 +78,7 @@ export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenC
     </section> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {filtered.map((company, index) => {
         const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-violet-100 bg-violet-50/70 dark:border-violet-950 dark:bg-violet-950/20']
-        const contactName = contactNameByLead.get(company.lead_id)
+        const contactName = contactNameByLead.get(company.id)
         return <article key={company.lead_id} className={`rounded-2xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${colors[index % colors.length]}`}>
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-200"><Building2 className="size-5" /></span>

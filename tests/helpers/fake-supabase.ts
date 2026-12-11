@@ -12,7 +12,7 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
     const rows = config.rows ?? []
     const result = () => ({ data: rows, count: config.count ?? rows.length, error: null })
     const chain: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'neq', 'in', 'gte', 'lte', 'order', 'limit']) chain[method] = () => chain
+    for (const method of ['select', 'eq', 'neq', 'in', 'gte', 'lte', 'gt', 'lt', 'order', 'limit', 'or', 'not', 'is', 'range', 'ilike', 'contains']) chain[method] = () => chain
     for (const op of ['insert', 'update', 'upsert'] as const) {
       chain[op] = (payload: unknown) => {
         writes.push({ table, op, payload })
@@ -20,6 +20,7 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
       }
     }
     chain.maybeSingle = () => Promise.resolve({ data: rows[0] ?? null, error: null })
+    chain.single = () => Promise.resolve({ data: rows[0] ?? null, error: null })
     chain.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(result()).then(resolve, reject)
     return chain
   }

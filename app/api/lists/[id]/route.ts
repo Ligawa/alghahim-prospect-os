@@ -40,20 +40,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (leadIds.length) {
       const { data: saved, error: savedError } = await auth.service
         .from('saved_leads')
-        .select('lead_id, company, industry, location, website, phone, emails')
+        .select('id, lead_id, company, industry, location, website, phone, emails')
         .eq('user_id', auth.user.id)
         .in('lead_id', leadIds)
       if (savedError) return listStoreError(savedError, 'List members could not be loaded.')
       for (const row of saved ?? []) byLeadId.set(row.lead_id as string, row as Record<string, unknown>)
 
-      const { data: contacts } = await auth.service
-        .from('contact_enrichment')
-        .select('lead_id, contact_name')
-        .eq('user_id', auth.user.id)
-        .in('lead_id', leadIds)
-      for (const row of contacts ?? []) {
-        if (typeof row.contact_name === 'string' && row.contact_name.trim()) {
-          contactByLeadId.set(row.lead_id as string, row.contact_name.trim())
+      // List members key by leads.id, but contact_enrichment.lead_id is
+      // the saved_leads row id — translate through the saved rows first,
+      // then map each contact name back to its member's lead id.
+      const savedRowIdToLeadId = new Map<string, string>()
+      for (const row of saved ?? []) {
+        if (typeof row.id === 'string') savedRowIdToLeadId.set(row.id, row.lead_id as string)
+      }
+      const savedRowIds = [...savedRowIdToLeadId.keys()]
+      if (savedRowIds.length) {
+        const { data: contacts } = await auth.service
+          .from('contact_enrichment')
+          .select('lead_id, contact_name')
+          .eq('user_id', auth.user.id)
+          .in('lead_id', savedRowIds)
+        for (const row of contacts ?? []) {
+          const memberLeadId = savedRowIdToLeadId.get(row.lead_id as string)
+          if (memberLeadId && typeof row.contact_name === 'string' && row.contact_name.trim()) {
+            contactByLeadId.set(memberLeadId, row.contact_name.trim())
+          }
         }
       }
     }

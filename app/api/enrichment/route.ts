@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
-import { buildContactEnrichmentRow, CONTACT_ENRICHMENT_SELECT } from '@/lib/contact-enrichment'
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { buildContactEnrichmentRow, CONTACT_ENRICHMENT_SELECT, resolveSavedLeadRowId } from '@/lib/contact-enrichment'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -35,18 +33,11 @@ export async function POST(request: Request) {
     // lead_id for place-id prospects / maybeSingle multi-row errors).
     // Workspace authorisation + user_id scoping are the access control.
     stage = 'saved-lead lookup'
-    let savedLeadId: string | null = null
-    if (UUID.test(leadId)) {
-      const byLead = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).limit(1)
-      if (byLead.error) throw byLead.error
-      savedLeadId = byLead.data?.[0]?.lead_id ?? null
-    }
-    if (!savedLeadId) {
-      const byPlace = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('place_id', leadId).limit(1)
-      if (byPlace.error) throw byPlace.error
-      savedLeadId = byPlace.data?.[0]?.lead_id ?? null
-    }
-    if (!savedLeadId) return NextResponse.json({ error: 'Save this prospect to your pipeline before adding a contact.' }, { status: 404 })
+    // The form sends leads.id (or a place id). contact_enrichment.lead_id
+    // is an FK to saved_leads.id, so resolve the saved row id here and
+    // use it for both the existing-contact lookup and the write.
+    const savedLeadRowId = await resolveSavedLeadRowId(auth.service, user.id, leadId)
+    if (!savedLeadRowId) return NextResponse.json({ error: 'Save this prospect to your pipeline before adding a contact.' }, { status: 404 })
 
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : null
     if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
@@ -61,7 +52,7 @@ export async function POST(request: Request) {
     const { data: existingRows, error: existingError } = await auth.service
       .from('contact_enrichment')
       .select('email, contact_name, job_title, phone')
-      .eq('lead_id', savedLeadId)
+      .eq('lead_id', savedLeadRowId)
       .eq('user_id', user.id)
       .limit(1)
     if (existingError) throw existingError
@@ -72,7 +63,7 @@ export async function POST(request: Request) {
     }
 
     const row = buildContactEnrichmentRow({
-      leadId: savedLeadId,
+      savedLeadId: savedLeadRowId,
       userId: user.id,
       contactName: body.contactName,
       jobTitle: body.jobTitle,

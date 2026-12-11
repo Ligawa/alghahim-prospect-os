@@ -1,25 +1,59 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { isUuid } from '@/lib/uuid'
+
 /**
- * Row shape for `contact_enrichment` writes (11 Dec 2026 live failure).
+ * ID convention for `contact_enrichment` (11 Dec 2026 live FK failure).
  *
- * Saving a person contact failed on every attempt ("Unable to save
- * contact details") while reads of the same table worked. The write
- * differed from every proven path in three ways:
- *   1. it went through the user (RLS-bound) client, while the dataset
- *      contact seed — also user-client, also silently failing (Contacts
- *      stayed empty) — suggests RLS blocks authenticated writes here;
- *   2. it included `verified_at`, a column no reader selects and no
- *      migration in this repo defines, so its existence live is
- *      unproven — PostgREST rejects the whole payload if it is absent;
- *   3. it upserted with `onConflict: 'lead_id'`, guessing a unique
- *      constraint shape that is likewise unproven live.
+ * Despite its name, `contact_enrichment.lead_id` is a foreign key to
+ * `saved_leads.id` — the saved-lead ROW id for one user's saved company.
+ * It is NOT `leads.id` (also stored as `saved_leads.lead_id`) and it is
+ * NOT `saved_leads.place_id`.
  *
- * The fix writes through the service client (after workspace
- * authorisation and the saved-lead ownership check), with only columns
- * proven to exist by live reads (dashboard/hunter/detail selects), and
- * insert-or-update by explicit lookup instead of a conflict target.
- * `email_verified` is the gate sequence sending checks; nothing reads
- * a verification timestamp, so none is written.
+ * That distinction is the root cause of the live 23503 failure:
+ * `contact_enrichment_lead_id_fkey` rejected every manual contact save
+ * and every dataset-contact seed because the code wrote `leads.id`.
+ * Every writer and reader must therefore resolve the saved-lead row id
+ * server-side and use that value as `contact_enrichment.lead_id`.
+ * Other tables (outcomes, tasks, lists, sequence/campaign enrolments)
+ * continue to key by `leads.id`; do not change those joins.
+ *
+ * Writes also go through the service client after workspace
+ * authorisation and the saved-lead ownership check: user-client writes
+ * to this table fail live (RLS), only columns proven by live reads are
+ * written, and insert-or-update is done by explicit lookup rather than
+ * an unproven upsert conflict target. `email_verified` is the gate
+ * sequence sending checks; no verification timestamp is written because
+ * nothing reads one and no migration in this repo defines it.
  */
+
+/**
+ * Resolve the `saved_leads.id` row id that `contact_enrichment.lead_id`
+ * must contain, from the identity a client/enrolment legitimately holds:
+ * `leads.id`, a place id, or (defensively) the saved row id itself.
+ * The lookup is always scoped to the owning user. Returns null when the
+ * user has not saved that prospect; throws on a database error so API
+ * callers can name the failing stage.
+ */
+export async function resolveSavedLeadRowId(
+  client: Pick<SupabaseClient, 'from'>,
+  userId: string,
+  identity: string,
+): Promise<string | null> {
+  const columns = isUuid(identity) ? ['lead_id', 'id', 'place_id'] : ['place_id']
+  for (const column of columns) {
+    const { data, error } = await client
+      .from('saved_leads')
+      .select('id')
+      .eq('user_id', userId)
+      .eq(column, identity)
+      .limit(1)
+    if (error) throw error
+    const row = Array.isArray(data) ? data[0] : data
+    if (row && typeof row.id === 'string' && row.id) return row.id
+  }
+  return null
+}
+
 export type ContactEnrichmentRow = {
   lead_id: string
   user_id: string
@@ -33,7 +67,8 @@ export type ContactEnrichmentRow = {
 }
 
 export type ContactEnrichmentInput = {
-  leadId: string
+  /** `saved_leads.id` — see the ID convention above. Never `leads.id`. */
+  savedLeadId: string
   userId: string
   contactName?: unknown
   jobTitle?: unknown
@@ -49,7 +84,8 @@ const optionalText = (value: unknown, limit: number): string | null =>
 
 export function buildContactEnrichmentRow(input: ContactEnrichmentInput, now: string): ContactEnrichmentRow {
   return {
-    lead_id: input.leadId,
+    // FK target is saved_leads.id, despite the column name.
+    lead_id: input.savedLeadId,
     user_id: input.userId,
     contact_name: optionalText(input.contactName, 120),
     job_title: optionalText(input.jobTitle, 120),

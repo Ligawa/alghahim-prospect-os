@@ -17,6 +17,8 @@ function ScoreBreakdown({ breakdown }: { breakdown: LeadScoreBreakdown }) {
 }
 
 type Contact = {
+  /** saved_leads row id — contact_enrichment.lead_id references this. */
+  id: string
   lead_id: string
   company?: string | null
   industry?: string | null
@@ -78,7 +80,7 @@ export function CrmWorkspace({
 }: {
   workspaceId: string
   contacts: Contact[]
-  /** Stored person contacts (contact_enrichment): primary name per saved lead. */
+  /** Stored person contacts; lead_id is the saved_leads row id. */
   personContacts?: { lead_id: string; contact_name: string | null }[]
   deals: Deal[]
   onRefresh: () => Promise<void>
@@ -237,7 +239,7 @@ export function CrmWorkspace({
                 <button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="w-full text-left">
                   <p className="line-clamp-2 text-sm font-medium hover:text-primary">{record.contact.company ?? 'Unnamed contact'}</p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}{record.contact.location ? ` · ${record.contact.location}` : ''}</p>
-                  {contactNameByLead.get(record.contact.lead_id) && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactNameByLead.get(record.contact.lead_id)}</span></p>}
+                  {contactNameByLead.get(record.contact.id) && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactNameByLead.get(record.contact.id)}</span></p>}
                   {scores.has(record.contact.lead_id) && <div className="mt-1 text-xs text-muted-foreground">Lead score: <span className="font-medium text-foreground">{scores.get(record.contact.lead_id)?.score}/100</span><ScoreBreakdown breakdown={scores.get(record.contact.lead_id)?.breakdown ?? []} /></div>}
                 </button>
                 {record.contact.emails?.length ? <CopyEmail email={record.contact.emails[0]} className="mt-1.5" /> : <p className="mt-1.5 text-xs text-muted-foreground">No email listed</p>}

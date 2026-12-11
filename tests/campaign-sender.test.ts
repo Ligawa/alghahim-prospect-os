@@ -26,7 +26,7 @@ const future = new Date(Date.now() + 10 * 86400000).toISOString()
 const enrollment = (channel: 'sms' | 'email') => ({
   id: 'enr-1',
   user_id: 'user-1',
-  lead_id: 'lead-1',
+  lead_id: '11111111-1111-4111-8111-111111111111',
   campaign_id: 'camp-1',
   current_step: 1,
   campaigns: { status: 'active', workspace_id: 'ws-1', channel },
@@ -35,7 +35,13 @@ const step = { step_order: 1, delay_days: 2, subject: 'Hello', body: 'Quick ques
 const subscription = (plan: string) => ({ workspace_subscriptions: { rows: [{ plan, status: 'active', current_period_end: future }] } })
 
 function run(tables: Parameters<typeof fakeSupabase>[0]) {
-  const fake = fakeSupabase(tables)
+  // Enrolments key by leads.id; the contact reader resolves the
+  // saved_leads row id first, so every run has that saved row unless a
+  // test overrides it.
+  const fake = fakeSupabase({
+    saved_leads: { rows: [{ id: 'saved-row-1', lead_id: '11111111-1111-4111-8111-111111111111', user_id: 'user-1' }] },
+    ...tables,
+  })
   return { fake, result: processDueEnrollments(fake.client as unknown as Service) }
 }
 
@@ -70,7 +76,7 @@ describe('SMS plan limits', () => {
     const { fake, result } = run({
       campaign_enrollments: { rows: [enrollment('sms')] },
       campaign_steps: { rows: [step] },
-      contact_enrichment: { rows: [{ phone: '0712345678' }] },
+      contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '0712345678' }] },
       sms_messages: { count: 1999 },
       ...subscription('growth'),
     })
@@ -84,7 +90,7 @@ describe('SMS plan limits', () => {
     const { result } = run({
       campaign_enrollments: { rows: [enrollment('sms'), second] },
       campaign_steps: { rows: [step] },
-      contact_enrichment: { rows: [{ phone: '0712345678' }] },
+      contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '0712345678' }] },
       sms_messages: { count: 1999 },
       ...subscription('growth'),
     })
@@ -96,7 +102,7 @@ describe('SMS plan limits', () => {
     const { result } = run({
       campaign_enrollments: { rows: [enrollment('email')] },
       campaign_steps: { rows: [step] },
-      contact_enrichment: { rows: [{ email: 'lead@example.com', email_verified: true }] },
+      contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', email: 'lead@example.com', email_verified: true }] },
       workspace_smtp_settings: { rows: [{ host: 'smtp.example.com', port: 587, username: 'u', password_encrypted: 'x', encryption: 'starttls', from_name: 'Sales', from_email: 'sales@example.com' }] },
     })
     expect(await result).toMatchObject({ sent: 1, smsBlocked: 0 })
@@ -118,20 +124,20 @@ describe('SMS opt-out', () => {
   })
 
   it('appends the opt-out notice to every SMS', async () => {
-    const { result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ phone: '0712345678' }] }, ...subscription('growth') })
+    const { result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '0712345678' }] }, ...subscription('growth') })
     await result
     expect(sendBirdSms.mock.calls[0][1]).toContain('Reply STOP to opt out.')
   })
 
   it('does not duplicate the opt-out notice when the message already has one', async () => {
     const withStop = { ...step, body: 'Offer ends Friday. Text STOP to unsubscribe.' }
-    const { result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [withStop] }, contact_enrichment: { rows: [{ phone: '0712345678' }] }, ...subscription('growth') })
+    const { result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [withStop] }, contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '0712345678' }] }, ...subscription('growth') })
     await result
     expect(sendBirdSms.mock.calls[0][1]).toBe(withStop.body)
   })
 
   it('refuses non-Kenyan numbers and marks the contact invalid', async () => {
-    const { fake, result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ phone: '+14155550123' }] }, ...subscription('growth') })
+    const { fake, result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '+14155550123' }] }, ...subscription('growth') })
     expect(await result).toMatchObject({ smsSent: 0 })
     expect(sendBirdSms).not.toHaveBeenCalled()
     expect(fake.writesTo('contact_preferences', 'upsert')[0].payload).toMatchObject({ sms_status: 'invalid' })
@@ -146,7 +152,7 @@ describe('email opt-out', () => {
       campaign_enrollments: { rows: [enrollment('email')] },
       campaign_steps: { rows: [step] },
       contact_preferences: { rows: [{ email_status }] },
-      contact_enrichment: { rows: [{ email: 'lead@example.com', email_verified: true }] },
+      contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', email: 'lead@example.com', email_verified: true }] },
       workspace_smtp_settings: { rows: [smtp] },
     })
     expect(await result).toMatchObject({ sent: 0 })
@@ -155,19 +161,31 @@ describe('email opt-out', () => {
   })
 
   it('does not email an unverified address', async () => {
-    const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ email: 'lead@example.com', email_verified: false }] }, workspace_smtp_settings: { rows: [smtp] } })
+    const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', email: 'lead@example.com', email_verified: false }] }, workspace_smtp_settings: { rows: [smtp] } })
     expect(await result).toMatchObject({ sent: 0 })
     expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('does not email when the workspace has no SMTP settings', async () => {
-    const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ email: 'lead@example.com', email_verified: true }] } })
+    const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', email: 'lead@example.com', email_verified: true }] } })
+    expect(await result).toMatchObject({ sent: 0 })
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('does not email when there is no saved row to resolve the contact from', async () => {
+    const { result } = run({
+      campaign_enrollments: { rows: [enrollment('email')] },
+      campaign_steps: { rows: [step] },
+      saved_leads: { rows: [] },
+      contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', email: 'lead@example.com', email_verified: true }] },
+      workspace_smtp_settings: { rows: [smtp] },
+    })
     expect(await result).toMatchObject({ sent: 0 })
     expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('includes an unsubscribe mechanism in outgoing email (required by CAN-SPAM, GDPR and Gmail bulk-sender rules)', async () => {
-    const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ email: 'lead@example.com', email_verified: true }] }, workspace_smtp_settings: { rows: [smtp] } })
+    const { result } = run({ campaign_enrollments: { rows: [enrollment('email')] }, campaign_steps: { rows: [step] }, contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', email: 'lead@example.com', email_verified: true }] }, workspace_smtp_settings: { rows: [smtp] } })
     await result
     const message = sendMail.mock.calls[0][0] as { text: string; headers?: Record<string, string> }
     const hasLink = /unsubscribe/i.test(message.text)

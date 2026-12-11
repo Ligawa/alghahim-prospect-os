@@ -135,8 +135,9 @@ describe('list ownership (route level)', () => {
         rows: [{ id: 'list-1', user_id: 'user-1', name: 'Nairobi schools — pilot', description: 'Pilot outreach', workspace_id: WORKSPACE_ID, created_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-10T00:00:00Z' }],
       },
       prospect_list_members: { rows: [{ list_id: 'list-1', lead_id: 'lead-1', added_at: '2026-12-10T01:00:00Z' }] },
-      saved_leads: { rows: [{ lead_id: 'lead-1', company: 'Kisumu Boys High School', industry: 'Education', location: 'Kisumu', website: null, phone: '+254700000000', emails: ['info@kisumuboys.ac.ke'] }] },
-      contact_enrichment: { rows: [] },
+      saved_leads: { rows: [{ id: 'saved-row-1', lead_id: 'lead-1', company: 'Kisumu Boys High School', industry: 'Education', location: 'Kisumu', website: null, phone: '+254700000000', emails: ['info@kisumuboys.ac.ke'] }] },
+      // contact_enrichment.lead_id is the saved_leads row id, not lead-1.
+      contact_enrichment: { rows: [{ lead_id: 'saved-row-1', contact_name: 'Anne Kiragu' }] },
     })
     authorizeAs('user-1', client)
 
@@ -146,6 +147,7 @@ describe('list ownership (route level)', () => {
     expect(body.list.name).toBe('Nairobi schools — pilot')
     expect(body.members).toHaveLength(1)
     expect(body.members[0].company).toBe('Kisumu Boys High School')
+    expect(body.members[0].contactName).toBe('Anne Kiragu')
   })
 
   it('refuses to add a member to a list owned by someone else', async () => {
