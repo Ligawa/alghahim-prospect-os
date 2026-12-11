@@ -16,8 +16,11 @@ export function SiteFooter() {
         <div className="flex flex-wrap gap-12 text-sm">
           <div className="flex flex-col gap-2">
             <p className="font-medium text-foreground">Product</p>
+            <Link href="/#dataset" className="text-muted-foreground hover:text-foreground">Dataset</Link>
+            <Link href="/#workflow" className="text-muted-foreground hover:text-foreground">How it works</Link>
             <Link href="/#features" className="text-muted-foreground hover:text-foreground">Features</Link>
             <Link href="/pricing" className="text-muted-foreground hover:text-foreground">Pricing</Link>
+            <Link href="/#faq" className="text-muted-foreground hover:text-foreground">FAQ</Link>
             <Link href="/login" className="text-muted-foreground hover:text-foreground">Sign in</Link>
           </div>
           <div className="flex flex-col gap-2">
@@ -30,6 +33,7 @@ export function SiteFooter() {
             <Link href="/privacy" className="text-muted-foreground hover:text-foreground">Privacy Policy</Link>
             <Link href="/terms" className="text-muted-foreground hover:text-foreground">Terms &amp; Conditions</Link>
             <a href="mailto:info@alghahim.co.ke" className="text-muted-foreground hover:text-foreground">info@alghahim.co.ke</a>
+            <a href="https://wa.me/254716319763" className="text-muted-foreground hover:text-foreground">WhatsApp +254 716 319 763</a>
           </div>
         </div>
       </div>

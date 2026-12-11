@@ -2,10 +2,11 @@ import Link from 'next/link'
 import { ThemeToggle } from '@/components/theme-toggle'
 
 const navLinks = [
+  { href: '/#dataset', label: 'Dataset' },
+  { href: '/#workflow', label: 'How it works' },
   { href: '/#features', label: 'Features' },
-  { href: '/#how-it-works', label: 'How it works' },
   { href: '/pricing', label: 'Pricing' },
-  { href: '/contact', label: 'Contact sales' },
+  { href: '/#faq', label: 'FAQ' },
 ]
 
 export function SiteHeader() {
