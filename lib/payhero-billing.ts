@@ -7,7 +7,11 @@ import {
   parsePayHeroCallback, payHeroFeeForAmount, sameKenyanPhone, toPayHeroPhone, type PayHeroCallback,
 } from '@/lib/payhero'
 import { sendResendEmail } from '@/lib/resend'
-import { recordAuditEvent } from '@/lib/audit'
+import { recordAdminAuditLog, recordAuditEvent } from '@/lib/audit'
+import { ADMIN_EMAIL, isAdminEmail } from '@/lib/admin-identity'
+
+export const ADMIN_TEST_PAYMENT_AMOUNT = 1
+export const ADMIN_TEST_PAYMENT_PURPOSE = 'admin_test_payment'
 
 type Service = SupabaseClient
 type Env = Record<string, string | undefined>
@@ -88,6 +92,8 @@ export type CheckoutInput = {
   phoneNumber: string
   origin: string
   period?: BillingPeriod
+  /** Super-admin-only KES 1 live checkout test; forces Starter for 30 days. */
+  testPayment?: boolean
 }
 
 export type CheckoutResult = {
@@ -102,6 +108,7 @@ export type CheckoutResult = {
   periodEnd: string
   purpose: string
   scheduled?: boolean
+  testPayment?: boolean
 }
 
 /**
@@ -117,6 +124,11 @@ export async function startPayHeroCheckout(
   const env = options.env ?? process.env
   const config = getPayHeroConfig(env)
   if (!config.enabled) throw new PayHeroError('M-Pesa billing is not switched on yet.', 403)
+  const testPayment = Boolean(input.testPayment)
+  if (testPayment && !isAdminEmail(input.userEmail)) {
+    throw new PayHeroError('The KES 1 test payment is restricted to the super-admin account.', 403)
+  }
+  const plan: PlanKey = testPayment ? 'starter' : input.plan
   const phone = toPayHeroPhone(input.phoneNumber)
   if (!phone) throw new PayHeroError('Enter a valid Kenyan M-Pesa number, for example 0712 345 678.', 400)
   const now = options.now ?? new Date()
@@ -139,27 +151,29 @@ export async function startPayHeroCheckout(
 
   const subscription = await getSubscriptionRow(service, input.workspaceId)
   const resolved = resolveSubscription(subscription, now)
-  const period: BillingPeriod = input.period === 'annual' ? 'annual' : 'monthly'
+  const period: BillingPeriod = testPayment ? 'monthly' : input.period === 'annual' ? 'annual' : 'monthly'
   const PLAN_RANK: PlanKey[] = ['starter', 'growth', 'professional']
-  const isDowngrade = Boolean(subscription && isPlanKey(subscription.plan) && PLAN_RANK.indexOf(input.plan) < PLAN_RANK.indexOf(subscription.plan as PlanKey) && resolved.state === 'active' && subscription.current_period_end && new Date(subscription.current_period_end) > now)
+  const isDowngrade = !testPayment && Boolean(subscription && isPlanKey(subscription.plan) && PLAN_RANK.indexOf(plan) < PLAN_RANK.indexOf(subscription.plan as PlanKey) && resolved.state === 'active' && subscription.current_period_end && new Date(subscription.current_period_end) > now)
   if (isDowngrade && subscription?.current_period_end) {
     // Downgrades take effect at period end; no charge now, current plan
     // and limits continue until then. Reconcile applies pending_plan.
-    await service.from('workspace_subscriptions').update({ pending_plan: input.plan, pending_plan_at: subscription.current_period_end, updated_at: now.toISOString() }).eq('workspace_id', input.workspaceId)
-    await recordAuditEvent(service, { workspaceId: input.workspaceId, actorId: input.userId, eventType: 'billing_downgrade_scheduled', metadata: { from: subscription.plan, to: input.plan, effectiveAt: subscription.current_period_end } })
+    await service.from('workspace_subscriptions').update({ pending_plan: plan, pending_plan_at: subscription.current_period_end, updated_at: now.toISOString() }).eq('workspace_id', input.workspaceId)
+    await recordAuditEvent(service, { workspaceId: input.workspaceId, actorId: input.userId, eventType: 'billing_downgrade_scheduled', metadata: { from: subscription.plan, to: plan, effectiveAt: subscription.current_period_end } })
     return { reference: '', status: 'scheduled', amount: 0, baseAmount: 0, discountPercent: 0, foundingOffer: false, maskedPhone: maskPhone(phone), periodStart: subscription.current_period_end, periodEnd: subscription.current_period_end, purpose: 'downgrade', scheduled: true }
   }
   const currentPeriodEnd = subscription?.current_period_end ? new Date(subscription.current_period_end) : null
-  const isRenewal = Boolean(subscription && subscription.plan === input.plan && currentPeriodEnd && currentPeriodEnd > now && resolved.state === 'active')
+  const isRenewal = !testPayment && Boolean(subscription && subscription.plan === plan && currentPeriodEnd && currentPeriodEnd > now && resolved.state === 'active')
   const periodStart = isRenewal && currentPeriodEnd ? currentPeriodEnd : now
   const periodEnd = addDays(periodStart, period === 'annual' ? BILLING_CONFIG.annualDays : BILLING_CONFIG.cycleDays)
-  const purpose = isRenewal ? 'renewal' : resolved.state === 'read_only' || resolved.state === 'grace' ? 'reactivation' : subscription && subscription.plan !== input.plan && resolved.tier !== 'free' ? 'upgrade' : 'subscription'
+  const purpose = testPayment ? ADMIN_TEST_PAYMENT_PURPOSE : isRenewal ? 'renewal' : resolved.state === 'read_only' || resolved.state === 'grace' ? 'reactivation' : subscription && subscription.plan !== plan && resolved.tier !== 'free' ? 'upgrade' : 'subscription'
 
-  const founding = await foundingEligible(service, input.workspaceId)
+  const founding = testPayment ? false : await foundingEligible(service, input.workspaceId)
   const foundingPaymentsMade = founding
     ? (await service.from('billing_transactions').select('id', { count: 'exact', head: true }).eq('workspace_id', input.workspaceId).eq('provider', 'payhero').eq('founding_offer', true).eq('status', 'success')).count ?? 0
     : 0
-  const price = planPriceFor(input.plan, { founding, foundingPaymentsMade, period })
+  const price = testPayment
+    ? { amount: ADMIN_TEST_PAYMENT_AMOUNT, baseAmount: PLANS.starter.monthlyPrice, discountPercent: 0 }
+    : planPriceFor(plan, { founding, foundingPaymentsMade, period })
 
   const reference = `pos-ph-${randomUUID()}`
   const expiresAt = new Date(now.getTime() + BILLING_CONFIG.intentExpiryMinutes * 60_000)
@@ -167,7 +181,7 @@ export async function startPayHeroCheckout(
     reference,
     workspace_id: input.workspaceId,
     user_id: input.userId,
-    plan: input.plan,
+    plan,
     amount: toSubunit(price.amount),
     currency: BILLING_CURRENCY,
     status: 'pending',
@@ -189,14 +203,32 @@ export async function startPayHeroCheckout(
       { env, fetchImpl: options.fetchImpl },
     )
     await service.from('billing_transactions').update({ provider_reference: stk.reference, checkout_request_id: stk.checkoutRequestId, updated_at: now.toISOString() }).eq('reference', reference)
-    await recordAuditEvent(service, { workspaceId: input.workspaceId, actorId: input.userId, eventType: 'billing_checkout_started', metadata: { provider: 'payhero', plan: input.plan, reference, amount: price.amount, purpose } })
+    await recordAuditEvent(service, { workspaceId: input.workspaceId, actorId: input.userId, eventType: 'billing_checkout_started', metadata: { provider: 'payhero', plan, reference, amount: price.amount, purpose, testPayment } })
+    if (testPayment) {
+      await recordAdminAuditLog(service, {
+        actorEmail: input.userEmail ?? ADMIN_EMAIL,
+        workspaceId: input.workspaceId,
+        action: 'admin_test_payment_started',
+        detail: `KES ${ADMIN_TEST_PAYMENT_AMOUNT} PayHero test prompt sent; Starter activates for 30 days on verified payment.`,
+        metadata: { reference, providerReference: stk.reference, amount: price.amount, currency: BILLING_CURRENCY, plan, purpose, maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
+      })
+    }
     return {
       reference, status: 'pending', amount: price.amount, baseAmount: price.baseAmount,
       discountPercent: price.discountPercent, foundingOffer: founding && price.discountPercent > 0,
-      maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), purpose,
+      maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), purpose, testPayment,
     }
   } catch (error) {
     await service.from('billing_transactions').update({ status: 'init_failed', failure_reason: error instanceof Error ? error.message : 'STK push failed', updated_at: now.toISOString() }).eq('reference', reference)
+    if (testPayment) {
+      await recordAdminAuditLog(service, {
+        actorEmail: input.userEmail ?? ADMIN_EMAIL,
+        workspaceId: input.workspaceId,
+        action: 'admin_test_payment_prompt_failed',
+        detail: error instanceof Error ? error.message : 'STK push failed',
+        metadata: { reference, amount: price.amount, currency: BILLING_CURRENCY, plan, purpose, maskedPhone: maskPhone(phone) },
+      })
+    }
     throw error
   }
 }
@@ -215,6 +247,7 @@ async function sendReceiptEmail(service: Service, intent: PaymentIntent, mpesaRe
     const amount = fromSubunit(intent.amount)
     const periodEndText = new Date(periodEnd).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
     const lines = [
+      ...(intent.purpose === ADMIN_TEST_PAYMENT_PURPOSE ? ['Test payment: admin-only KES 1 live checkout test'] : []),
       `Plan: ${plan?.name ?? intent.plan}`,
       `Amount paid: ${formatKes(amount)}`,
       ...(mpesaReceipt ? [`M-Pesa receipt: ${mpesaReceipt}`] : []),
@@ -330,6 +363,11 @@ export async function verifyAndActivatePayHeroIntent(
     .eq('founding_offer', true)
     .eq('status', 'success')
 
+  const testPayment = row.purpose === ADMIN_TEST_PAYMENT_PURPOSE
+  const { data: existingSubscription } = testPayment
+    ? await service.from('workspace_subscriptions').select('founding_offer, price_lock_until').eq('workspace_id', row.workspace_id).maybeSingle()
+    : { data: null }
+
   await service.from('workspace_subscriptions').upsert({
     workspace_id: row.workspace_id,
     plan: row.plan,
@@ -340,9 +378,14 @@ export async function verifyAndActivatePayHeroIntent(
     current_period_end: periodEnd.toISOString(),
     grace_ends_at: null,
     trial_ends_at: null,
-    founding_offer: Boolean(row.founding_offer),
+    founding_offer: Boolean(row.founding_offer || existingSubscription?.founding_offer),
     founding_payments_made: foundingPaymentsMade ?? 0,
-    ...(row.founding_offer ? { price_lock_until: addMonths(now, BILLING_CONFIG.founding.priceLockMonths).toISOString() } : {}),
+    ...(row.founding_offer
+      ? { price_lock_until: addMonths(now, BILLING_CONFIG.founding.priceLockMonths).toISOString() }
+      : existingSubscription?.price_lock_until
+        ? { price_lock_until: existingSubscription.price_lock_until }
+        : {}),
+    ...(testPayment ? { billing_period: 'monthly', pending_plan: null, pending_plan_at: null, suspended_at: null } : {}),
     last_reference: reference,
     last_payment_at: now.toISOString(),
     updated_at: now.toISOString(),
@@ -355,7 +398,17 @@ export async function verifyAndActivatePayHeroIntent(
       await service.auth?.admin?.updateUserById(membership.user_id, { app_metadata: { ...accountUser.app_metadata, payment_status: 'paid', paid_plan: row.plan, paid_at: now.toISOString() } })
     }
   }
-  await recordAuditEvent(service, { workspaceId: row.workspace_id, actorId: row.user_id ?? membership?.user_id ?? row.workspace_id, eventType: 'billing_payment_confirmed', metadata: { provider: 'payhero', plan: row.plan, reference, amount: expectedKes } })
+  await recordAuditEvent(service, { workspaceId: row.workspace_id, actorId: row.user_id ?? membership?.user_id ?? row.workspace_id, eventType: 'billing_payment_confirmed', metadata: { provider: 'payhero', plan: row.plan, reference, amount: expectedKes, purpose: row.purpose ?? null, testPayment } })
+  if (testPayment) {
+    const actor = row.user_id ? await getAuthUser(service, row.user_id) : null
+    await recordAdminAuditLog(service, {
+      actorEmail: actor?.email ?? ADMIN_EMAIL,
+      workspaceId: row.workspace_id,
+      action: 'admin_test_payment_completed',
+      detail: `KES ${ADMIN_TEST_PAYMENT_AMOUNT} PayHero test payment verified; Starter active for 30 days until ${periodEnd.toISOString()}.`,
+      metadata: { reference, amount: expectedKes, currency: BILLING_CURRENCY, plan: row.plan, purpose: row.purpose, mpesaReceipt, maskedPhone: maskPhone(row.phone_number), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
+    })
+  }
   await sendReceiptEmail(service, row, mpesaReceipt, periodEnd.toISOString())
   return { ok: true, status: 'success', workspaceId: row.workspace_id, plan: row.plan as PlanKey, periodEnd: periodEnd.toISOString() }
 }

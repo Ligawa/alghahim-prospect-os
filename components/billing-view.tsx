@@ -12,13 +12,14 @@ type Subscription = {
   graceEndsAt?: string | null; trialEndsAt?: string | null; provider?: string | null
   billingPhoneMasked?: string | null; foundingOffer?: boolean; priceLockUntil?: string | null; manageable: boolean
 }
-type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string; provider?: string | null; mpesa_receipt?: string | null; period_end?: string | null }
+type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string; provider?: string | null; mpesa_receipt?: string | null; period_end?: string | null; purpose?: string | null }
 type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; contacts?: number | null; sequences?: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
 type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts?: number; sequences?: number; workspaces: number }
 type BillingData = {
   configured: boolean
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
   webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean
+  adminTestPayment?: { available: boolean; amount?: number; plan?: string; days?: number }
   plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
   billingConfig?: { pilotDays: number; graceDays: number; softWarnPercent: number; founding: { discountPercent: number; discountMonths: number; priceLockMonths: number; slotsLeft: number; eligible: boolean } }
   pilot?: { available: boolean; days: number }
@@ -95,6 +96,8 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [phone, setPhone] = useState('')
+  const [testPhone, setTestPhone] = useState('')
+  const [startingTestPayment, setStartingTestPayment] = useState(false)
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
   const [paymentMessage, setPaymentMessage] = useState('')
   const [actionError, setActionError] = useState('')
@@ -178,6 +181,27 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       setActionError(reason instanceof Error ? reason.message : 'Could not send the M-Pesa prompt.')
     } finally {
       setPendingPlan(null)
+    }
+  }
+
+  async function startAdminTestPayment() {
+    if (!workspaceId || !data?.adminTestPayment?.available) return
+    setStartingTestPayment(true)
+    setActionError('')
+    setPaymentMessage('')
+    try {
+      const response = await fetch('/api/billing/payhero/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, plan: 'starter', period: 'monthly', phoneNumber: testPhone, testPayment: true }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      setPendingPayment({ reference: body.reference, amount: body.amount, maskedPhone: body.maskedPhone, planName: 'Starter test payment' })
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not send the KES 1 test prompt.')
+    } finally {
+      setStartingTestPayment(false)
     }
   }
 
@@ -330,6 +354,38 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         </ul>
       </section>
 
+      {payHeroEnabled && data.adminTestPayment?.available && (
+        <section aria-labelledby="admin-test-payment" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
+          <p className="font-mono text-xs uppercase tracking-[0.2em] text-amber-700 dark:text-amber-300">Super-admin only</p>
+          <h3 id="admin-test-payment" className="mt-2 text-lg font-semibold">Test payment — KES {data.adminTestPayment.amount ?? 1}</h3>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Sends a real PayHero M-Pesa prompt for exactly KES {data.adminTestPayment.amount ?? 1}. On verified payment, this workspace activates on Starter for {data.adminTestPayment.days ?? 30} days. The transaction and audit log are marked as an admin test; normal plan prices are unchanged.
+          </p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="block w-full max-w-sm text-sm font-medium">
+              M-Pesa phone number
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="0712 345 678"
+                value={testPhone}
+                onChange={(event) => setTestPhone(event.target.value)}
+                className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3"
+              />
+            </label>
+            <Button
+              onClick={startAdminTestPayment}
+              disabled={!data.canManage || !data.payhero?.configured || startingTestPayment || pendingPlan !== null || Boolean(pendingPayment) || testPhone.trim().length < 9}
+            >
+              {startingTestPayment && <Loader2 className="size-4 animate-spin" />}
+              Send KES {data.adminTestPayment.amount ?? 1} test prompt
+            </Button>
+          </div>
+          {!data.canManage && <p className="mt-3 text-sm text-muted-foreground">Only the Workspace Owner/Admin can run this test in this workspace.</p>}
+        </section>
+      )}
+
       <div className="flex items-center gap-2" role="group" aria-label="Billing period">
         {([['monthly', 'Every 30 days'], ['annual', 'Annual — 2 months free']] as const).map(([value, label]) => (
           <button key={value} type="button" aria-pressed={billingPeriod === value} onClick={() => setBillingPeriod(value)} className={`rounded-full border px-4 py-2 text-sm font-medium ${billingPeriod === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:bg-muted'}`}>{label}</button>
@@ -428,7 +484,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
           <ul className="mt-4 divide-y divide-border">
             {data.transactions.map((transaction) => (
               <li key={transaction.reference} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                <span className="font-medium capitalize">{transaction.plan}</span>
+                <span className="font-medium capitalize">{transaction.plan}{transaction.purpose === 'admin_test_payment' && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium normal-case text-amber-700 dark:text-amber-300">Admin test</span>}</span>
                 <span className="text-muted-foreground">{formatDate(transaction.created_at)}</span>
                 <span>{formatMoney(transaction.amount / 100, transaction.currency)}</span>
                 <span className="text-muted-foreground">{transaction.provider === 'payhero' ? `M-Pesa${transaction.mpesa_receipt ? ` · ${transaction.mpesa_receipt}` : ''}` : 'Paystack'}</span>
