@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { serverSecret } from '@/lib/server-secret'
 
 /**
  * Per-user Outlook Calendar connect (Wilson, 11 Dec 2026).
@@ -33,18 +34,18 @@ export function outlookAuthUrl(input: { clientId: string; origin: string; state:
   return `${OUTLOOK_AUTH_URL}?${params}`
 }
 
-const stateKey = crypto.createHash('sha256')
-  .update(`outlook-state:${process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key'}`).digest()
+const stateKey = () => crypto.createHash('sha256')
+  .update(`outlook-state:${serverSecret()}`).digest()
 export type OutlookState = { w: string; u: string; p: 'outlook'; exp: number; n: string }
 export function signOutlookState(payload: { w: string; u: string }) {
   const body = Buffer.from(JSON.stringify({ ...payload, p: 'outlook', exp: Date.now() + 10 * 60 * 1000, n: crypto.randomBytes(8).toString('hex') })).toString('base64url')
-  return `${body}.${crypto.createHmac('sha256', stateKey).update(body).digest('base64url')}`
+  return `${body}.${crypto.createHmac('sha256', stateKey()).update(body).digest('base64url')}`
 }
 export function verifyOutlookState(value: string | null): OutlookState | null {
   if (!value) return null
   const [body, signature] = value.split('.')
   if (!body || !signature) return null
-  const expected = crypto.createHmac('sha256', stateKey).update(body).digest()
+  const expected = crypto.createHmac('sha256', stateKey()).update(body).digest()
   const actual = Buffer.from(signature, 'base64url')
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null
   try {

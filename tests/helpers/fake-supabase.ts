@@ -16,6 +16,12 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
     for (const op of ['insert', 'update', 'upsert'] as const) {
       chain[op] = (payload: unknown) => {
         writes.push({ table, op, payload })
+        // Simulate the billing_webhook_events primary key so replay
+        // (claim-first insert) tests see a duplicate-key error.
+        const key = (payload as { event_key?: string } | null)?.event_key
+        if (op === 'insert' && key && rows.some((row) => (row as { event_key?: string }).event_key === key)) {
+          chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'duplicate key' } }).then(resolve)
+        }
         return chain
       }
     }

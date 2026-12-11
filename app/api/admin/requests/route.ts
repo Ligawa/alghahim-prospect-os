@@ -5,7 +5,7 @@ import { recordAuditEvent } from '@/lib/audit'
 const MEETING_STATUSES = ['confirmed', 'completed', 'cancelled']
 
 export async function GET() {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('requests')
   if ('error' in auth) return auth.error
   const [meetings, inquiries, formSubmissions] = await Promise.all([
     auth.service.from('meeting_requests').select('id, starts_at, duration_minutes, meeting_type, name, email, phone, company, notes, caller_timezone, status, source, email_status, created_at').order('starts_at', { ascending: false }).limit(200),
@@ -16,7 +16,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('requests')
   if ('error' in auth) return auth.error
   const body = await request.json().catch(() => ({}))
   const id = String(body.id ?? '')

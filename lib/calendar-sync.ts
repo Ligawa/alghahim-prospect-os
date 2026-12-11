@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { serverSecret } from '@/lib/server-secret'
 /**
  * Calendar sync helpers (Wilson, 11 Dec 2026): busy-interval maths and
  * iCal feed parsing shared by Google, Outlook and iCal subscriptions.
@@ -130,17 +131,17 @@ export function validateIcalFeedUrl(raw: unknown): { ok: true; url: string } | {
 }
 
 /* ---------------- iCal export (subscribe to Prospect OS) ---------------- */
-const icsKey = crypto.createHash('sha256')
-  .update(`ical-export:${process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key'}`).digest()
+const icsKey = () => crypto.createHash('sha256')
+  .update(`ical-export:${serverSecret()}`).digest()
 export function signIcalExportToken(payload: { w: string; u: string }) {
   const body = Buffer.from(JSON.stringify({ ...payload, p: 'ical', exp: Date.now() + 365 * 24 * 3600 * 1000 })).toString('base64url')
-  return `${body}.${crypto.createHmac('sha256', icsKey).update(body).digest('base64url')}`
+  return `${body}.${crypto.createHmac('sha256', icsKey()).update(body).digest('base64url')}`
 }
 export function verifyIcalExportToken(value: string | null): { w: string; u: string } | null {
   if (!value) return null
   const [body, signature] = value.split('.')
   if (!body || !signature) return null
-  const expected = crypto.createHmac('sha256', icsKey).update(body).digest()
+  const expected = crypto.createHmac('sha256', icsKey()).update(body).digest()
   const actual = Buffer.from(signature, 'base64url')
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null
   try {

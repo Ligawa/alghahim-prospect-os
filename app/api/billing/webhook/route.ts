@@ -18,6 +18,9 @@ type WebhookPayload = {
 }
 
 export async function POST(request: Request) {
+  // Security PR-0: Paystack is legacy (PayHero is the provider). The
+  // webhook must not activate plans unless explicitly re-enabled.
+  if (process.env.PAYSTACK_WEBHOOK_ENABLED !== 'true') return NextResponse.json({ error: 'Paystack webhook is disabled.' }, { status: 410 })
   if (!paystackConfigured()) return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   const rawBody = await request.text()
   if (!isValidPaystackSignature(rawBody, request.headers.get('x-paystack-signature'))) {
@@ -27,8 +30,8 @@ export async function POST(request: Request) {
   const payload = JSON.parse(rawBody) as WebhookPayload
   const service = createServiceClient()
   const eventKey = `${payload.event}:${createHash('sha256').update(rawBody).digest('hex')}`
-  const { data: seen } = await service.from('billing_webhook_events').select('event_key').eq('event_key', eventKey).maybeSingle()
-  if (seen) return NextResponse.json({ received: true, duplicate: true })
+  const { error: claimError } = await service.from('billing_webhook_events').insert({ event_key: eventKey, event: payload.event })
+  if (claimError) return NextResponse.json({ received: true, duplicate: true })
 
   const now = new Date().toISOString()
   const data = payload.data ?? {}
@@ -38,10 +41,9 @@ export async function POST(request: Request) {
   switch (payload.event) {
     case 'charge.success': {
       if (!data.reference) break
-      const result = await activateFromReference(service, data.reference)
-      if (!result.ok && customerCode) {
-        await service.from('workspace_subscriptions').update({ status: 'active', updated_at: now }).eq('paystack_customer_code', customerCode)
-      }
+      // Never activate on payload/customer code alone: only a
+      // server-verified reference may activate a plan.
+      await activateFromReference(service, data.reference)
       break
     }
     case 'subscription.create':
@@ -71,6 +73,5 @@ export async function POST(request: Request) {
       break
   }
 
-  await service.from('billing_webhook_events').insert({ event_key: eventKey, event: payload.event })
   return NextResponse.json({ received: true })
 }

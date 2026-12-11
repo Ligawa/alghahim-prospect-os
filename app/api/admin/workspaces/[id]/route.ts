@@ -6,7 +6,7 @@ import { seatCount } from '@/lib/admin-workspace-stats'
 import { mirroredCampaignCount } from '@/lib/campaign-sequence-reconcile'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('workspaces')
   if ('error' in auth) return auth.error
   const { service } = auth
   const { id } = await params
@@ -75,7 +75,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('workspaces')
   if ('error' in auth) return auth.error
   const { id } = await params
   const body = await request.json().catch(() => ({}))
@@ -92,7 +92,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { id } = await params
   const body = await request.json().catch(() => ({}))

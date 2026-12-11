@@ -5,7 +5,7 @@ import { PLANS } from '@/lib/billing-plans'
 import { getPayHeroConfig, getServiceWalletBalance, payHeroConfigured } from '@/lib/payhero'
 
 export async function GET() {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('billing')
   if ('error' in auth) return auth.error
   const { service } = auth
 

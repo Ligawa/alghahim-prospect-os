@@ -40,6 +40,13 @@ export async function getSuperAdmin(): Promise<User | null> {
   return (await getAdminAccess())?.user ?? null
 }
 
+/** Owner only (info@alghahim.co.ke): destructive, billing, member and
+ * platform-connection actions. Team roles never satisfy this. */
+export async function getOwnerAdmin(): Promise<User | null> {
+  const access = await getAdminAccess()
+  return access?.role === 'owner' ? access.user : null
+}
+
 export async function requireAdminApi(scope = 'overview') {
   const access = await getAdminAccess()
   if (!access) return { error: NextResponse.json({ error: 'Admin access is restricted to info@alghahim.co.ke and its appointed team.' }, { status: 403 }) } as const

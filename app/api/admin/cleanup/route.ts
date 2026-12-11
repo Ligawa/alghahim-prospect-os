@@ -41,7 +41,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const admin = await requireAdminApi('workspaces')
+  const admin = await requireAdminApi('owner')
   if ('error' in admin) return admin.error
   if (admin.role !== 'owner') {
     return NextResponse.json({ error: 'Only the owner admin can run cleanup.' }, { status: 403 })

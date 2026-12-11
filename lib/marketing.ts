@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { serverSecret } from '@/lib/server-secret'
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
@@ -36,13 +37,13 @@ export function redirectUriFor(request: Request, provider: MarketingProvider) {
   return `${originOf(request)}/api/marketing/callback/${provider}`
 }
 
-const stateKey = crypto.createHash('sha256').update(`marketing-state:${process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key'}`).digest()
+const stateKey = () => crypto.createHash('sha256').update(`marketing-state:${serverSecret()}`).digest()
 
 type StatePayload = { w: string; u: string; p: MarketingProvider | 'slack' | 'google' | 'microsoft' | 'outlook'; exp: number; n: string }
 
 export function signState(payload: Omit<StatePayload, 'exp' | 'n'>) {
   const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + 10 * 60 * 1000, n: crypto.randomBytes(8).toString('hex') })).toString('base64url')
-  const signature = crypto.createHmac('sha256', stateKey).update(body).digest('base64url')
+  const signature = crypto.createHmac('sha256', stateKey()).update(body).digest('base64url')
   return `${body}.${signature}`
 }
 
@@ -50,7 +51,7 @@ export function verifyState(value: string | null): StatePayload | null {
   if (!value) return null
   const [body, signature] = value.split('.')
   if (!body || !signature) return null
-  const expected = crypto.createHmac('sha256', stateKey).update(body).digest()
+  const expected = crypto.createHmac('sha256', stateKey()).update(body).digest()
   const actual = Buffer.from(signature, 'base64url')
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null
   try {
@@ -83,11 +84,15 @@ const CONNECTION_COLUMNS = 'external_id, display_name, access_token_encrypted, t
  * says whose account it is so the UI never labels the shared fallback
  * as the workspace's own.
  */
-export async function findConnection(service: SupabaseClient, workspaceId: string | null, provider: MarketingProvider) {
+export async function findConnection(service: SupabaseClient, workspaceId: string | null, provider: MarketingProvider, options: { allowShared?: boolean } = {}) {
   if (workspaceId) {
     const { data: workspace } = await service.from('marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('workspace_id', workspaceId).eq('provider', provider).maybeSingle()
     if (workspace) return { ...workspace, source: 'own' as const }
   }
+  // Security PR-0: customers must never publish/read ads through the
+  // platform's shared Meta/LinkedIn identity. Shared fallback is
+  // opt-in for platform-admin surfaces only; no customer route sets it.
+  if (!options.allowShared) return null
   const { data: shared } = await service.from('platform_marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('provider', provider).maybeSingle()
   return shared ? { ...shared, source: 'shared' as const } : null
 }
@@ -95,12 +100,12 @@ export async function findConnection(service: SupabaseClient, workspaceId: strin
 export async function getConnection(service: SupabaseClient, workspaceId: string, provider: MarketingProvider) {
   const data = await findConnection(service, workspaceId, provider)
   const name = provider === 'meta' ? 'Facebook & Meta' : 'LinkedIn'
-  if (!data) throw new MarketingError(`${name} is not connected. A Workspace Owner/Admin can connect this workspace's own account, or the platform administrator can connect a shared account.`, 409)
+  if (!data) throw new MarketingError(`${name} is not connected. A Workspace Owner/Admin can connect this workspace's own account, Connect this workspace's own account to publish.`, 409)
   if (data.token_expires_at && new Date(data.token_expires_at).getTime() < Date.now()) {
     throw new MarketingError(
       data.source === 'own'
         ? `Your workspace's ${name} connection has expired. Reconnect it to restore publishing.`
-        : `The shared ${name} connection has expired. Only the platform administrator can reconnect it, or connect your workspace's own account instead.`,
+        : `Your workspace's ${name} connection has expired. Reconnect it to restore publishing.`,
       401,
     )
   }
