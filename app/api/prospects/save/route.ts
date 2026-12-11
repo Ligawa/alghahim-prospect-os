@@ -151,6 +151,7 @@ export async function POST(request: NextRequest) {
     // the previous user-client insert ignored its error, so an RLS
     // refusal (the failure mode proven live for contact_enrichment)
     // silently left no timeline row for the dashboard activity chart.
+    try { const svc = createServiceClient(); const { data: m } = await svc.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle(); if (m?.workspace_id) { const { sendSlackAlert } = await import('@/lib/slack-server'); await sendSlackAlert(svc, m.workspace_id, 'lead', `${lead.company} saved to the pipeline.`) } } catch {}
     const activity = await recordActivityEvent(createServiceClient(), {
       leadId: lead.id,
       savedLeadRowId: data.id,

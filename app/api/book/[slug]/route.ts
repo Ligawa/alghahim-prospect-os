@@ -14,6 +14,7 @@ import {
   type BookingPage,
 } from '@/lib/booking-pages'
 import { sendBookingConfirmation } from '@/lib/booking-email'
+import { sendSlackAlert } from '@/lib/slack-server'
 import { ipHashFromRequest, isRateLimited, oneHourAgoIso, overHourlyCap } from '@/lib/public-rate-limit'
 
 export const dynamic = 'force-dynamic'
@@ -127,6 +128,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     ownerEmail = null
   }
   const emailSent = await sendBookingConfirmation(page, result.booking, ownerEmail)
+  await sendSlackAlert(service, page.workspace_id, 'booking', `${result.booking.visitor_name ?? 'A visitor'} booked ${result.booking.meeting_type ?? 'a meeting'} on ${result.booking.meeting_date ?? ''} at ${String(result.booking.meeting_time ?? '').slice(0,5)}.`)
   return NextResponse.json({
     ok: true,
     bookingId: result.booking.id,

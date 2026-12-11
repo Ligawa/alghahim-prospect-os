@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isHoneypotFilled, validatePublicTicket, type PublicTicketInput } from '@/lib/tickets'
 import { buildTicketEmail, insertTicketWithNumber } from '@/lib/ticket-number'
+import { sendSlackAlert } from '@/lib/slack-server'
 import { sendChatEmail } from '@/lib/chat-email'
 
 export const dynamic = 'force-dynamic'
@@ -124,6 +125,7 @@ export async function POST(request: Request) {
     ticketNumber, workspaceName: name, requesterName: ticket.name,
     title: ticket.subject, source: 'public',
   })
+  await sendSlackAlert(service, workspaceId, 'ticket', `${ticketNumber}: ${ticket.subject} (from ${ticket.name})`)
   const sent = await sendChatEmail(ticket.email, email, `ticket-number-${ticketNumber}`)
   if (!sent.ok) console.error('[public-tickets] ticket email failed', sent.error)
 
