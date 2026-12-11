@@ -4,6 +4,7 @@ import Link from 'next/link'
 import useSWR from 'swr'
 import { Activity, AlertTriangle, Building2, CalendarClock, CheckSquare, CreditCard, Inbox, Mail, MessageSquare, Megaphone, Plus, Target, Users } from 'lucide-react'
 import { Badge, EmptyState, Notice, PLAN_LABELS, PageHeader, Panel, Skeleton, StatCard, fetcher, fmtMoney, timeAgo } from '@/components/admin/ui'
+import { CleanupPanel } from '@/components/admin/cleanup-panel'
 
 type Stats = {
   totals: Record<string, number>
@@ -67,6 +68,8 @@ export function AdminOverview() {
           </>
         )}
       </div>
+
+      <CleanupPanel />
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Panel title="New accounts, last 14 days" icon={CalendarClock} description="Users and workspaces created per day.">

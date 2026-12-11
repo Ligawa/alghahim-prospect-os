@@ -65,6 +65,20 @@ export function OverviewDashboard({ workspaceId }: { workspaceId: string | null 
         your saved prospects have an email for {overview.coverage.savedWithEmailPercent}% and a named contact for {overview.coverage.savedWithNamedContactPercent}%.
       </p>
     </div>
+    {(overview.savedProspects === 0 || overview.outreach.sent === 0) && (
+      <div className="rounded-2xl border border-primary/30 bg-primary/5 p-5">
+        <h3 className="font-semibold">Getting started</h3>
+        <ol className="mt-3 space-y-2 text-sm">
+          <li>{overview.savedProspects > 0 ? '✓' : '1.'} Search the East Africa dataset and save prospects in your market.</li>
+          <li>{overview.outreach.sent > 0 ? '✓' : '2.'} Connect your sending email in Settings, then build a sequence — sends are manual, you press send.</li>
+          <li>3. Duplicate-outreach protection blocks businesses already contacted by another workspace or opted out.</li>
+          <li>4. Book demos from replies; every stage move and send is tracked here.</li>
+        </ol>
+        {overview.savedProspects === 0 && (
+          <p className="mt-3 text-sm text-muted-foreground">No saved prospects yet — start with a search like “dental clinics” in “Nairobi, Kenya”.</p>
+        )}
+      </div>
+    )}
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {cards.map(({ icon: Icon, value, label, note }) => <div key={label} className="rounded-2xl border border-border bg-card p-5">
         <Icon className="size-5 text-primary" />

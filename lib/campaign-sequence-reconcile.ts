@@ -18,6 +18,10 @@ export type SequenceSummary = {
   status: string
   enrolled: number
   sent: number
+  steps: number
+  description?: string | null
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export function normalizeOutreachName(name: string): string {
@@ -35,16 +39,65 @@ export function matchSequenceForCampaign<T extends { name: string; workspace_id?
   ) ?? null
 }
 
-export function reconcileCampaigns<T extends { name: string; workspace_id?: string | null; status: string }>(
+export type ReconciledCampaign<T> = T & {
+  linkedSequence: SequenceSummary | null
+  displayStatus: string
+  displaySteps: number
+  displayEnrolled: number
+  displaySent: number
+}
+
+/**
+ * Exact mirror: every sequence appears in Campaigns with its real
+ * status, step count, enrolment and sends — including drafts with no
+ * same-named campaign row (the 11 Dec re-verify gap). Campaigns with
+ * no matching sequence keep their own figures.
+ */
+export function reconcileCampaigns<T extends {
+  id?: string
+  name: string
+  workspace_id?: string | null
+  status: string
+  campaign_steps?: unknown[]
+  campaign_enrollments?: { status: string }[]
+}>(
   campaigns: T[],
   sequences: SequenceSummary[],
-): (T & { linkedSequence: SequenceSummary | null; displayStatus: string })[] {
-  return campaigns.map((campaign) => {
+): ReconciledCampaign<T>[] {
+  const matchedSequenceIds = new Set<string>()
+  const reconciled = campaigns.map((campaign) => {
     const linkedSequence = matchSequenceForCampaign(campaign, sequences)
+    if (linkedSequence) matchedSequenceIds.add(linkedSequence.id)
     return {
       ...campaign,
       linkedSequence,
       displayStatus: linkedSequence ? linkedSequence.status : campaign.status,
+      displaySteps: linkedSequence ? linkedSequence.steps : campaign.campaign_steps?.length ?? 0,
+      displayEnrolled: linkedSequence ? linkedSequence.enrolled : campaign.campaign_enrollments?.length ?? 0,
+      displaySent: linkedSequence
+        ? linkedSequence.sent
+        : campaign.campaign_enrollments?.filter((item) => item.status !== 'active').length ?? 0,
     }
   })
+  for (const sequence of sequences) {
+    if (matchedSequenceIds.has(sequence.id)) continue
+    reconciled.push({
+      id: `sequence:${sequence.id}`,
+      workspace_id: sequence.workspace_id ?? null,
+      name: sequence.name,
+      status: sequence.status,
+      channel: 'email',
+      description: sequence.description ?? null,
+      created_at: sequence.created_at ?? null,
+      updated_at: sequence.updated_at ?? null,
+      campaign_steps: [],
+      campaign_enrollments: [],
+      linkedSequence: sequence,
+      displayStatus: sequence.status,
+      displaySteps: sequence.steps,
+      displayEnrolled: sequence.enrolled,
+      displaySent: sequence.sent,
+    } as unknown as ReconciledCampaign<T>)
+  }
+  return reconciled
 }

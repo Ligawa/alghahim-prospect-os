@@ -186,11 +186,24 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
             <Button disabled={busy || !answerer.trim()} onClick={() => void act({ enabled: true, answererName: answerer }, 'PATCH')}>
               {active ? 'Save answerer' : 'Enable live chat'}
             </Button>
+            <Button variant="outline" disabled={busy} onClick={() => void act({
+              enabled: true,
+              answererName: answerer.trim() || data.settings.answererName || 'Susan',
+              hours: { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', timezone: 'Africa/Nairobi' },
+            }, 'PATCH')}>
+              Set hours Mon–Fri 08:00–17:00 EAT
+            </Button>
             {data.settings.enabled && (
               <Button variant="outline" disabled={busy} onClick={() => void act({ enabled: false }, 'PATCH')}>Disable live chat</Button>
             )}
           </div>
           <NotificationSoundSettings />
+          <p className="text-sm text-muted-foreground">
+            Chat hours: {data.settings.hours
+              ? `Mon–Fri ${data.settings.hours.start}–${data.settings.hours.end} Africa/Nairobi`
+              : 'not set — visitors are asked to leave a message'}. Outside hours the widget
+            shows an offline message and takes an email for the reply.
+          </p>
           <p className="text-sm text-muted-foreground">
             Paste this snippet into your website once chat is enabled. Outside set hours the widget takes a message
             instead of promising a live reply, and it never claims anyone is online. Visitors hear a soft tone

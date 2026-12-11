@@ -212,6 +212,10 @@ export async function getWorkspaceUsage(service: Service, workspaceId: string, u
     countOwnedWorkspaces(service, userId),
     service.from('sequences').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
   ])
+  const [searches, sequenceSends] = await Promise.all([
+    checkUsageLimit(service, workspaceId, 'searches', Number.MAX_SAFE_INTEGER, 1),
+    checkUsageLimit(service, workspaceId, 'sequence_sends', Number.MAX_SAFE_INTEGER, 30),
+  ])
   return {
     seats: seats ?? 0,
     smsThisMonth,
@@ -219,6 +223,8 @@ export async function getWorkspaceUsage(service: Service, workspaceId: string, u
     contacts: savedLeads ?? 0,
     sequences: sequences.count ?? 0,
     workspaces,
+    searchesToday: searches.used,
+    sequenceSends30Days: sequenceSends.used,
   }
 }
 

@@ -47,6 +47,24 @@ export type LiveChatSettings = {
 }
 
 /** Default state for every workspace: off, nobody named (§9 Q3/Q11). */
+/** Susan's hours (Wilson, 11 Dec 2026): normal Kenyan working hours. */
+export const SUSAN_CHAT_HOURS: LiveChatHours = {
+  days: [1, 2, 3, 4, 5],
+  start: '08:00',
+  end: '17:00',
+  timezone: 'Africa/Nairobi',
+}
+
+export function formatChatHours(hours: LiveChatHours): string {
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const days = [...hours.days].sort((a, b) => a - b)
+  const label = days.length === 5 && days.every((day, i) => day === i + 1)
+    ? 'Mon–Fri'
+    : days.map((day) => names[day]).join(', ')
+  const zone = hours.timezone === 'Africa/Nairobi' ? 'EAT' : hours.timezone
+  return `${label} ${hours.start}–${hours.end} ${zone}`
+}
+
 export const DEFAULT_LIVE_CHAT_SETTINGS: LiveChatSettings = {
   enabled: false,
   answererName: null,
@@ -79,12 +97,15 @@ export function parseLiveChatHours(value: unknown): LiveChatHours | null {
 export function liveChatSettingsFromRow(row: Record<string, unknown> | null | undefined): LiveChatSettings {
   if (!row) return { ...DEFAULT_LIVE_CHAT_SETTINGS }
   const minutes = Number(row.live_chat_reply_within_minutes)
+  const answererName = typeof row.live_chat_answerer_name === 'string' && row.live_chat_answerer_name.trim()
+    ? row.live_chat_answerer_name.trim()
+    : null
   return {
     enabled: row.live_chat_enabled === true,
-    answererName: typeof row.live_chat_answerer_name === 'string' && row.live_chat_answerer_name.trim()
-      ? row.live_chat_answerer_name.trim()
-      : null,
-    hours: parseLiveChatHours(row.live_chat_hours),
+    answererName,
+    // Susan answers Mon–Fri 08:00–17:00 EAT unless hours were set.
+    hours: parseLiveChatHours(row.live_chat_hours)
+      ?? (answererName?.toLowerCase() === 'susan' ? SUSAN_CHAT_HOURS : null),
     replyWithinMinutes: Number.isFinite(minutes) && minutes >= 1 && minutes <= 24 * 60
       ? Math.round(minutes)
       : MISSED_CHAT_MINUTES,
@@ -142,9 +163,10 @@ export function chatAvailability(settings: LiveChatSettings, now = new Date()): 
   if (!settings.hours) {
     return { active: true, withinHours: false, message: `Leave a message and we typically reply within ${window}.` }
   }
+  const hoursLabel = formatChatHours(settings.hours)
   return withinHours
-    ? { active: true, withinHours: true, message: `Typically replies within ${window} during opening hours (${settings.hours.start}–${settings.hours.end}).` }
-    : { active: true, withinHours: false, message: `We are outside chat hours (${settings.hours.start}–${settings.hours.end}). Leave a message and we typically reply within ${window} once we are back.` }
+    ? { active: true, withinHours: true, message: `Typically replies within ${window}. ${settings.answererName} answers ${hoursLabel}.` }
+    : { active: true, withinHours: false, message: `We are offline now, outside chat hours. ${settings.answererName} answers ${hoursLabel}. Leave a message with your email and we will reply when we are back.` }
 }
 
 export type VisitorMessageInput = { name?: unknown; email?: unknown; body?: unknown }
@@ -268,11 +290,27 @@ export async function processMissedChats(
   const now = deps.now ?? new Date()
   const { data: waiting } = await service
     .from('live_chat_conversations')
-    .select('id, workspace_id, visitor_name, visitor_email, status, prospect_lead_id, last_message_at')
+    .select('id, workspace_id, visitor_name, visitor_email, status, outcome, prospect_lead_id, last_message_at')
     .eq('workspace_id', workspaceId)
     .eq('status', 'waiting')
     .limit(50)
-  const missed = ((waiting ?? []) as LiveChatConversation[]).filter((c) => isMissedChat(c, now))
+  const candidates = ((waiting ?? []) as (LiveChatConversation & { outcome?: string | null })[])
+    .filter((c) => isMissedChat(c, now) && !c.outcome)
+  if (!candidates.length) return []
+  // Root-cause fix (Wilson, 11 Dec 2026): every visitor message flips the
+  // conversation back to 'waiting' — including a final "thank you" after
+  // Susan already answered. Status alone therefore cannot mean "missed":
+  // a chat an agent has ever replied to is answered, never missed, and
+  // must not get the sorry-we-missed-you email when it ends.
+  const { data: agentMessages } = await service
+    .from('live_chat_messages')
+    .select('conversation_id')
+    .eq('workspace_id', workspaceId)
+    .eq('sender', 'agent')
+    .in('conversation_id', candidates.map((c) => c.id))
+    .limit(500)
+  const answered = new Set((agentMessages ?? []).map((m) => m.conversation_id as string))
+  const missed = candidates.filter((c) => !answered.has(c.id))
   if (!missed.length) return []
 
   const { data: members } = await service

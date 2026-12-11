@@ -3,6 +3,7 @@ import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { enrolmentFirstSendAt } from '@/lib/sequence-sender'
 import { splitEnrolments } from '@/lib/sequences'
 import { activityWarning, recordActivityEvents } from '@/lib/activity-events'
+import { checkOutreachProtection } from '@/lib/outreach-protection'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -45,7 +46,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { data: steps } = await auth.service.from('sequence_steps').select('step_order, delay_days').eq('sequence_id', id).order('step_order', { ascending: true }).limit(1)
     const firstDelay = Number(steps?.[0]?.delay_days ?? 0)
     const { data: existing } = await auth.service.from('sequence_enrollments').select('lead_id').eq('sequence_id', id)
-    const { toEnrol, alreadyEnrolled } = splitEnrolments((existing ?? []).map((row) => row.lead_id as string), leadIds)
+    const split = splitEnrolments((existing ?? []).map((row) => row.lead_id as string), leadIds)
+    const alreadyEnrolled = split.alreadyEnrolled
+    // Duplicate-outreach protection (market readiness): suppressed and
+    // already-contacted-by-another-workspace prospects are blocked;
+    // a second sequence in this workspace needs explicit confirmation.
+    const decisions = await checkOutreachProtection(auth.service, {
+      leadIds: split.toEnrol,
+      workspaceId,
+      sequenceId: id,
+      confirmDuplicates: body.confirmDuplicates === true,
+    }).catch(() => split.toEnrol.map((leadId) => ({ leadId, allowed: true, needsConfirmation: false, reasons: [] as string[], message: null })))
+    const blocked = decisions.filter((decision) => !decision.allowed)
+    const toEnrol = decisions.filter((decision) => decision.allowed).map((decision) => decision.leadId)
 
     let activity: Awaited<ReturnType<typeof recordActivityEvents>> | undefined
     if (toEnrol.length) {
@@ -76,6 +89,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({
       enrolled: toEnrol.length,
       alreadyEnrolled: alreadyEnrolled.length,
+      blocked: blocked.map((decision) => ({ leadId: decision.leadId, reasons: decision.reasons, message: decision.message, needsConfirmation: decision.needsConfirmation })),
+      blockedCount: blocked.length,
       sequenceStatus: sequence.status,
       note: sequence.status !== 'active' ? 'The sequence is not active yet — activate it before any steps send.' : undefined,
       activityWarning: activity ? activityWarning(activity) : undefined,
