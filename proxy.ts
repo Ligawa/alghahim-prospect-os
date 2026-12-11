@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/pricing', '/contact', '/privacy', '/directory', '/directory/join', '/live-chat-widget.js'])
 const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/']
-const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/cron/', '/api/email-events', '/api/twilio/voice']
+const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/billing/payhero/callback', '/api/cron/', '/api/email-events', '/api/twilio/voice']
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml)$/
 
 function isPublicPath(pathname: string) {

@@ -22,7 +22,7 @@ const steps = [
 
 const stats = [
   { value: '3 channels', label: 'Email, SMS and calls tracked together' },
-  { value: 'KES billing', label: 'Pay locally with M-Pesa or card via Paystack' },
+  { value: 'KES billing', label: 'Pay locally by M-Pesa, approved on your phone' },
   { value: 'Kenya & Uganda', label: 'Lead coverage across East Africa' },
 ]
 

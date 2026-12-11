@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { PlanKey } from '@/lib/paystack'
+import { BILLING_CONFIG, FREE_LIMITS, PLANS, addDays, type PlanKey, type Tier } from '@/lib/billing-plans'
 
-export type Tier = 'free' | PlanKey
+export type { Tier }
 
 export type Entitlements = {
   tier: Tier
@@ -10,33 +10,133 @@ export type Entitlements = {
   seats: number
   workspaces: number
   savedLeads: number | null
+  contacts: number | null
+  sequences: number | null
   monthlySms: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
 }
 
+function entitlementsFor(tier: Tier): Entitlements {
+  const limits = tier === 'free' ? FREE_LIMITS : PLANS[tier].limits
+  return {
+    tier,
+    label: tier === 'free' ? 'Free' : PLANS[tier].name,
+    seats: limits.seats,
+    workspaces: limits.workspaces,
+    savedLeads: limits.contacts,
+    contacts: limits.contacts,
+    sequences: limits.sequences,
+    monthlySms: limits.monthlySms,
+    sms: limits.sms,
+    briefings: limits.briefings,
+    teamTasks: limits.teamTasks,
+  }
+}
+
 export const ENTITLEMENTS: Record<Tier, Entitlements> = {
-  free: { tier: 'free', label: 'Free', seats: 1, workspaces: 1, savedLeads: 25, monthlySms: 0, sms: false, briefings: false, teamTasks: false },
-  starter: { tier: 'starter', label: 'Starter', seats: 1, workspaces: 1, savedLeads: 500, monthlySms: 0, sms: false, briefings: false, teamTasks: false },
-  growth: { tier: 'growth', label: 'Growth', seats: 5, workspaces: 1, savedLeads: 5000, monthlySms: 2000, sms: true, briefings: true, teamTasks: true },
-  professional: { tier: 'professional', label: 'Professional', seats: 25, workspaces: 5, savedLeads: null, monthlySms: 10000, sms: true, briefings: true, teamTasks: true },
+  free: entitlementsFor('free'),
+  starter: entitlementsFor('starter'),
+  growth: entitlementsFor('growth'),
+  professional: entitlementsFor('professional'),
 }
 
 const TIER_RANK: Tier[] = ['free', 'starter', 'growth', 'professional']
-const PAID_STATUSES = new Set(['active', 'attention', 'non-renewing'])
+
+export type SubscriptionRow = {
+  plan: string
+  status: string
+  current_period_end: string | null
+  current_period_start?: string | null
+  trial_ends_at?: string | null
+  grace_ends_at?: string | null
+  provider?: string | null
+}
+
+export type BillingState = 'free' | 'trial' | 'active' | 'grace' | 'read_only' | 'attention' | 'non_renewing'
+
+export type ResolvedSubscription = {
+  tier: Tier
+  state: BillingState
+  /** True once grace has passed: data stays visible/exportable, writes pause. */
+  readOnly: boolean
+  periodEnd: string | null
+  graceEndsAt: string | null
+  trialEndsAt: string | null
+}
+
+const PAID_STATUSES = new Set(['active', 'attention', 'non-renewing', 'trial', 'trialing', 'grace', 'past_due', 'read_only'])
+
+/**
+ * Resolve what a subscription row means right now. PayHero has no
+ * auto-recurring charge, so an active plan whose period has ended enters
+ * the 7-day grace window automatically, then read-only. Data is never
+ * deleted for non-payment; paying reactivates immediately.
+ */
+export function resolveSubscription(subscription: SubscriptionRow | null, now = new Date()): ResolvedSubscription {
+  const empty: ResolvedSubscription = { tier: 'free', state: 'free', readOnly: false, periodEnd: null, graceEndsAt: null, trialEndsAt: null }
+  if (!subscription || !(subscription.plan in PLANS) || !PAID_STATUSES.has(subscription.status)) return empty
+  const plan = subscription.plan as PlanKey
+  const periodEnd = subscription.current_period_end ? new Date(subscription.current_period_end) : null
+  const trialEndsAt = subscription.trial_ends_at ?? null
+
+  if (subscription.status === 'trial' || subscription.status === 'trialing') {
+    const trialEnd = trialEndsAt ? new Date(trialEndsAt) : periodEnd
+    if (trialEnd && trialEnd < now) {
+      const graceEnd = addDays(trialEnd, BILLING_CONFIG.graceDays)
+      if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+      return { tier: 'free', state: 'read_only', readOnly: true, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+    }
+    return { tier: plan, state: 'trial', readOnly: false, periodEnd: periodEnd?.toISOString() ?? trialEndsAt, graceEndsAt: null, trialEndsAt }
+  }
+
+  if (subscription.status === 'non-renewing') {
+    if (periodEnd && periodEnd < now) return { tier: 'free', state: 'free', readOnly: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'non_renewing', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+  }
+
+  if (subscription.status === 'attention') {
+    return { tier: plan, state: 'attention', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
+  }
+
+  // active / grace / past_due / read_only: derive from the period end so a
+  // missed renewal degrades gracefully even if no job has run yet.
+  if (!periodEnd || periodEnd >= now) {
+    return { tier: plan, state: 'active', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+  }
+  const graceEnd = subscription.grace_ends_at ? new Date(subscription.grace_ends_at) : addDays(periodEnd, BILLING_CONFIG.graceDays)
+  if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+  return { tier: 'free', state: 'read_only', readOnly: true, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+}
+
+function resolveTier(subscription: SubscriptionRow | null): Tier {
+  return resolveSubscription(subscription).tier
+}
 
 type Service = SupabaseClient
 
-function resolveTier(subscription: { plan: string; status: string; current_period_end: string | null } | null): Tier {
-  if (!subscription || !(subscription.plan in ENTITLEMENTS) || !PAID_STATUSES.has(subscription.status)) return 'free'
-  if (subscription.status === 'non-renewing' && subscription.current_period_end && new Date(subscription.current_period_end) < new Date()) return 'free'
-  return subscription.plan as Tier
+const SUBSCRIPTION_COLUMNS = 'plan, status, current_period_end, current_period_start, trial_ends_at, grace_ends_at, provider'
+const LEGACY_SUBSCRIPTION_COLUMNS = 'plan, status, current_period_end'
+
+/**
+ * Read a subscription tolerating the pre-PayHero schema: if the migration
+ * has not been applied yet, the new columns do not exist and we fall back
+ * to the legacy column set instead of failing every entitlement check.
+ */
+export async function getSubscriptionRow(service: Service, workspaceId: string): Promise<SubscriptionRow | null> {
+  const full = await service.from('workspace_subscriptions').select(SUBSCRIPTION_COLUMNS).eq('workspace_id', workspaceId).maybeSingle()
+  if (!full.error) return (full.data as SubscriptionRow | null) ?? null
+  const legacy = await service.from('workspace_subscriptions').select(LEGACY_SUBSCRIPTION_COLUMNS).eq('workspace_id', workspaceId).maybeSingle()
+  return (legacy.data as SubscriptionRow | null) ?? null
 }
 
 export async function getWorkspaceEntitlements(service: Service, workspaceId: string) {
-  const { data } = await service.from('workspace_subscriptions').select('plan, status, current_period_end').eq('workspace_id', workspaceId).maybeSingle()
-  return ENTITLEMENTS[resolveTier(data)]
+  return ENTITLEMENTS[resolveTier(await getSubscriptionRow(service, workspaceId))]
+}
+
+export async function getWorkspaceBillingState(service: Service, workspaceId: string) {
+  return resolveSubscription(await getSubscriptionRow(service, workspaceId))
 }
 
 export async function getUserEntitlements(service: Service, userId: string, roles?: string[]) {
@@ -45,8 +145,11 @@ export async function getUserEntitlements(service: Service, userId: string, role
   const { data: memberships } = await query
   const ids = (memberships ?? []).map((membership) => membership.workspace_id)
   if (!ids.length) return ENTITLEMENTS.free
-  const { data: subscriptions } = await service.from('workspace_subscriptions').select('plan, status, current_period_end').in('workspace_id', ids)
-  const best = (subscriptions ?? []).map(resolveTier).reduce<Tier>((top, tier) => (TIER_RANK.indexOf(tier) > TIER_RANK.indexOf(top) ? tier : top), 'free')
+  const full = await service.from('workspace_subscriptions').select(SUBSCRIPTION_COLUMNS).in('workspace_id', ids)
+  const subscriptions = full.error
+    ? (await service.from('workspace_subscriptions').select(LEGACY_SUBSCRIPTION_COLUMNS).in('workspace_id', ids)).data
+    : full.data
+  const best = ((subscriptions ?? []) as SubscriptionRow[]).map(resolveTier).reduce<Tier>((top, tier) => (TIER_RANK.indexOf(tier) > TIER_RANK.indexOf(top) ? tier : top), 'free')
   return ENTITLEMENTS[best]
 }
 
@@ -61,15 +164,51 @@ export async function countMonthlySms(service: Service, workspaceId: string) {
 }
 
 export async function getWorkspaceUsage(service: Service, workspaceId: string, userId: string) {
-  const [{ count: seats }, smsThisMonth, { count: savedLeads }, { count: workspaces }] = await Promise.all([
+  const [{ count: seats }, smsThisMonth, { count: savedLeads }, { count: workspaces }, sequences] = await Promise.all([
     service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
     countMonthlySms(service, workspaceId),
     service.from('saved_leads').select('id', { count: 'exact', head: true }).eq('user_id', userId),
     service.from('workspaces').select('id', { count: 'exact', head: true }).eq('created_by', userId),
+    service.from('sequences').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
   ])
-  return { seats: seats ?? 0, smsThisMonth, savedLeads: savedLeads ?? 0, workspaces: workspaces ?? 0 }
+  return {
+    seats: seats ?? 0,
+    smsThisMonth,
+    savedLeads: savedLeads ?? 0,
+    contacts: savedLeads ?? 0,
+    sequences: sequences.count ?? 0,
+    workspaces: workspaces ?? 0,
+  }
+}
+
+export type UsageLevel = 'ok' | 'warning' | 'at_limit'
+
+export function usageLevel(used: number, limit: number | null): { percent: number; level: UsageLevel } {
+  if (limit === null) return { percent: 0, level: 'ok' }
+  if (limit === 0) return { percent: 100, level: used > 0 ? 'at_limit' : 'ok' }
+  const percent = Math.min(100, Math.round((used / limit) * 100))
+  if (used >= limit) return { percent, level: 'at_limit' }
+  if ((used / limit) * 100 >= BILLING_CONFIG.softWarnPercent) return { percent, level: 'warning' }
+  return { percent, level: 'ok' }
 }
 
 export function upgradeRequired(message: string) {
   return NextResponse.json({ error: `${message} Upgrade your plan in Billing to continue.`, upgradeRequired: true }, { status: 402 })
+}
+
+export function readOnlyResponse() {
+  return NextResponse.json(
+    { error: 'This workspace is read-only because the plan period and grace window have ended. Your data is safe — pay in Billing to reactivate.', readOnly: true, upgradeRequired: true },
+    { status: 402 },
+  )
+}
+
+/**
+ * Guard for write paths. Only bites when PayHero billing is switched on and
+ * the workspace has passed period end + grace; otherwise returns null.
+ */
+export async function billingWriteGuard(service: Service, workspaceId: string) {
+  if (!['1', 'true', 'yes', 'on'].includes((process.env.PAYHERO_BILLING_ENABLED ?? '').trim().toLowerCase())) return null
+  const state = await getWorkspaceBillingState(service, workspaceId)
+  return state.readOnly ? readOnlyResponse() : null
 }

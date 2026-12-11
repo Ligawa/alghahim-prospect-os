@@ -93,6 +93,11 @@ export function statefulSupabase(seed: Record<string, Row[]> = {}) {
     chain.in = (column: string, values: unknown[]) => { filters.push((row) => values.includes(row[column])); return chain }
     chain.gte = (column: string, value: string) => { filters.push((row) => String(row[column] ?? '') >= value); return chain }
     chain.lte = (column: string, value: string) => { filters.push((row) => String(row[column] ?? '') <= value); return chain }
+    chain.lt = (column: string, value: string) => { filters.push((row) => String(row[column] ?? '') < value); return chain }
+    chain.gt = (column: string, value: string) => { filters.push((row) => String(row[column] ?? '') > value); return chain }
+    chain.is = (column: string, value: unknown) => { filters.push((row) => (row[column] ?? null) === value); return chain }
+    chain.not = () => chain
+    chain.or = () => chain
     chain.contains = (column: string, values: unknown[]) => {
       filters.push((row) => Array.isArray(row[column]) && values.every((value) => (row[column] as unknown[]).includes(value)))
       return chain

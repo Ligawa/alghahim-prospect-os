@@ -1,29 +1,47 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { Check, CreditCard, ExternalLink, Loader2 } from 'lucide-react'
+import { AlertTriangle, Check, CreditCard, ExternalLink, Loader2, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[] }
-type Subscription = { plan: string; status: string; currentPeriodEnd: string | null; manageable: boolean }
-type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string }
-type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
-type Usage = { seats: number; smsThisMonth: number; savedLeads: number; workspaces: number }
-type BillingData = { configured: boolean; webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean; plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage }
+type PriceDue = { amount: number; baseAmount: number; discountPercent: number }
+type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[]; priceDue?: PriceDue }
+type Subscription = {
+  plan: string; status: string; state?: string; readOnly?: boolean; currentPeriodEnd: string | null
+  graceEndsAt?: string | null; trialEndsAt?: string | null; provider?: string | null
+  billingPhoneMasked?: string | null; foundingOffer?: boolean; priceLockUntil?: string | null; manageable: boolean
+}
+type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string; provider?: string | null; mpesa_receipt?: string | null; period_end?: string | null }
+type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; contacts?: number | null; sequences?: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
+type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts?: number; sequences?: number; workspaces: number }
+type BillingData = {
+  configured: boolean
+  payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
+  webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean
+  plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
+  billingConfig?: { pilotDays: number; graceDays: number; softWarnPercent: number; founding: { discountPercent: number; discountMonths: number; priceLockMonths: number; slotsLeft: number; eligible: boolean } }
+  pilot?: { available: boolean; days: number }
+  renewal?: { due: boolean; daysUntilRenewal: number | null; plan: string | null; amount: number | null; periodEnd: string | null }
+}
 
-function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | null }) {
+function UsageMeter({ label, used, limit, softWarnPercent = 80 }: { label: string; used: number; limit: number | null; softWarnPercent?: number }) {
   const percent = limit === null ? 0 : limit === 0 ? 100 : Math.min(100, Math.round((used / limit) * 100))
   const atLimit = limit !== null && used >= limit
+  const warning = !atLimit && limit !== null && percent >= softWarnPercent
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2 text-sm">
         <span className="font-medium">{label}</span>
-        <span className={atLimit ? 'text-destructive' : 'text-muted-foreground'}>{used.toLocaleString()} / {limit === null ? 'Unlimited' : limit.toLocaleString()}</span>
+        <span className={atLimit ? 'text-destructive' : warning ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}>
+          {used.toLocaleString()} / {limit === null ? 'Unlimited' : limit.toLocaleString()}
+        </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        <div className={`h-full rounded-full ${atLimit ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${limit === null ? 4 : percent}%` }} />
+        <div className={`h-full rounded-full ${atLimit ? 'bg-destructive' : warning ? 'bg-amber-500' : 'bg-primary'}`} style={{ width: `${limit === null ? 4 : percent}%` }} />
       </div>
+      {atLimit && <p className="text-xs text-destructive">Limit reached. <a href="#billing-plans" className="font-medium underline">Upgrade your plan</a> to add more.</p>}
+      {warning && <p className="text-xs text-amber-600 dark:text-amber-400">{percent}% used — consider upgrading before you hit the limit.</p>}
     </div>
   )
 }
@@ -37,21 +55,29 @@ const fetcher = async (url: string) => {
 
 const statusLabels: Record<string, string> = {
   active: 'Active',
+  trial: 'Free pilot',
+  grace: 'Grace period — payment due',
+  read_only: 'Read-only — payment due',
   'non-renewing': 'Ends at period close',
   attention: 'Payment issue',
   cancelled: 'Cancelled',
   completed: 'Completed',
   inactive: 'No paid plan',
+  free: 'Free workspace',
 }
 
 const returnMessages: Record<string, { tone: 'success' | 'error' | 'info'; text: string }> = {
   success: { tone: 'success', text: 'Payment confirmed. Your plan is now active.' },
   failed: { tone: 'error', text: 'The payment was not completed. No plan change was made.' },
-  pending: { tone: 'info', text: 'We are still confirming your payment with Paystack. This page will update shortly.' },
+  pending: { tone: 'info', text: 'We are still confirming your payment. This page will update shortly.' },
 }
 
 function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat('en-KE', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)
+}
+
+function formatDate(value: string | null | undefined) {
+  return value ? new Date(value).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi' }) : null
 }
 
 function openExternal(url: string) {
@@ -59,15 +85,55 @@ function openExternal(url: string) {
   else window.location.href = url
 }
 
+type PendingPayment = { reference: string; amount: number; maskedPhone: string | null; planName: string }
+
 export function BillingView({ workspaceId, returnStatus }: { workspaceId: string | null; returnStatus: string | null }) {
   const { data, error, isLoading, mutate } = useSWR(workspaceId ? `/api/billing?workspaceId=${workspaceId}` : null, fetcher, {
     refreshInterval: returnStatus === 'pending' ? 5000 : 0,
   })
   const [pendingPlan, setPendingPlan] = useState<string | null>(null)
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
+  const [phone, setPhone] = useState('')
+  const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
+  const [paymentMessage, setPaymentMessage] = useState('')
   const [actionError, setActionError] = useState('')
   const [managing, setManaging] = useState(false)
+  const [startingPilot, setStartingPilot] = useState(false)
+  const confirmRef = useRef<HTMLDivElement>(null)
 
-  async function startCheckout(plan: string) {
+  // Poll PayHero status while an STK prompt is outstanding.
+  useEffect(() => {
+    if (!pendingPayment) return
+    let cancelled = false
+    let attempts = 0
+    const timer = window.setInterval(async () => {
+      attempts += 1
+      try {
+        const response = await fetch(`/api/billing/payhero/status?reference=${encodeURIComponent(pendingPayment.reference)}`)
+        const body = await response.json()
+        if (cancelled) return
+        if (body.ok && body.status === 'success') {
+          setPendingPayment(null)
+          setSelectedPlan(null)
+          setPaymentMessage('Payment confirmed. Your plan is now active — a receipt is in your payment history below.')
+          mutate()
+        } else if (body.status === 'failed' || body.status === 'expired' || body.status === 'mismatch') {
+          setPendingPayment(null)
+          setActionError(body.reason ?? 'The M-Pesa payment was not completed. You can try again.')
+          mutate()
+        } else if (attempts >= 40) {
+          setPendingPayment(null)
+          setPaymentMessage('We have not received confirmation yet. If you approved the prompt, refresh this page in a minute — your payment will still be applied.')
+          mutate()
+        }
+      } catch {
+        // Keep polling; the callback and daily reconciliation also apply payments.
+      }
+    }, 3000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [pendingPayment, mutate])
+
+  async function startLegacyCheckout(plan: string) {
     if (!workspaceId) return
     setPendingPlan(plan)
     setActionError('')
@@ -81,6 +147,52 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       setActionError(reason instanceof Error ? reason.message : 'Could not start checkout.')
     } finally {
       setPendingPlan(null)
+    }
+  }
+
+  function choosePlan(plan: string) {
+    setSelectedPlan(plan)
+    setActionError('')
+    setPaymentMessage('')
+    window.setTimeout(() => confirmRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+  }
+
+  async function confirmMpesaPayment() {
+    if (!workspaceId || !selectedPlan || !data) return
+    setPendingPlan(selectedPlan)
+    setActionError('')
+    try {
+      const response = await fetch('/api/billing/payhero/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, plan: selectedPlan, phoneNumber: phone }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      const planName = data.plans.find((plan) => plan.key === selectedPlan)?.name ?? selectedPlan
+      setPendingPayment({ reference: body.reference, amount: body.amount, maskedPhone: body.maskedPhone, planName })
+      setPaymentMessage('')
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not send the M-Pesa prompt.')
+    } finally {
+      setPendingPlan(null)
+    }
+  }
+
+  async function startPilot() {
+    if (!workspaceId) return
+    setStartingPilot(true)
+    setActionError('')
+    try {
+      const response = await fetch('/api/billing/pilot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId }) })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      setPaymentMessage(`Your free ${data?.pilot?.days ?? 28}-day pilot is active until ${formatDate(body.trialEndsAt)}. No payment details needed.`)
+      mutate()
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not start the pilot.')
+    } finally {
+      setStartingPilot(false)
     }
   }
 
@@ -107,13 +219,21 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   const current = data.subscription
   const currentPlan = data.plans.find((plan) => plan.key === current.plan)
   const returnMessage = returnStatus ? returnMessages[returnStatus] : null
+  const payHeroEnabled = Boolean(data.payhero?.enabled)
+  const state = current.state ?? current.status
+  const selected = data.plans.find((plan) => plan.key === selectedPlan) ?? null
+  const softWarn = data.billingConfig?.softWarnPercent ?? 80
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Billing</p>
         <h2 className="mt-2 text-3xl font-semibold text-balance">Plans and payments</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Subscriptions are billed monthly in Kenyan shillings through Paystack. You can pay by card or M-Pesa at checkout.</p>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+          {payHeroEnabled
+            ? 'Plans are billed monthly per workspace in Kenyan shillings. Pay by M-Pesa: we send a prompt to your phone and you approve every payment with your PIN. We never charge you silently.'
+            : 'Subscriptions are billed monthly in Kenyan shillings through Paystack. You can pay by card or M-Pesa at checkout.'}
+        </p>
       </div>
 
       {returnMessage && (
@@ -121,8 +241,46 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
           {returnMessage.text}
         </div>
       )}
-      {!data.configured && <div role="alert" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm">Paystack is not connected yet. Add <code className="font-mono">PAYSTACK_SECRET_KEY</code> in project variables to enable checkout.</div>}
+      {paymentMessage && <div role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-primary">{paymentMessage}</div>}
+      {payHeroEnabled && !data.payhero?.configured && (
+        <div role="alert" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm">M-Pesa billing is switched on but PayHero credentials are not configured yet. Add the PayHero environment variables to enable checkout.</div>
+      )}
+      {!payHeroEnabled && !data.configured && <div role="alert" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm">Paystack is not connected yet. Add <code className="font-mono">PAYSTACK_SECRET_KEY</code> in project variables to enable checkout.</div>}
       {actionError && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{actionError}</div>}
+
+      {state === 'read_only' && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+          <span className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />This workspace is read-only because the plan period and grace window have ended. Your data is safe and exportable — pay below to reactivate instantly.</span>
+          {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay {data.renewal.amount ? formatMoney(data.renewal.amount, data.currency) : ''} by M-Pesa</Button>}
+        </div>
+      )}
+      {state === 'grace' && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <span>Your plan period has ended. You have full access until {formatDate(current.graceEndsAt)} — pay before then to avoid read-only mode.</span>
+          {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay by M-Pesa</Button>}
+        </div>
+      )}
+      {state === 'trial' && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
+          <span>Free pilot active until {formatDate(current.trialEndsAt ?? current.currentPeriodEnd)}. Choose a plan and pay by M-Pesa whenever you are ready to continue.</span>
+        </div>
+      )}
+      {payHeroEnabled && data.renewal?.due && state === 'active' && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm">
+          <span>Your plan renews on {formatDate(data.renewal.periodEnd)}{data.renewal.amount ? ` — ${formatMoney(data.renewal.amount, data.currency)}` : ''}. One tap sends a fresh M-Pesa prompt.</span>
+          {data.renewal.plan && data.canManage && <Button size="sm" variant="outline" onClick={() => choosePlan(data.renewal?.plan as string)}>Renew by M-Pesa</Button>}
+        </div>
+      )}
+
+      {data.pilot?.available && data.canManage && (
+        <section aria-labelledby="free-pilot" className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-6 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 id="free-pilot" className="text-lg font-semibold">Start with a free {Math.round((data.pilot.days ?? 28) / 7)}-week pilot</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Full Growth features, no payment details required. At the end, choose a plan and pay by M-Pesa, or your workspace becomes read-only — your data stays available.</p>
+          </div>
+          <Button onClick={startPilot} disabled={startingPilot}>{startingPilot && <Loader2 className="size-4 animate-spin" />}Start free pilot</Button>
+        </section>
+      )}
 
       <section aria-labelledby="current-plan" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-6 md:flex-row md:items-center md:justify-between">
         <div className="flex items-start gap-4">
@@ -130,8 +288,11 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
           <div>
             <h3 id="current-plan" className="text-lg font-semibold">{currentPlan ? `${currentPlan.name} plan` : 'Free workspace'}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {statusLabels[current.status] ?? current.status}
-              {current.currentPeriodEnd && ` · Next billing ${new Date(current.currentPeriodEnd).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}`}
+              {statusLabels[state] ?? statusLabels[current.status] ?? current.status}
+              {current.currentPeriodEnd && ` · ${state === 'trial' ? 'Pilot ends' : 'Paid until'} ${formatDate(current.currentPeriodEnd)}`}
+              {current.billingPhoneMasked && ` · M-Pesa ${current.billingPhoneMasked}`}
+              {current.foundingOffer && ' · Founding offer'}
+              {current.priceLockUntil && ` · Price locked until ${formatDate(current.priceLockUntil)}`}
             </p>
             {current.status === 'attention' && <p className="mt-2 text-sm text-destructive">Your last renewal failed. Update your payment method to keep the plan active.</p>}
           </div>
@@ -145,13 +306,14 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       </section>
 
       <section aria-labelledby="plan-usage" className="rounded-2xl border border-border bg-card p-6">
-        <h3 id="plan-usage" className="text-lg font-semibold">Usage this month</h3>
-        <p className="mt-1 text-sm text-muted-foreground">Limits for the {data.entitlements.label} package. Usage resets on the 1st of each month (UTC).</p>
+        <h3 id="plan-usage" className="text-lg font-semibold">Usage</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Limits for the {data.entitlements.label} package. We warn you at {softWarn}% and stop new additions at 100% — existing data is never deleted.</p>
         <div className="mt-5 grid gap-5 md:grid-cols-2">
-          <UsageMeter label="Team seats" used={data.usage.seats} limit={data.entitlements.seats} />
-          <UsageMeter label="Saved prospects" used={data.usage.savedLeads} limit={data.entitlements.savedLeads} />
-          <UsageMeter label="SMS sent" used={data.usage.smsThisMonth} limit={data.entitlements.monthlySms} />
-          <UsageMeter label="Workspaces you own" used={data.usage.workspaces} limit={data.entitlements.workspaces} />
+          <UsageMeter label="Contacts (saved prospects)" used={data.usage.contacts ?? data.usage.savedLeads} limit={data.entitlements.contacts ?? data.entitlements.savedLeads} softWarnPercent={softWarn} />
+          <UsageMeter label="Sequences" used={data.usage.sequences ?? 0} limit={data.entitlements.sequences ?? null} softWarnPercent={softWarn} />
+          <UsageMeter label="Team seats" used={data.usage.seats} limit={data.entitlements.seats} softWarnPercent={softWarn} />
+          <UsageMeter label="SMS sent this month" used={data.usage.smsThisMonth} limit={data.entitlements.monthlySms} softWarnPercent={softWarn} />
+          <UsageMeter label="Workspaces you own" used={data.usage.workspaces} limit={data.entitlements.workspaces} softWarnPercent={softWarn} />
         </div>
         <ul className="mt-5 flex flex-wrap gap-2 text-sm">
           {[
@@ -166,10 +328,11 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         </ul>
       </section>
 
-      <section aria-label="Available plans" className="grid gap-4 lg:grid-cols-3">
+      <section id="billing-plans" aria-label="Available plans" className="grid gap-4 lg:grid-cols-3">
         {data.plans.map((plan) => {
-          const isCurrent = plan.key === current.plan && current.status !== 'cancelled' && current.status !== 'completed'
+          const isCurrent = plan.key === current.plan && ['active', 'trial', 'grace'].includes(state)
           const featured = plan.key === 'growth'
+          const due = plan.priceDue
           return (
             <article key={plan.key} className={`flex flex-col gap-5 rounded-2xl border bg-card p-6 ${featured ? 'border-primary shadow-sm' : 'border-border'}`}>
               <div>
@@ -179,13 +342,22 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
               </div>
-              <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney(plan.monthlyPrice, data.currency)}</span><span className="text-sm text-muted-foreground">/ month</span></p>
+              <div>
+                <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney(due?.amount ?? plan.monthlyPrice, data.currency)}</span><span className="text-sm text-muted-foreground">/ workspace / month</span></p>
+                {due && due.discountPercent > 0 && (
+                  <p className="mt-1 text-sm text-primary">Founding offer: {due.discountPercent}% off (normally {formatMoney(due.baseAmount, data.currency)}) for your first {data.billingConfig?.founding.discountMonths ?? 3} months, price locked for {data.billingConfig?.founding.priceLockMonths ?? 12} months.</p>
+                )}
+              </div>
               <ul className="flex flex-1 flex-col gap-2.5">
                 {plan.features.map((feature) => <li key={feature} className="flex items-start gap-2 text-sm"><Check className="mt-0.5 size-4 shrink-0 text-primary" />{feature}</li>)}
               </ul>
-              <Button variant={featured ? 'default' : 'outline'} disabled={isCurrent || !data.canManage || !data.configured || pendingPlan !== null} onClick={() => startCheckout(plan.key)}>
+              <Button
+                variant={featured ? 'default' : 'outline'}
+                disabled={!data.canManage || pendingPlan !== null || Boolean(pendingPayment) || (payHeroEnabled ? !data.payhero?.configured : !data.configured)}
+                onClick={() => (payHeroEnabled ? choosePlan(plan.key) : startLegacyCheckout(plan.key))}
+              >
                 {pendingPlan === plan.key && <Loader2 className="size-4 animate-spin" />}
-                {isCurrent ? 'Current plan' : `Choose ${plan.name}`}
+                {payHeroEnabled ? (isCurrent ? `Renew ${plan.name} by M-Pesa` : `Pay ${plan.name} by M-Pesa`) : isCurrent ? 'Current plan' : `Choose ${plan.name}`}
               </Button>
             </article>
           )
@@ -193,7 +365,46 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       </section>
       {!data.canManage && <p className="text-sm text-muted-foreground">Only the Workspace Owner/Admin can change the plan.</p>}
 
-      {data.canManage && (
+      {payHeroEnabled && selected && !pendingPayment && (
+        <section ref={confirmRef} aria-labelledby="mpesa-confirm" className="rounded-2xl border border-primary/30 bg-card p-6">
+          <h3 id="mpesa-confirm" className="flex items-center gap-2 text-lg font-semibold"><Smartphone className="size-5 text-primary" />Confirm M-Pesa payment</h3>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            {selected.name} plan — <strong className="text-foreground">{formatMoney(selected.priceDue?.amount ?? selected.monthlyPrice, data.currency)}</strong> for one month.
+            We will send a payment prompt to the number below. Enter your M-Pesa PIN on your phone to confirm. Nothing is charged until you approve.
+          </p>
+          <label className="mt-4 block max-w-sm text-sm font-medium">
+            M-Pesa phone number
+            <input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="0712 345 678"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3"
+            />
+          </label>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Button onClick={confirmMpesaPayment} disabled={pendingPlan !== null || phone.trim().length < 9}>
+              {pendingPlan === selected.key && <Loader2 className="size-4 animate-spin" />}
+              Send M-Pesa prompt
+            </Button>
+            <Button variant="outline" onClick={() => setSelectedPlan(null)} disabled={pendingPlan !== null}>Cancel</Button>
+          </div>
+        </section>
+      )}
+
+      {pendingPayment && (
+        <section aria-live="polite" className="rounded-2xl border border-primary/30 bg-primary/5 p-6">
+          <h3 className="flex items-center gap-2 text-lg font-semibold"><Loader2 className="size-5 animate-spin text-primary" />Check your phone</h3>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            We sent an M-Pesa prompt for <strong className="text-foreground">{formatMoney(pendingPayment.amount, data.currency)}</strong> ({pendingPayment.planName})
+            {pendingPayment.maskedPhone ? ` to ${pendingPayment.maskedPhone}` : ''}. Enter your PIN to confirm — this page updates automatically.
+          </p>
+        </section>
+      )}
+
+      {data.canManage && !payHeroEnabled && (
         <section aria-labelledby="paystack-webhook" className="rounded-2xl border border-border bg-card p-6">
           <h3 id="paystack-webhook" className="text-lg font-semibold">Paystack webhook</h3>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -205,14 +416,18 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
 
       {data.transactions.length > 0 && (
         <section aria-labelledby="payment-history" className="rounded-2xl border border-border bg-card p-6">
-          <h3 id="payment-history" className="text-lg font-semibold">Recent payments</h3>
+          <h3 id="payment-history" className="text-lg font-semibold">Payment history & receipts</h3>
           <ul className="mt-4 divide-y divide-border">
             {data.transactions.map((transaction) => (
               <li key={transaction.reference} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                 <span className="font-medium capitalize">{transaction.plan}</span>
-                <span className="text-muted-foreground">{new Date(transaction.created_at).toLocaleDateString('en-KE')}</span>
+                <span className="text-muted-foreground">{formatDate(transaction.created_at)}</span>
                 <span>{formatMoney(transaction.amount / 100, transaction.currency)}</span>
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs capitalize">{transaction.status.replace('_', ' ')}</span>
+                <span className="text-muted-foreground">{transaction.provider === 'payhero' ? `M-Pesa${transaction.mpesa_receipt ? ` · ${transaction.mpesa_receipt}` : ''}` : 'Paystack'}</span>
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs capitalize">{transaction.status.replaceAll('_', ' ')}</span>
+                {transaction.status === 'success' && (
+                  <a href={`/api/billing/receipt?reference=${encodeURIComponent(transaction.reference)}`} target="_blank" rel="noreferrer" className="font-medium text-primary underline">Receipt</a>
+                )}
               </li>
             ))}
           </ul>

@@ -1,54 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { BILLING_CURRENCY, PLANS, isPlanKey, toSubunit, type PlanKey } from '@/lib/billing-plans'
 
 const PAYSTACK_API = 'https://api.paystack.co'
 
-export const BILLING_CURRENCY = 'KES'
-
-export type PlanKey = 'starter' | 'growth' | 'professional'
-
-export type PlanDefinition = {
-  key: PlanKey
-  name: string
-  paystackName: string
-  monthlyPrice: number
-  tagline: string
-  features: string[]
-}
-
-export const PLANS: Record<PlanKey, PlanDefinition> = {
-  starter: {
-    key: 'starter',
-    name: 'Starter',
-    paystackName: 'Starter Plan',
-    monthlyPrice: 999,
-    tagline: 'For a single founder testing outbound.',
-    features: ['1 user seat', 'Up to 500 saved prospects', 'AI outreach drafts', 'Email campaigns through your SMTP', 'Workspace assistant'],
-  },
-  growth: {
-    key: 'growth',
-    name: 'Growth',
-    paystackName: 'Growth Plan',
-    monthlyPrice: 2999,
-    tagline: 'For small sales teams running weekly campaigns.',
-    features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', '2,000 SMS per month to Kenya', 'Team task assignment', 'Daily AI briefings'],
-  },
-  professional: {
-    key: 'professional',
-    name: 'Professional',
-    paystackName: 'Professional',
-    monthlyPrice: 7999,
-    tagline: 'For agencies and multi-team organizations.',
-    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', '10,000 SMS per month', 'Up to 5 workspaces', 'Priority support'],
-  },
-}
-
-export function isPlanKey(value: unknown): value is PlanKey {
-  return typeof value === 'string' && Object.hasOwn(PLANS, value)
-}
-
-export function toSubunit(amount: number) {
-  return Math.round(amount * 100)
-}
+// Plan pricing/limits live in lib/billing-plans.ts (single config place).
+// Re-exported here so existing imports keep working while Paystack remains
+// the legacy provider behind the PayHero feature switch.
+export { BILLING_CURRENCY, PLANS, isPlanKey, toSubunit }
+export type { PlanKey, PlanDefinition } from '@/lib/billing-plans'
 
 export class PaystackError extends Error {
   constructor(message: string, readonly status: number) {
