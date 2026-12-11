@@ -239,7 +239,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       <div>
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Engagement</p>
         <h2 className="mt-2 text-2xl font-semibold tracking-tight">Sequences</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Follow-up steps you run yourself with \u201cSend due steps now\u201d. Emails send on weekdays, 08:00–17:00 EAT, at most 50 sequence emails a day. A prospect with no email still gets the task and call steps. Reply detection is not built yet — pause an enrollment by hand when a prospect replies.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Follow-up steps you run yourself with “Send due steps now”. Emails send on weekdays, 08:00–17:00 EAT, at most 50 sequence emails a day. A prospect with no email still gets the task and call steps. Reply detection is not built yet — pause an enrollment by hand when a prospect replies.</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">{notice}</p>}

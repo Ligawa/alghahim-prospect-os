@@ -62,6 +62,7 @@ export default function PublicBookingPage({ params }: { params: Promise<{ slug: 
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (busy || booked) return
     if (!date || !time) {
       setError('Choose a date and time first.')
       return
@@ -80,7 +81,19 @@ export default function PublicBookingPage({ params }: { params: Promise<{ slug: 
         if (Array.isArray(body?.slots)) setSlots(body.slots)
         return
       }
-      setBooked(body)
+      // Show the confirmation even if the response body is incomplete:
+      // the booking is saved server-side at this point, and leaving the
+      // form up invites a second click that only earns "That time is
+      // not available" (Phase 3 live test, 11 Dec 2026).
+      const typeLabel = typeof body?.typeLabel === 'string' && body.typeLabel
+        ? body.typeLabel
+        : page?.types.find((type) => type.value === form.meetingType)?.label ?? 'Meeting'
+      setBooked({
+        typeLabel,
+        date: typeof body?.date === 'string' && body.date ? body.date : date,
+        time: typeof body?.time === 'string' && body.time ? body.time : time,
+        emailSent: body?.emailSent === true,
+      })
     } finally {
       setBusy(false)
     }
@@ -107,7 +120,9 @@ export default function PublicBookingPage({ params }: { params: Promise<{ slug: 
           <h1 className="mt-4 text-xl font-semibold">Your {booked.typeLabel.toLowerCase()} is confirmed</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {booked.date} at {booked.time} East Africa Time ({page.durationMinutes} minutes).
-            {booked.emailSent ? ' A confirmation email with a calendar invite is on its way.' : ''}
+            {booked.emailSent
+              ? ' A confirmation email with a calendar invite is on its way to your inbox.'
+              : ' Your booking is saved — please keep this date and time noted.'}
           </p>
         </section>
       </main>

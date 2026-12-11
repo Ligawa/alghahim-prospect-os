@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { isUuid } from '@/lib/uuid'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
-import { withProbabilityFallback } from '@/lib/lead-outcomes'
+import {withProbabilityFallback, outcomeLeadIdCandidates } from '@/lib/lead-outcomes'
 
 const LEAD_FIELDS = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes'
 const BUSINESS_FIELDS = 'id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url'
@@ -113,8 +113,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const [outcomeResult, contactResult] = saved
       ? await Promise.all([
         withProbabilityFallback({
-          with: () => auth.service.from('lead_outcomes').select('stage, deal_value, probability, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
-          without: () => auth.service.from('lead_outcomes').select('stage, deal_value, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
+          with: () => auth.service.from('lead_outcomes').select('stage, deal_value, probability, next_action, next_action_at, updated_at').in('lead_id', outcomeLeadIdCandidates(saved.lead_id, saved.id)).eq('user_id', auth.user.id).limit(1).maybeSingle(),
+          without: () => auth.service.from('lead_outcomes').select('stage, deal_value, next_action, next_action_at, updated_at').in('lead_id', outcomeLeadIdCandidates(saved.lead_id, saved.id)).eq('user_id', auth.user.id).limit(1).maybeSingle(),
         }),
         auth.service.from('contact_enrichment').select('contact_name, job_title, email, phone, email_verified, source').eq('lead_id', saved.id).eq('user_id', auth.user.id).maybeSingle(),
       ])

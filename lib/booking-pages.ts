@@ -16,6 +16,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { recordActivityEvent } from '@/lib/activity-events'
 import {
   MEETING_TYPES,
   addDays,
@@ -349,18 +350,13 @@ export async function createBooking(
   const start = slotStart(input.date, input.time)
   const typeLabel = MEETING_TYPES[input.meetingType]
   if (prospectLeadId) {
-    const { error: activityError } = await service.from('activity_events').insert({
-      lead_id: prospectLeadId,
-      event_type: 'meeting_booked',
-      details: {
-        summary: `${typeLabel} booked for ${formatDay(input.date)} at ${input.time} EAT via booking page "${page.title}".`,
-        booking_id: booking.id,
-        meeting_type: input.meetingType,
-        source: 'booking_page',
-        actor_id: page.user_id,
-      },
+    await recordActivityEvent(service, {
+      leadId: prospectLeadId,
+      eventType: 'meeting_booked',
+      summary: `${typeLabel} booked for ${formatDay(input.date)} at ${input.time} EAT via booking page "${page.title}".`,
+      actorId: page.user_id,
+      details: { booking_id: booking.id, meeting_type: input.meetingType, source: 'booking_page' },
     })
-    if (activityError) console.error('[booking-pages] timeline write failed', activityError)
   }
 
   const prepDue = new Date(Math.max(Date.now(), start.getTime() - 24 * 60 * 60 * 1000))
