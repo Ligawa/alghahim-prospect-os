@@ -307,6 +307,9 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
   if (!data) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 p-6 dark:from-slate-950 dark:via-background dark:to-indigo-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm"><Link href={returnHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Back to {returnView}</Link><p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></main>
 
   const record = data.prospect
+  // First real email address for the header chip. Placeholder addresses
+  // are never shown as a contact point.
+  const firstEmail = (record.emails ?? []).find((email) => email && !isPlaceholderEmail(email)) ?? null
   const addToListSection = data.saved ? <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm dark:border-indigo-950 dark:from-indigo-950/25 dark:to-card sm:p-6">
     <div className="mb-4 flex items-center gap-3">
       <span className="grid size-10 place-items-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200"><Users className="size-5" /></span>
@@ -331,6 +334,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         </div>
         <div className="relative mt-6 flex flex-wrap gap-2">
           {record.phone && <a href={`tel:${record.phone}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Phone className="size-3.5" />Call</a>}
+          {firstEmail && <a href={`mailto:${firstEmail}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Mail className="size-3.5" />Email</a>}
           {record.website && <a href={record.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Globe2 className="size-3.5" />Website<ExternalLink className="size-3" /></a>}
           {record.maps_url && <a href={record.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><MapPin className="size-3.5" />Map</a>}
           {record.rating != null && <span className="inline-flex items-center gap-2 rounded-xl bg-amber-300/20 px-3 py-2 text-xs font-medium text-amber-50 ring-1 ring-amber-100/20">★ {record.rating}{record.reviews_count ? ` · ${record.reviews_count} reviews` : ''}</span>}
@@ -399,7 +403,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
               <span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200"><Users className="size-5" /></span>
               <div><h2 className="font-semibold">Contacts</h2><p className="text-xs text-muted-foreground">From the business's own published listings. Nothing here is verified by Alghahim.</p></div>
             </div>
-            {contactList.contacts.length === 0 ? <p className="text-sm text-muted-foreground">No named contact on file.</p> : <div className="space-y-4">
+            {contactList.contacts.length === 0 ? <><p className="text-sm text-muted-foreground">No named contact on file.</p><p className="mt-1 text-sm text-muted-foreground">No email listed</p><p className="mt-1 text-sm text-muted-foreground">No phone listed</p></> : <div className="space-y-4">
               {(() => {
                 const people = contactList.contacts.filter((point) => point.kind === 'person')
                 const emails = contactList.contacts.filter((point) => point.kind === 'business-email')
@@ -416,10 +420,12 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
                     <p className="text-xs font-medium text-muted-foreground">Business email</p>
                     <ul className="mt-1.5 space-y-1.5">{emails.map((point, index) => <li key={`email-${index}`} className="flex flex-wrap items-center gap-2 text-sm"><a href={`mailto:${point.email}`} className="break-all text-primary hover:underline">{point.email}</a><VerificationTag verification={point.verification} /></li>)}</ul>
                   </div>}
+                  {emails.length === 0 && <p className="text-sm text-muted-foreground">No email listed</p>}
                   {phone?.phone && <div>
                     <p className="text-xs font-medium text-muted-foreground">Business phone — not the contact's direct line</p>
                     <p className="mt-1 text-sm"><a href={`tel:${phone.phone}`} className="text-primary hover:underline">{phone.phone}</a></p>
                   </div>}
+                  {!phone?.phone && <p className="text-sm text-muted-foreground">No phone listed</p>}
                   {links.length > 0 && <div>
                     <p className="text-xs font-medium text-muted-foreground">Contact links</p>
                     <ul className="mt-1.5 space-y-1.5">{links.map((point, index) => <li key={`link-${index}`} className="text-sm"><a href={point.url ?? ''} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{point.url}</a></li>)}</ul>
