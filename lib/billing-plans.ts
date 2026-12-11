@@ -1,0 +1,124 @@
+/**
+ * Single source of truth for Prospect OS plan pricing and limits.
+ *
+ * Wilson's final pricing decision is still pending. The values below are the
+ * recommended defaults from the 11 Dec 2026 billing pack; change them here
+ * and every surface (pricing page, Billing tab, checkout, entitlements,
+ * admin) follows. Prices are per workspace per month, in KES.
+ */
+export const BILLING_CURRENCY = 'KES'
+
+export type PlanKey = 'starter' | 'growth' | 'professional'
+export type Tier = 'free' | PlanKey
+
+export type PlanLimits = {
+  seats: number
+  workspaces: number
+  /** Saved prospects / contacts. null = unlimited. */
+  contacts: number | null
+  /** Sequences a workspace may keep. null = unlimited. */
+  sequences: number | null
+  monthlySms: number
+  sms: boolean
+  briefings: boolean
+  teamTasks: boolean
+}
+
+export type PlanDefinition = {
+  key: PlanKey
+  name: string
+  /** Legacy Paystack plan name, kept so existing Paystack plans still match. */
+  paystackName: string
+  monthlyPrice: number
+  tagline: string
+  features: string[]
+  limits: PlanLimits
+}
+
+export const PLANS: Record<PlanKey, PlanDefinition> = {
+  starter: {
+    key: 'starter',
+    name: 'Starter',
+    paystackName: 'Starter Plan',
+    monthlyPrice: 1499,
+    tagline: 'For a single founder testing outbound.',
+    features: ['1 user seat', 'Up to 500 saved prospects', 'Up to 5 sequences', 'AI outreach drafts', 'Email campaigns through your SMTP', 'Workspace assistant'],
+    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, sms: false, briefings: false, teamTasks: false },
+  },
+  growth: {
+    key: 'growth',
+    name: 'Growth',
+    paystackName: 'Growth Plan',
+    monthlyPrice: 2999,
+    tagline: 'For small sales teams running weekly campaigns.',
+    features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', 'Up to 20 sequences', '2,000 SMS per month to Kenya', 'Team task assignment', 'Daily AI briefings'],
+    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, sms: true, briefings: true, teamTasks: true },
+  },
+  professional: {
+    key: 'professional',
+    name: 'Professional',
+    paystackName: 'Professional',
+    monthlyPrice: 5999,
+    tagline: 'For agencies and multi-team organizations.',
+    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', 'Up to 100 sequences', '10,000 SMS per month', 'Up to 5 workspaces', 'Priority support'],
+    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, sms: true, briefings: true, teamTasks: true },
+  },
+}
+
+export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, sms: false, briefings: false, teamTasks: false }
+
+export const BILLING_CONFIG = {
+  /** Free pilot length and the plan whose limits apply during it. */
+  pilotDays: 28,
+  pilotPlan: 'growth' as PlanKey,
+  /** Founding offer hooks: first N paying workspaces. */
+  founding: { maxWorkspaces: 10, discountPercent: 20, discountMonths: 3, priceLockMonths: 12 },
+  /** Full access continues this many days after period end, then read-only. */
+  graceDays: 7,
+  /** Renewal reminder offsets in days before period end. */
+  reminderDays: [5, 2, 0] as const,
+  /** Usage soft-warning threshold. Hard stop is always 100%. */
+  softWarnPercent: 80,
+  /** A payment intent with no final status after this long is expired. */
+  intentExpiryMinutes: 30,
+} as const
+
+export function isPlanKey(value: unknown): value is PlanKey {
+  return typeof value === 'string' && Object.hasOwn(PLANS, value)
+}
+
+/** Amounts in billing_transactions are stored in subunits (cents). */
+export function toSubunit(amount: number) {
+  return Math.round(amount * 100)
+}
+
+export function fromSubunit(amount: number) {
+  return amount / 100
+}
+
+/**
+ * Price a workspace actually pays for a plan in a given month, applying the
+ * founding discount while it lasts. Rounded to whole KES because PayHero
+ * STK amounts are integers.
+ */
+export function planPriceFor(plan: PlanKey, options: { founding?: boolean; foundingPaymentsMade?: number } = {}) {
+  const base = PLANS[plan].monthlyPrice
+  const discounted = Boolean(options.founding) && (options.foundingPaymentsMade ?? 0) < BILLING_CONFIG.founding.discountMonths
+  if (!discounted) return { amount: base, baseAmount: base, discountPercent: 0 }
+  const amount = Math.round(base * (1 - BILLING_CONFIG.founding.discountPercent / 100))
+  return { amount, baseAmount: base, discountPercent: BILLING_CONFIG.founding.discountPercent }
+}
+
+export function addMonths(date: Date, months: number) {
+  const next = new Date(date)
+  const day = next.getUTCDate()
+  next.setUTCDate(1)
+  next.setUTCMonth(next.getUTCMonth() + months)
+  const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate()
+  next.setUTCDate(Math.min(day, lastDay))
+  return next
+}
+
+export function addDays(date: Date, days: number) {
+  return new Date(date.getTime() + days * 86_400_000)
+}

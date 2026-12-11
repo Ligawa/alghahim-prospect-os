@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 }
 
 const faqs = [
-  { q: 'How do I pay?', a: 'Plans are billed monthly in KES through Paystack. You can pay with M-Pesa, card or bank transfer.' },
+  { q: 'How do I pay?', a: 'Plans are billed monthly per workspace in KES. Pay by M-Pesa from the Billing page — we send a prompt to your phone and you approve every payment with your PIN. We never charge you silently.' },
   { q: 'Can I change plans later?', a: 'Yes. Workspace admins can upgrade, downgrade or cancel from the Billing page at any time.' },
   { q: 'Do you help with setup?', a: 'Every plan includes onboarding. Our team helps you import leads and connect your email and SMS sender.' },
   { q: 'Is SMS included?', a: 'SMS campaigns to Kenyan numbers are included from the Growth plan. Message delivery costs are billed by your Bird account.' },
@@ -24,7 +24,7 @@ export default function PricingPage() {
         <section className="mx-auto max-w-6xl px-4 pb-16 pt-16 sm:px-6 lg:pt-20">
           <div className="mx-auto max-w-2xl text-center">
             <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Pricing that grows with your team</h1>
-            <p className="mt-4 text-pretty text-lg text-muted-foreground">Monthly plans in Kenyan shillings. Pay with M-Pesa or card, and cancel any time.</p>
+            <p className="mt-4 text-pretty text-lg text-muted-foreground">Monthly plans per workspace in Kenyan shillings. Start with a free 4-week pilot, then pay by M-Pesa — you approve every payment on your phone.</p>
           </div>
           <div className="mt-14">
             <PricingPlans />

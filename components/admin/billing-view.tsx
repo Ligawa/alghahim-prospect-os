@@ -7,9 +7,10 @@ import { AlertTriangle, CreditCard, Receipt, TrendingUp } from 'lucide-react'
 import { Badge, EmptyState, Notice, PLAN_LABELS, PageHeader, Panel, Skeleton, StatCard, fetcher, fmtDate, fmtMoney, statusTone } from '@/components/admin/ui'
 
 type Billing = {
+  payhero?: { enabled: boolean; configured: boolean; testMode: boolean; wallet: { availableBalance: number; currency: string; lowFloat: boolean; thresholdKes: number } | null; walletError: string | null }
   summary: { collected: number; collectedThisMonth: number; successful: number; failed: number; pending: number; activeSubscriptions: number; manualSubscriptions: number; atRisk: number }
-  transactions: { reference: string; workspace_id: string; plan: string; amount: number; currency: string; status: string; created_at: string; workspace_name: string; user_email: string | null }[]
-  subscriptions: { workspace_id: string; workspace_name: string; plan: string; status: string; current_period_end: string | null; manual: boolean }[]
+  transactions: { reference: string; workspace_id: string; plan: string; amount: number; currency: string; status: string; created_at: string; workspace_name: string; user_email: string | null; provider?: string | null; mpesa_receipt?: string | null }[]
+  subscriptions: { workspace_id: string; workspace_name: string; plan: string; status: string; current_period_end: string | null; manual: boolean; provider?: string | null }[]
 }
 
 export function BillingView() {
@@ -21,6 +22,10 @@ export function BillingView() {
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow="Revenue" title="Billing" description="Subscriptions and payments across every workspace. To change a plan, open the workspace." />
       {error && <Notice tone="danger">{error.message}</Notice>}
+      {data?.payhero?.enabled && !data.payhero.configured && <Notice tone="warning">PayHero billing is switched on but API credentials/channel are missing in environment variables.</Notice>}
+      {data?.payhero?.wallet?.lowFloat && <Notice tone="danger">PayHero service wallet float is low: {data.payhero.wallet.currency} {data.payhero.wallet.availableBalance.toLocaleString()} (warning below {data.payhero.wallet.currency} {data.payhero.wallet.thresholdKes.toLocaleString()}). Top up the prepaid wallet or M-Pesa collections may fail.</Notice>}
+      {data?.payhero?.wallet && !data.payhero.wallet.lowFloat && <Notice tone="primary">PayHero service wallet float: {data.payhero.wallet.currency} {data.payhero.wallet.availableBalance.toLocaleString()}.</Notice>}
+      {data?.payhero?.walletError && <Notice tone="warning">Could not read the PayHero service wallet: {data.payhero.walletError}</Notice>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {isLoading || !s ? Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28" />) : (
           <>
@@ -50,7 +55,7 @@ export function BillingView() {
                       <td className="py-3"><Link href={`/admin/workspaces/${sub.workspace_id}`} className="font-medium hover:text-primary hover:underline">{sub.workspace_name}</Link></td>
                       <td className="py-3">{PLAN_LABELS[sub.plan] ?? sub.plan}</td>
                       <td className="py-3"><Badge tone={statusTone(sub.status)}>{sub.status}</Badge></td>
-                      <td className="py-3">{sub.manual ? <Badge tone="warning">Manual</Badge> : <span className="text-muted-foreground">Paystack</span>}</td>
+                      <td className="py-3">{sub.manual ? <Badge tone="warning">Manual</Badge> : <span className="text-muted-foreground">{sub.provider === 'payhero' ? 'PayHero M-Pesa' : 'Paystack'}</span>}</td>
                       <td className="py-3 text-muted-foreground">{sub.current_period_end ? fmtDate(sub.current_period_end) : 'Open-ended'}</td>
                     </tr>
                   ))}

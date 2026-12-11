@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { normalizeSequenceName, validateSequenceName, validateSteps, type SequenceStepInput } from '@/lib/sequences'
+import { billingWriteGuard, getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { payHeroBillingEnabled } from '@/lib/payhero-billing'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -83,6 +85,16 @@ export async function POST(request: Request) {
 
   const auth = await authorizeWorkspace(workspaceId)
   if ('response' in auth) return auth.response
+
+  const readOnly = await billingWriteGuard(auth.service, workspaceId)
+  if (readOnly) return readOnly
+  if (payHeroBillingEnabled()) {
+    const plan = await getWorkspaceEntitlements(auth.service, workspaceId)
+    if (plan.sequences !== null) {
+      const { count } = await auth.service.from('sequences').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId)
+      if ((count ?? 0) >= plan.sequences) return upgradeRequired(`${plan.label} includes ${plan.sequences} sequence${plan.sequences === 1 ? '' : 's'} and this workspace has used them all.`)
+    }
+  }
 
   try {
     const { data: sequence, error } = await auth.service

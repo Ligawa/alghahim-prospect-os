@@ -50,8 +50,19 @@ Add these in Vercel Project Settings → Variables for **Production** and **Prev
 
 #### Billing and communications
 
-- `PAYSTACK_SECRET_KEY`
+- `PAYSTACK_SECRET_KEY` (legacy provider; kept while PayHero billing is off)
 - `PAYSTACK_WEBHOOK_URL`
+- PayHero M-Pesa billing (feature switch OFF by default; see below):
+  - `PAYHERO_BILLING_ENABLED` — set to `true` only when Wilson switches M-Pesa billing on
+  - `PAYHERO_API_USERNAME` and `PAYHERO_API_PASSWORD` — from PayHero API Keys (or `PAYHERO_API_TOKEN`, the copied Basic-auth token, instead of the pair)
+  - `PAYHERO_CHANNEL_ID` — registered payment channel ID from PayHero → Payment Channels
+  - `PAYHERO_CALLBACK_URL` (optional; defaults to `<origin>/api/billing/payhero/callback`)
+  - `PAYHERO_CALLBACK_SECRET` (optional shared secret appended to the callback URL; PayHero documents no callback signature, so payments are always verified through the status API)
+  - `PAYHERO_API_BASE_URL` (optional; defaults to `https://backend.payhero.co.ke`)
+  - `PAYHERO_TEST_MODE` — mock mode for local/preview only; refused in production
+  - `PAYHERO_LOW_FLOAT_THRESHOLD_KES` (optional; admin low-float warning threshold, default 500)
+  - `BILLING_EMAIL_FROM` (optional receipt/reminder sender; uses `RESEND_API_KEY`)
+  - `CRON_SECRET` — bearer token for the daily `/api/cron/billing` reconciliation + renewal reminders job
 - `BIRD_ACCESS_KEY`
 - `BIRD_CHANNEL_ID`
 - `BIRD_WORKSPACE_ID`
@@ -124,6 +135,7 @@ Then perform a production smoke test:
 - Send `STOP` through the SMS provider and confirm future SMS is suppressed.
 - Start a meeting booking call and confirm details are requested one at a time.
 - Complete a Paystack test checkout and verify the signed webhook changes the plan.
+- PayHero: apply `supabase/migrations/202612110004_payhero_billing.sql` only with Wilson's separate approval, set the `PAYHERO_*` variables, schedule `GET /api/cron/billing` daily with the `CRON_SECRET` bearer token, make a small live M-Pesa test payment to Wilson's own number, and only then set `PAYHERO_BILLING_ENABLED=true`. PayHero has no auto-recurring charge: each month the customer approves a fresh STK prompt (reminders at T-5/T-2/T-0, 7-day grace, then read-only; data is never deleted).
 - Connect LinkedIn/Meta from the admin settings page.
 - Connect personal Google/Microsoft accounts from Email integration or Calendar. OAuth currently establishes and securely stores account connections; provider mail/calendar synchronization is not yet enabled.
 - Confirm audit events, error monitoring, backups and support contact details.

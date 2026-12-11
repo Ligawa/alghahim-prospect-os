@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
-import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { billingWriteGuard, getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
 
 export async function GET() {
   const supabase = await createServerClient()
@@ -22,6 +22,8 @@ export async function POST(request: Request) {
   if (!body.workspaceId || !body.name || !Array.isArray(body.steps) || body.steps.length === 0) return NextResponse.json({ error: 'Workspace, campaign name, and at least one email step are required.' }, { status: 400 })
   const { data: membership } = await supabase.from('workspace_members').select('workspace_id').eq('workspace_id', body.workspaceId).eq('user_id', user.id).maybeSingle()
   if (!membership) return NextResponse.json({ error: 'You do not have access to this workspace.' }, { status: 403 })
+  const readOnly = await billingWriteGuard(createServiceClient(), body.workspaceId)
+  if (readOnly) return readOnly
   const channel = body.channel === 'sms' ? 'sms' : 'email'
   if (channel === 'sms' && !(await getWorkspaceEntitlements(createServiceClient(), body.workspaceId)).sms) return upgradeRequired('SMS campaigns are available on Growth and Professional.')
   if (channel === 'sms') {
