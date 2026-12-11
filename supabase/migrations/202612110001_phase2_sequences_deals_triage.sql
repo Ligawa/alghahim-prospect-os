@@ -26,6 +26,17 @@ create table if not exists public.sequences (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.sequence_templates (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  workspace_id uuid references public.workspaces(id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 100),
+  subject text not null default '',
+  body text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.sequence_steps (
   id uuid primary key default gen_random_uuid(),
   sequence_id uuid not null references public.sequences(id) on delete cascade,
@@ -67,17 +78,6 @@ create table if not exists public.sequence_events (
   variant text check (variant in ('A', 'B')),
   detail jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
-);
-
-create table if not exists public.sequence_templates (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  workspace_id uuid references public.workspaces(id) on delete cascade,
-  name text not null check (char_length(btrim(name)) between 1 and 100),
-  subject text not null default '',
-  body text not null default '',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
 );
 
 create table if not exists public.triage_archive (
