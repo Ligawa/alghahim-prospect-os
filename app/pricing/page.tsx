@@ -6,7 +6,16 @@ import { PricingPlans } from '@/components/marketing/pricing-plans'
 
 export const metadata: Metadata = {
   title: 'Pricing | Alghahim Prospect OS',
-  description: 'Monthly plans in Kenyan shillings for lead discovery, AI outreach and email and SMS campaigns. Pay with M-Pesa or card.',
+  description:
+    'Prospect OS plans in Kenyan shillings: Starter KES 1,499, Growth KES 2,999 and Professional KES 5,999 per workspace for 30 days, with 20% founding discount for the first 3 months and a free 4-week pilot. Pay by M-Pesa.',
+  alternates: { canonical: 'https://prospect.alghahim.co.ke/pricing' },
+  openGraph: {
+    title: 'Pricing | Alghahim Prospect OS',
+    description: 'Start with a free 4-week pilot, then pay by M-Pesa. Founding offer: 20% off your first 3 months.',
+    url: 'https://prospect.alghahim.co.ke/pricing',
+    siteName: 'Alghahim Prospect OS',
+    type: 'website',
+  },
 }
 
 const faqs = [
