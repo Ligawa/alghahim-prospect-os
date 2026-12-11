@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { headers } from 'next/headers'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/uuid'
+import { withProbabilityFallback } from '@/lib/lead-outcomes'
 
 function workspaceSlug(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
 
@@ -86,7 +87,15 @@ export async function GET() {
       supabase.from('activity_events').select('id, event_type, details, created_at').order('created_at', { ascending: false }).limit(12),
       supabase.from('workspace_members').select('user_id, role, created_at').eq('workspace_id', workspaceId).order('created_at', { ascending: true }),
       supabase.from('lead_scores').select('lead_id, score, qualification, reasons, updated_at').eq('user_id', user.id).order('score', { ascending: false }).limit(100),
-      supabase.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id).limit(100),
+      // `lead_outcomes.probability` only exists once migration 202612110001
+      // has applied. Select it when it exists and fall back to the same
+      // query without it when it does not — a missing column must not fail
+      // this whole dashboard (11 Dec 2026: it took down the dashboard,
+      // Contacts, Companies and Pipeline board in one go).
+      withProbabilityFallback({
+        with: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action, next_action_at, updated_at').eq('user_id', user.id).limit(100),
+        without: () => supabase.from('lead_outcomes').select('lead_id, stage, deal_value, next_action, next_action_at, updated_at').eq('user_id', user.id).limit(100),
+      }),
       supabase.from('contact_enrichment').select('lead_id, contact_name, job_title, email, phone, email_verified, source, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(500),
     ])
     const error = [leads, tasks, drafts, activity, members, scores, outcomes, contacts].find((result) => result.error)?.error

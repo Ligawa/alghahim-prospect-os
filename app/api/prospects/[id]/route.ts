@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { isUuid } from '@/lib/uuid'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { withProbabilityFallback } from '@/lib/lead-outcomes'
 
 const LEAD_FIELDS = 'lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes'
 const BUSINESS_FIELDS = 'id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url'
@@ -106,9 +107,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       }
     }
 
+    // `probability` only exists once migration 202612110001 has applied;
+    // fall back to the same query without it when it does not, so a saved
+    // prospect still opens (its stage default applies instead).
     const [outcomeResult, contactResult] = saved
       ? await Promise.all([
-        auth.service.from('lead_outcomes').select('stage, deal_value, probability, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
+        withProbabilityFallback({
+          with: () => auth.service.from('lead_outcomes').select('stage, deal_value, probability, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
+          without: () => auth.service.from('lead_outcomes').select('stage, deal_value, next_action, next_action_at, updated_at').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
+        }),
         auth.service.from('contact_enrichment').select('contact_name, job_title, email, phone, email_verified, source').eq('lead_id', saved.lead_id).eq('user_id', auth.user.id).maybeSingle(),
       ])
       : [{ data: null, error: null }, { data: null, error: null }]

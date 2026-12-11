@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { forecastSummary } from '@/lib/deals'
+import { withProbabilityFallback } from '@/lib/lead-outcomes'
 
 /**
  * Forecast (plan §3.2): weighted pipeline by stage, expected closes this
@@ -15,10 +16,14 @@ export async function GET(request: Request) {
   if ('response' in auth) return auth.response
 
   try {
-    const { data, error } = await auth.service
-      .from('lead_outcomes')
-      .select('lead_id, stage, deal_value, probability, next_action_at')
-      .eq('user_id', auth.user.id)
+    // `probability` only exists once migration 202612110001 has applied;
+    // fall back to the same query without it when it does not. The
+    // forecast then uses the stage defaults (see lib/deals.ts) instead of
+    // failing the whole panel.
+    const { data, error } = await withProbabilityFallback({
+      with: () => auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, probability, next_action_at').eq('user_id', auth.user.id),
+      without: () => auth.service.from('lead_outcomes').select('lead_id, stage, deal_value, next_action_at').eq('user_id', auth.user.id),
+    })
     if (error) return NextResponse.json({ error: 'The forecast could not be loaded.' }, { status: 500 })
     return NextResponse.json({ forecast: forecastSummary((data ?? []) as never[]) })
   } catch (reason) {

@@ -4,6 +4,17 @@ import { useEffect, useMemo, useState } from 'react'
 import { Building2, CalendarClock, Check, CircleDollarSign, LayoutGrid, List, Plus, Search, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyEmail } from '@/components/copy-email'
+import type { LeadScoreBreakdown } from '@/lib/lead-score'
+
+/** The lead-score breakdown, as returned by /api/lead-scores: every part, earned or not, so the number is never unexplained. */
+function ScoreBreakdown({ breakdown }: { breakdown: LeadScoreBreakdown }) {
+  return <details className="mt-1 text-xs text-muted-foreground">
+    <summary className="cursor-pointer hover:text-foreground">Why this score</summary>
+    <ul className="mt-1 space-y-0.5">
+      {breakdown.map((part) => <li key={part.label} className={part.earned ? '' : 'opacity-60'}>{part.earned ? `+${part.points}` : '0'} · {part.label}</li>)}
+    </ul>
+  </details>
+}
 
 type Contact = {
   lead_id: string
@@ -80,7 +91,7 @@ export function CrmWorkspace({
   const [query, setQuery] = useState('')
   const [stageFilter, setStageFilter] = useState('all')
   const [layout, setLayout] = useState<'board' | 'table'>(initialLayout)
-  const [scores, setScores] = useState<Map<string, number>>(new Map())
+  const [scores, setScores] = useState<Map<string, { score: number; breakdown: LeadScoreBreakdown }>>(new Map())
   const [dealOverrides, setDealOverrides] = useState<Map<string, Deal>>(new Map())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -103,7 +114,8 @@ export function CrmWorkspace({
   // Lead scores are computed live (plan §3.3) from facts the system already
   // holds — email, website, named contact, phone, sequence engagement —
   // and shown on the board cards and table, with the breakdown available
-  // from /api/lead-scores.
+  // from /api/lead-scores. The breakdown is kept (not just the number) so
+  // the score is never unexplained.
   useEffect(() => {
     if (view !== 'pipeline' || !workspaceId) return
     let cancelled = false
@@ -111,7 +123,7 @@ export function CrmWorkspace({
       .then(async (response) => {
         const body = await response.json()
         if (!response.ok || cancelled) return
-        setScores(new Map((body.scores ?? []).map((row: { leadId: string; score: number }) => [row.leadId, row.score])))
+        setScores(new Map((body.scores ?? []).map((row: { leadId: string; score: number; breakdown: LeadScoreBreakdown }) => [row.leadId, { score: row.score, breakdown: row.breakdown ?? [] }])))
       })
       .catch(() => {})
     return () => { cancelled = true }
@@ -226,7 +238,7 @@ export function CrmWorkspace({
                   <p className="line-clamp-2 text-sm font-medium hover:text-primary">{record.contact.company ?? 'Unnamed contact'}</p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{record.contact.industry ?? 'Business'}{record.contact.location ? ` · ${record.contact.location}` : ''}</p>
                   {contactNameByLead.get(record.contact.lead_id) && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactNameByLead.get(record.contact.lead_id)}</span></p>}
-                  {scores.has(record.contact.lead_id) && <p className="mt-1 text-xs text-muted-foreground">Lead score: <span className="font-medium text-foreground">{scores.get(record.contact.lead_id)}/100</span></p>}
+                  {scores.has(record.contact.lead_id) && <div className="mt-1 text-xs text-muted-foreground">Lead score: <span className="font-medium text-foreground">{scores.get(record.contact.lead_id)?.score}/100</span><ScoreBreakdown breakdown={scores.get(record.contact.lead_id)?.breakdown ?? []} /></div>}
                 </button>
                 {record.contact.emails?.length ? <CopyEmail email={record.contact.emails[0]} className="mt-1.5" /> : <p className="mt-1.5 text-xs text-muted-foreground">No email listed</p>}
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
@@ -250,7 +262,7 @@ export function CrmWorkspace({
               <td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 text-xs"><span className={`size-1.5 rounded-full ${stageFor(record.deal?.stage ?? 'new').tone}`} />{stageFor(record.deal?.stage ?? 'new').label}</span></td>
               <td className="px-4 py-3 text-right font-medium">{record.deal?.deal_value === null || record.deal?.deal_value === undefined ? 'No value set' : currency(Number(record.deal.deal_value))}</td>
               <td className="px-4 py-3 text-right">{record.deal?.probability === null || record.deal?.probability === undefined ? '—' : `${record.deal.probability}%`}</td>
-              <td className="px-4 py-3 text-right">{scores.has(record.contact.lead_id) ? `${scores.get(record.contact.lead_id)}/100` : '—'}</td>
+              <td className="px-4 py-3 text-right">{scores.has(record.contact.lead_id) ? <><span className="font-medium">{scores.get(record.contact.lead_id)?.score}/100</span><ScoreBreakdown breakdown={scores.get(record.contact.lead_id)?.breakdown ?? []} /></> : '—'}</td>
               <td className="px-4 py-3"><span className="block max-w-48 truncate">{record.deal?.next_action || 'No next action'}</span>{record.deal?.next_action_at && <span className="text-xs text-muted-foreground">{new Date(record.deal.next_action_at).toLocaleDateString()}</span>}</td>
               <td className="px-4 py-3 text-xs text-muted-foreground">{record.deal?.updated_at ? new Date(record.deal.updated_at).toLocaleDateString() : '—'}</td>
               <td className="px-4 py-3"><button type="button" onClick={() => onOpenProspect(record.contact.lead_id)} className="text-xs font-medium text-primary hover:underline">Open prospect</button></td>
