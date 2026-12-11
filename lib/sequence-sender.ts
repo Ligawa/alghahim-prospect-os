@@ -37,6 +37,8 @@ import {
   nextSendAtAfterStep,
   substituteTemplateVariables,
 } from '@/lib/sequences'
+import { emitWorkflowEvent } from '@/lib/workflows'
+import { recordActivityEvent } from '@/lib/activity-events'
 
 type Service = ReturnType<typeof createServiceClient>
 
@@ -83,19 +85,34 @@ async function recordEvent(
   })
 }
 
-async function advanceEnrollment(supabase: Service, enrollment: EnrollmentRow, step: StepRow, totalSteps: number) {
+async function advanceEnrollment(supabase: Service, enrollment: EnrollmentRow, step: StepRow, totalSteps: number): Promise<boolean> {
   const nextStep = enrollment.current_step + 1
   if (nextStep > totalSteps) {
     await supabase
       .from('sequence_enrollments')
       .update({ current_step: nextStep, status: 'completed', next_send_at: null, updated_at: new Date().toISOString() })
       .eq('id', enrollment.id)
+    return true
   } else {
     await supabase
       .from('sequence_enrollments')
       .update({ current_step: nextStep, next_send_at: nextSendAtAfterStep(new Date(), step.delay_days), updated_at: new Date().toISOString() })
       .eq('id', enrollment.id)
+    return false
   }
+}
+
+/** Phase 3 §3.1: sequence_completed trigger (workflows enrol/notify; never send). */
+async function emitSequenceCompleted(supabase: Service, enrollment: EnrollmentRow, sequence: SequenceRow) {
+  if (!sequence.workspace_id) return
+  await emitWorkflowEvent(supabase, {
+    trigger: 'sequence_completed',
+    workspaceId: sequence.workspace_id,
+    userId: enrollment.user_id,
+    leadId: enrollment.lead_id,
+    enrollmentId: enrollment.id,
+    sequenceId: enrollment.sequence_id,
+  })
 }
 
 async function sendEmailStep(
@@ -210,6 +227,16 @@ async function sendEmailStep(
       metadata: { step: enrollment.current_step, channel: 'email', sequence_id: enrollment.sequence_id, variant },
     })
     await recordEvent(supabase, enrollment, 'sent', variant, { step: enrollment.current_step, channel: 'email' })
+    // Timeline event: sequence sends previously wrote only
+    // sequence_events/email_events, so the dashboard activity chart
+    // (which reads activity_events) showed nothing on a sending day.
+    await recordActivityEvent(supabase, {
+      leadId: enrollment.lead_id,
+      eventType: 'sequence_email_sent',
+      summary: `Sequence email sent${lead?.company ? ` to ${lead.company}` : ''} (step ${enrollment.current_step}).`,
+      actorId: enrollment.user_id,
+      details: { sequence_id: enrollment.sequence_id, enrollment_id: enrollment.id, step: enrollment.current_step },
+    })
     return 'sent'
   } catch (sendError) {
     console.error('[sequence] email failed', sendError)
@@ -253,6 +280,15 @@ async function createStepTask(
     return 'failed'
   }
   await recordEvent(supabase, enrollment, 'task_created', variant, { step: enrollment.current_step, channel: step.step_type })
+  // Timeline event, same summary shape as a manually created task, so
+  // sequence task steps count on the dashboard activity chart.
+  await recordActivityEvent(supabase, {
+    leadId: enrollment.lead_id,
+    eventType: 'task_created',
+    summary: `Created task: ${title}`,
+    actorId: enrollment.user_id,
+    details: { sequence_id: enrollment.sequence_id, enrollment_id: enrollment.id, step: enrollment.current_step, task_type: step.step_type === 'call' ? 'call' : 'follow_up' },
+  })
   return 'sent'
 }
 
@@ -329,6 +365,7 @@ export async function processDueSequenceSteps(
         .from('sequence_enrollments')
         .update({ status: 'completed', next_send_at: null, updated_at: new Date().toISOString() })
         .eq('id', enrollment.id)
+      await emitSequenceCompleted(supabase, enrollment, sequence as SequenceRow)
       continue
     }
     const variant = assignVariant(enrollment.id)
@@ -345,10 +382,10 @@ export async function processDueSequenceSteps(
       if (outcome === 'sent') {
         result.sent++
         sentToday.set(enrollment.user_id, used + 1)
-        await advanceEnrollment(supabase, enrollment, step, ordered.length)
+        if (await advanceEnrollment(supabase, enrollment, step, ordered.length)) await emitSequenceCompleted(supabase, enrollment, sequence as SequenceRow)
       } else if (outcome === 'skipped') {
         result.skipped++
-        await advanceEnrollment(supabase, enrollment, step, ordered.length)
+        if (await advanceEnrollment(supabase, enrollment, step, ordered.length)) await emitSequenceCompleted(supabase, enrollment, sequence as SequenceRow)
       } else if (outcome === 'failed') {
         // Do not advance: the step stays due and retries next run.
         result.failed++
@@ -358,7 +395,7 @@ export async function processDueSequenceSteps(
       const outcome = await createStepTask(supabase, enrollment, step, sequence as SequenceRow, variant)
       if (outcome === 'sent') {
         result.sent++
-        await advanceEnrollment(supabase, enrollment, step, ordered.length)
+        if (await advanceEnrollment(supabase, enrollment, step, ordered.length)) await emitSequenceCompleted(supabase, enrollment, sequence as SequenceRow)
       } else {
         // Task creation failed: do not advance, retry next run.
         result.failed++

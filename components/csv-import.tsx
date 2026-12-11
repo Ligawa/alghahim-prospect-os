@@ -181,7 +181,6 @@ export function CsvImport({ workspaceId, onImported }: {
         </ul>
       </details>}
       <Button
-        className="bg-emerald-600 text-white hover:bg-emerald-700"
         onClick={() => void handleConfirm()}
         disabled={busy || !preview}
       >

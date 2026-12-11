@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
+import { CustomFieldsPanel } from '@/components/custom-fields-panel'
+import { BookMeetingPanel } from '@/components/book-meeting-panel'
 import { Button } from '@/components/ui/button'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 import { buildBusinessContacts, type BusinessContact, type BusinessContactList } from '@/lib/contacts'
@@ -318,24 +320,24 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
     }
   }
 
-  if (loading) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 p-6 dark:from-slate-950 dark:via-background dark:to-indigo-950/30"><div className="mx-auto flex max-w-5xl items-center gap-3 rounded-2xl border border-sky-200/70 bg-card/90 p-8 text-sm text-muted-foreground shadow-sm"><Loader2 className="size-4 animate-spin text-sky-600" />Loading prospect record…</div></main>
-  if (!data) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 p-6 dark:from-slate-950 dark:via-background dark:to-indigo-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm"><Link href={returnHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Back to {returnView}</Link><p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></main>
+  if (loading) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-orange-50 p-6 dark:from-background dark:via-background dark:to-orange-950/30"><div className="mx-auto flex max-w-5xl items-center gap-3 rounded-2xl border border-sky-200/70 bg-card/90 p-8 text-sm text-muted-foreground shadow-sm"><Loader2 className="size-4 animate-spin text-sky-600" />Loading prospect record…</div></main>
+  if (!data) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-orange-50 p-6 dark:from-background dark:via-background dark:to-orange-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm"><Link href={returnHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Back to {returnView}</Link><p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></main>
 
   const record = data.prospect
   // First real email address for the header chip. Placeholder addresses
   // are never shown as a contact point.
   const firstEmail = (record.emails ?? []).find((email) => email && !isPlaceholderEmail(email)) ?? null
-  const addToListSection = data.saved ? <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm dark:border-indigo-950 dark:from-indigo-950/25 dark:to-card sm:p-6">
+  const addToListSection = data.saved ? <section className="rounded-2xl border border-orange-100 bg-gradient-to-br from-orange-50 to-white p-5 shadow-sm dark:border-orange-950 dark:from-orange-950/25 dark:to-card sm:p-6">
     <div className="mb-4 flex items-center gap-3">
-      <span className="grid size-10 place-items-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200"><Users className="size-5" /></span>
+      <span className="grid size-10 place-items-center rounded-xl bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200"><Users className="size-5" /></span>
       <div><h2 className="font-semibold">Lists</h2><p className="text-xs text-muted-foreground">Add this prospect to one of your lists. A prospect can belong to more than one list.</p></div>
     </div>
     <ListPicker lists={lists} onAdd={(listId) => void addToList(listId)} busy={addingToList} />
-  </section> : <p className="rounded-2xl border border-dashed border-indigo-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-indigo-900 dark:bg-slate-900/60">Add this prospect to the CRM first, then you can add it to a list.</p>
-  return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-indigo-50 dark:from-slate-950 dark:via-background dark:to-indigo-950/30">
+  </section> : <p className="rounded-2xl border border-dashed border-orange-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-orange-900 dark:bg-card/60">Add this prospect to the CRM first, then you can add it to a list.</p>
+  return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-orange-50 dark:from-background dark:via-background dark:to-orange-950/30">
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-10">
-      <Link href={returnHref} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-slate-900 dark:text-sky-200 dark:hover:bg-slate-800"><ArrowLeft className="size-4" />Back to {returnView}</Link>
-      <header className="relative overflow-hidden rounded-3xl border border-sky-200/70 bg-gradient-to-br from-sky-600 via-blue-600 to-indigo-700 p-6 text-white shadow-xl shadow-blue-900/10 sm:p-8">
+      <Link href={returnHref} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-card dark:text-sky-200 dark:hover:bg-muted"><ArrowLeft className="size-4" />Back to {returnView}</Link>
+      <header className="relative overflow-hidden rounded-3xl border border-sky-200/70 bg-gradient-to-br from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-xl shadow-orange-900/10 sm:p-8">
         <div className="absolute -right-10 -top-20 size-64 rounded-full bg-white/10 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div className="min-w-0">
@@ -360,7 +362,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
       {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</p>}
 
       {crmEnabled ? <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.8fr)]">
-        <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-slate-800">
+        <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-border">
           <div className="mb-5 flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Building2 className="size-5" /></span>
             <div><h2 className="font-semibold">Company profile</h2><p className="text-xs text-muted-foreground">Keep the prospect details accurate for your team.</p></div>
@@ -382,18 +384,18 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         </section>
 
         <div className="space-y-5">
-          <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm dark:border-indigo-950 dark:from-indigo-950/30 dark:to-card sm:p-6">
+          <section className="rounded-2xl border border-orange-100 bg-gradient-to-br from-orange-50 to-white p-5 shadow-sm dark:border-orange-950 dark:from-orange-950/30 dark:to-card sm:p-6">
             <div className="mb-5 flex items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200"><CheckCircle2 className="size-5" /></span>
+              <span className="grid size-10 place-items-center rounded-xl bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200"><CheckCircle2 className="size-5" /></span>
               <div><h2 className="font-semibold">Pipeline management</h2><p className="text-xs text-muted-foreground">Track ownership and the next move.</p></div>
             </div>
-            {!data.saved ? <p className="rounded-xl border border-dashed border-indigo-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-indigo-900 dark:bg-slate-900/60">Add this prospect to the CRM to manage its stage, value, and follow-up.</p> : <div className="space-y-3">
+            {!data.saved ? <p className="rounded-xl border border-dashed border-orange-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-orange-900 dark:bg-card/60">Add this prospect to the CRM to manage its stage, value, and follow-up.</p> : <div className="space-y-3">
               <label className={labelClass}>Deal stage<select className={fieldClass} value={deal.stage} onChange={(event) => setDeal({ ...deal, stage: event.target.value })}>{stages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
               <label className={labelClass}>Deal value (KES) — leave blank if not set<input type="number" min="0" step="1" className={fieldClass} value={deal.value} onChange={(event) => setDeal({ ...deal, value: event.target.value })} /></label>
               <label className={labelClass}>Win probability (%) — leave blank to use the stage default<input type="number" min="0" max="100" step="1" className={fieldClass} value={deal.probability} onChange={(event) => setDeal({ ...deal, probability: event.target.value })} /></label>
               <label className={labelClass}>Next action<input className={fieldClass} maxLength={500} placeholder="Call, send proposal…" value={deal.nextAction} onChange={(event) => setDeal({ ...deal, nextAction: event.target.value })} /></label>
               <label className={labelClass}>Due date<input type="datetime-local" className={fieldClass} value={deal.dueAt} onChange={(event) => setDeal({ ...deal, dueAt: event.target.value })} /></label>
-              <Button className="w-full bg-indigo-600 text-white hover:bg-indigo-700" onClick={() => void saveDeal()} disabled={savingDeal}>{savingDeal ? 'Updating…' : 'Update pipeline'}</Button>
+              <Button className="w-full bg-orange-700 text-white hover:bg-orange-800" onClick={() => void saveDeal()} disabled={savingDeal}>{savingDeal ? 'Updating…' : 'Update pipeline'}</Button>
             </div>}
           </section>
 
@@ -453,7 +455,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
           </section>
           {addToListSection}
         </div>
-      </div> : <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-slate-800">
+      </div> : <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-border">
         <div className="mb-5 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Building2 className="size-5" /></span><div><h2 className="font-semibold">Prospect details</h2><p className="text-xs text-muted-foreground">Save a prospect to keep it available for outreach. CRM management is turned off for this workspace.</p></div></div>
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div><dt className="text-xs font-medium text-muted-foreground">Location</dt><dd className="mt-1">{record.location || 'Not listed'}</dd></div>
@@ -465,8 +467,16 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         <div className="mt-5">{addToListSection}</div>
       </section>}
 
-      {crmEnabled && data.saved && <section className="rounded-2xl border border-violet-100 bg-card p-5 shadow-sm dark:border-violet-950 sm:p-6">
-        <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-200"><Mail className="size-5" /></span><div><h2 className="font-semibold">Activity timeline</h2><p className="text-xs text-muted-foreground">Notes and interactions for this prospect.</p></div></div>
+      {crmEnabled && data.saved && <div className="grid gap-4 xl:grid-cols-3">
+        <CustomFieldsPanel workspaceId={workspaceId} entity="prospect" entityId={record.lead_id} />
+        <CustomFieldsPanel workspaceId={workspaceId} entity="company" entityId={record.lead_id} />
+        <CustomFieldsPanel workspaceId={workspaceId} entity="deal" entityId={record.lead_id} />
+      </div>}
+
+      {crmEnabled && data.saved && <BookMeetingPanel workspaceId={workspaceId} prospectLeadId={record.lead_id} prospectName={data.contact?.contact_name || record.company || ''} prospectEmail={data.contact?.email || firstEmail} />}
+
+      {crmEnabled && data.saved && <section className="rounded-2xl border border-orange-100 bg-card p-5 shadow-sm dark:border-orange-950 sm:p-6">
+        <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200"><Mail className="size-5" /></span><div><h2 className="font-semibold">Activity timeline</h2><p className="text-xs text-muted-foreground">Notes and interactions for this prospect.</p></div></div>
         <ActivityTimeline leadId={record.lead_id} />
       </section>}
     </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Building2, ExternalLink, FileUp, MapPin, Phone, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyEmail } from '@/components/copy-email'
@@ -43,9 +43,28 @@ export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenC
 }) {
   const [query, setQuery] = useState('')
   const [showImport, setShowImport] = useState(false)
-  const filtered = useMemo(() => companies.filter((company) =>
-    `${company.company ?? ''} ${company.industry ?? ''} ${company.location ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
-  ), [companies, query])
+  // Phase 3 §3.6: filter prospects by a custom field (Phase 1 filter pattern).
+  const [fieldDefs, setFieldDefs] = useState<{ id: string; name: string; field_type: string; options: string[] }[]>([])
+  const [fieldValues, setFieldValues] = useState<{ definition_id: string; entity_id: string; value: string | null }[]>([])
+  const [fieldFilter, setFieldFilter] = useState<{ definitionId: string; value: string }>({ definitionId: '', value: '' })
+  useEffect(() => {
+    if (!workspaceId) return
+    const params = new URLSearchParams({ workspaceId, entity: 'prospect', values: 'all' })
+    fetch(`/api/crm/custom-fields?${params}`, { cache: 'no-store' })
+      .then(async (response) => {
+        const body = await response.json()
+        if (response.ok) { setFieldDefs(body.definitions ?? []); setFieldValues(body.values ?? []) }
+      })
+      .catch(() => undefined)
+  }, [workspaceId])
+  const fieldValueOptions = useMemo(() => [...new Set(fieldValues
+    .filter((row) => row.definition_id === fieldFilter.definitionId && row.value?.trim())
+    .map((row) => row.value!.trim()))].sort(), [fieldValues, fieldFilter.definitionId])
+  const filtered = useMemo(() => companies.filter((company) => {
+    if (!`${company.company ?? ''} ${company.industry ?? ''} ${company.location ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) return false
+    if (!fieldFilter.definitionId || !fieldFilter.value) return true
+    return fieldValues.some((row) => row.definition_id === fieldFilter.definitionId && row.entity_id === company.lead_id && row.value?.trim().toLowerCase() === fieldFilter.value.toLowerCase())
+  }), [companies, query, fieldFilter, fieldValues])
   // Primary named contact per company, from the stored contact row (seeded
   // from the dataset's contact_person when the prospect was saved).
   const contactNameByLead = useMemo(() => new Map(
@@ -69,19 +88,35 @@ export function CompanyDirectory({ companies, contacts = [], onDiscover, onOpenC
         {workspaceId && <Button size="sm" variant="outline" onClick={() => setShowImport((current) => !current)}><FileUp data-icon="inline-start" />Import CSV</Button>}
       </span>
     </div>
+    {fieldDefs.length > 0 && <div className="flex flex-wrap items-end gap-2">
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Filter by custom field
+        <select className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={fieldFilter.definitionId}
+          onChange={(event) => setFieldFilter({ definitionId: event.target.value, value: '' })}>
+          <option value="">No custom-field filter</option>
+          {fieldDefs.map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}
+        </select>
+      </label>
+      {fieldFilter.definitionId && <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Value
+        <select className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={fieldFilter.value}
+          onChange={(event) => setFieldFilter((current) => ({ ...current, value: event.target.value }))}>
+          <option value="">Any value</option>
+          {fieldValueOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </label>}
+    </div>}
     {showImport && workspaceId && <CsvImport workspaceId={workspaceId} onImported={() => { setShowImport(false); onImportComplete?.() }} />}
     {loading && companies.length === 0 ? <div className="space-y-3" aria-label="Loading companies"><p className="text-sm text-muted-foreground">Loading companies…</p><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((index) => <div key={index} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div></div> : filtered.length === 0 ? <section className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 px-6 py-14 text-center dark:border-emerald-950 dark:bg-emerald-950/20">
       <Building2 className="mx-auto size-9 text-emerald-600" />
       <h3 className="mt-3 font-semibold">{companies.length ? 'No matching companies' : 'Your company list is ready to grow'}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{companies.length ? 'Try another search.' : 'Add a prospect to create a company record and start managing its CRM details.'}</p>
-      {!companies.length && <Button className="mt-4 bg-emerald-600 text-white hover:bg-emerald-700" onClick={onDiscover}><Plus data-icon="inline-start" />Find companies</Button>}
+      {!companies.length && <Button className="mt-4" onClick={onDiscover}><Plus data-icon="inline-start" />Find companies</Button>}
     </section> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {filtered.map((company, index) => {
-        const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-violet-100 bg-violet-50/70 dark:border-violet-950 dark:bg-violet-950/20']
+        const colors = ['border-sky-100 bg-sky-50/70 dark:border-sky-950 dark:bg-sky-950/20', 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-950 dark:bg-emerald-950/20', 'border-orange-100 bg-orange-50/70 dark:border-orange-950 dark:bg-orange-950/20']
         const contactName = contactNameByLead.get(company.id)
         return <article key={company.lead_id} className={`rounded-2xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${colors[index % colors.length]}`}>
           <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-200"><Building2 className="size-5" /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm dark:bg-card dark:text-emerald-200"><Building2 className="size-5" /></span>
             <div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{company.company || 'Unnamed company'}</h3><p className="mt-1 text-xs text-muted-foreground">{company.industry || 'Business'}{company.location ? ` · ${company.location}` : ''}</p>{contactName && <p className="mt-1 truncate text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{contactName}</span></p>}</div>
           </div>
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">

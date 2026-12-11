@@ -118,7 +118,13 @@ describe('GET /api/dashboard — workspace query and discovery ids', () => {
     })
     mocks.createServerClient.mockResolvedValueOnce(client)
     mocks.headers.mockResolvedValueOnce({ get: () => null })
+    // The service client also loads the scoped activity feed; give it
+    // the same recording builder so the scoping filters are assertable.
+    const service = recordingClient((table) => table === 'activity_events'
+      ? [{ id: 'event-1', event_type: 'contact_saved', details: { summary: 'Saved contact', actor_id: 'user-1' }, created_at: '2026-12-11T09:16:00Z' }]
+      : [])
     mocks.createServiceClient.mockReturnValueOnce({
+      ...service.client,
       auth: { admin: { listUsers: () => Promise.resolve({ data: { users: [] }, error: null }) } },
     })
 
@@ -156,5 +162,18 @@ describe('GET /api/dashboard — workspace query and discovery ids', () => {
     expect(leadInCalls).toContainEqual({ method: 'in', args: ['id', [uuidLeadId]] })
     expect(leadInCalls).toContainEqual({ method: 'in', args: ['place_id', [datasetPlaceId]] })
     expect(leadInCalls.filter((call) => call.args[0] === 'id' && (call.args[1] as string[]).includes(datasetPlaceId))).toEqual([])
+
+    // Activity is scoped (own actor events; saved prospects by lead id)
+    // and windowed — not the old unscoped latest-12 user-client query
+    // behind the empty activity chart.
+    expect(body.activity).toHaveLength(1)
+    const activityCalls = service.callsByTable.filter((entry) => entry.table === 'activity_events')
+    expect(activityCalls.length).toBeGreaterThan(0)
+    for (const entry of activityCalls) {
+      expect(entry.calls.some((call) => call.method === 'gte' && call.args[0] === 'created_at')).toBe(true)
+      expect(entry.calls.some((call) =>
+        (call.method === 'eq' && call.args[0] === 'details->>actor_id' && call.args[1] === 'user-1')
+        || (call.method === 'in' && call.args[0] === 'lead_id'))).toBe(true)
+    }
   })
 })

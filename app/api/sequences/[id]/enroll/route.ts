@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { enrolmentFirstSendAt } from '@/lib/sequence-sender'
 import { splitEnrolments } from '@/lib/sequences'
+import { recordActivityEvents } from '@/lib/activity-events'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -26,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if ('response' in auth) return auth.response
 
   try {
-    const { data: sequence } = await auth.service.from('sequences').select('id, status').eq('id', id).eq('user_id', auth.user.id).maybeSingle()
+    const { data: sequence } = await auth.service.from('sequences').select('id, status, name').eq('id', id).eq('user_id', auth.user.id).maybeSingle()
     if (!sequence) return NextResponse.json({ error: 'Sequence not found.' }, { status: 404 })
 
     let leadIds: string[] = []
@@ -58,6 +59,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         })),
       )
       if (error) return NextResponse.json({ error: 'The prospects could not be enrolled.' }, { status: 500 })
+      // Timeline events so enrolments count on the dashboard activity
+      // chart (it reads activity_events; enrolments previously wrote
+      // only sequence_enrollments). Best-effort, never fails enrolment.
+      await recordActivityEvents(auth.service, toEnrol.map((leadId) => ({
+        leadId,
+        eventType: 'sequence_enrolled',
+        summary: `Enrolled in sequence "${sequence.name}".`,
+        actorId: auth.user.id,
+        details: { sequence_id: id },
+      })))
     }
 
     return NextResponse.json({

@@ -62,7 +62,7 @@ export function AccountConnections({ workspaceId, area }: { workspaceId: string 
   const Icon = area === 'calendar' ? CalendarDays : Mail
   return <section className="rounded-lg border border-border bg-card p-5">
     <div className="flex items-start gap-3">
-      <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${area === 'calendar' ? 'bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20' : 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/20'}`}><Icon className="size-4" /></span>
+      <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${area === 'calendar' ? 'bg-gradient-to-br from-sky-500 to-orange-700 text-white shadow-md shadow-sky-500/20' : 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/20'}`}><Icon className="size-4" /></span>
       <div><h3 className="font-semibold">{area === 'calendar' ? 'Your calendar accounts' : 'Your email accounts'}</h3><p className="mt-1 text-sm text-muted-foreground">Connect your own Google or Outlook account. Access is private to your user and workspace.</p></div>
     </div>
     {error && <p role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
@@ -71,10 +71,10 @@ export function AccountConnections({ workspaceId, area }: { workspaceId: string 
       {(['google', 'microsoft'] as const).map((provider) => {
         const connection = connections.find((item) => item.provider === provider)
         const scopes = provider === 'google' ? 'Send Gmail messages and manage calendar events' : 'Send Outlook mail and manage calendar events'
-        return <article key={provider} className={`relative overflow-hidden rounded-xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${provider === 'google' ? 'border-blue-200 bg-gradient-to-br from-blue-50 via-white to-emerald-50 dark:border-blue-950 dark:from-blue-950/30 dark:via-card dark:to-emerald-950/20' : 'border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-sky-50 dark:border-indigo-950 dark:from-indigo-950/30 dark:via-card dark:to-sky-950/20'}`}>
+        return <article key={provider} className={`relative overflow-hidden rounded-xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${provider === 'google' ? 'border-blue-200 bg-gradient-to-br from-blue-50 via-white to-emerald-50 dark:border-blue-950 dark:from-blue-950/30 dark:via-card dark:to-emerald-950/20' : 'border-orange-200 bg-gradient-to-br from-orange-50 via-white to-sky-50 dark:border-orange-950 dark:from-orange-950/30 dark:via-card dark:to-sky-950/20'}`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-sm font-bold shadow-sm ${provider === 'google' ? 'bg-white text-blue-600 ring-1 ring-blue-100 dark:bg-slate-900 dark:ring-blue-900' : 'bg-indigo-600 text-white'}`}>{provider === 'google' ? 'G' : 'O'}</span>
+              <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-sm font-bold shadow-sm ${provider === 'google' ? 'bg-white text-blue-600 ring-1 ring-blue-100 dark:bg-card dark:ring-blue-900' : 'bg-orange-700 text-white'}`}>{provider === 'google' ? 'G' : 'O'}</span>
               <div className="min-w-0"><p className="font-semibold">{provider === 'microsoft' ? 'Outlook' : providerNames[provider]}</p><p className="mt-1 text-xs text-muted-foreground">{connection ? connection.external_email : scopes}</p></div>
             </div>
             {connection ? <span className="inline-flex items-center gap-1 text-xs font-medium text-primary"><CheckCircle2 className="size-3.5" />Connected</span> : <span className="text-xs text-muted-foreground">{configured[provider] ? 'Not connected' : 'Setup required'}</span>}

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { ArrowLeft, Building2, CreditCard, FolderOpen, Inbox, LayoutDashboard, ScrollText, Settings, ShieldCheck, Users } from 'lucide-react'
 
 const NAV = [
@@ -54,7 +55,7 @@ export function AdminShell({ email, children }: { email: string; children: React
           ))}
         </nav>
         <div className="flex flex-col gap-2 border-t border-border pt-4">
-          <p className="truncate px-1 text-xs text-muted-foreground" title={email}>{email}</p>
+          <div className="flex items-center justify-between gap-2 px-1"><p className="truncate text-xs text-muted-foreground" title={email}>{email}</p><ThemeToggle /></div>
           <Link href="/?restoreAdmin=1" className="flex items-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><ArrowLeft className="size-4" />Open workspace</Link>
         </div>
       </aside>
@@ -66,7 +67,7 @@ export function AdminShell({ email, children }: { email: string; children: React
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><ShieldCheck className="size-4" /></span>
               <p className="text-sm font-semibold">Platform console</p>
             </div>
-            <Link href="/?restoreAdmin=1" className="text-xs text-muted-foreground hover:text-foreground">Open workspace</Link>
+            <div className="flex items-center gap-2"><ThemeToggle /><Link href="/?restoreAdmin=1" className="text-xs text-muted-foreground hover:text-foreground">Open workspace</Link></div>
           </div>
           <nav aria-label="Admin" className="flex gap-1 overflow-x-auto px-3 pb-2">
             {flat.map(({ href, label }) => {

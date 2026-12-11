@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { MarketingError, authorizeMarketing, fromMinorUnits, getConnection, graph, marketingErrorResponse, toMinorUnits } from '@/lib/marketing'
+import { postSourceLabel } from '@/lib/social-connections'
 
 type Page = { id: string; name: string; category?: string; fan_count?: number; followers_count?: number; link?: string; picture?: { data?: { url?: string } }; access_token?: string }
 type Paged<T> = { data: T[] }
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
       if (link && !/^https?:\/\//i.test(link)) return NextResponse.json({ error: 'The link must start with http:// or https://.' }, { status: 400 })
       const token = await pageToken(connection.token, String(body.pageId))
       const result = await graph<{ id: string }>(`${body.pageId}/feed`, token, { method: 'POST', params: { message, link: link || undefined } })
-      await audit('facebook_post_published', { pageId: body.pageId, postId: result.id })
+      await audit('facebook_post_published', { pageId: body.pageId, postId: result.id, source: postSourceLabel('meta', connection.source), target: 'facebook_page', connectionSource: connection.source })
       return NextResponse.json({ ok: true, id: result.id })
     }
 

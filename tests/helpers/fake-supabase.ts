@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-export type Write = { table: string; op: 'insert' | 'update' | 'upsert'; payload: unknown }
+export type Write = { table: string; op: 'insert' | 'update' | 'upsert' | 'delete'; payload: unknown }
 
 type TableData = { rows?: unknown[]; count?: number }
 
@@ -18,6 +18,10 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
         writes.push({ table, op, payload })
         return chain
       }
+    }
+    chain.delete = () => {
+      writes.push({ table, op: 'delete', payload: null })
+      return chain
     }
     chain.maybeSingle = () => Promise.resolve({ data: rows[0] ?? null, error: null })
     chain.single = () => Promise.resolve({ data: rows[0] ?? null, error: null })

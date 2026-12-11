@@ -23,7 +23,7 @@ const eventLabels: Record<CalendarEvent['event_type'], string> = {
 }
 const eventColors: Record<CalendarEvent['event_type'], string> = {
   meeting: 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200',
-  call: 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200',
+  call: 'border-orange-200 bg-orange-50 text-orange-800 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-200',
   follow_up: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200',
   other: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200',
 }
@@ -271,7 +271,7 @@ export function CalendarWorkspace({
     </form>}
 
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]">
-      <section className="min-w-0 overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50/80 via-card to-indigo-50/60 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-card dark:to-indigo-950/20">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50/80 via-card to-orange-50/60 shadow-sm dark:border-border dark:from-card dark:via-card dark:to-orange-950/20">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2"><CalendarDays className="size-4 text-primary" /><h3 className="text-sm font-semibold">{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3></div>
           <div className="flex gap-1">
@@ -297,7 +297,7 @@ export function CalendarWorkspace({
         {!workspaceId && <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">Select or create a workspace to use its calendar.</p>}
       </section>
 
-      <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-card to-violet-50/50 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-card dark:to-violet-950/20">
+      <section className="rounded-2xl border border-orange-100 bg-gradient-to-br from-orange-50/70 via-card to-orange-50/50 shadow-sm dark:border-border dark:from-card dark:via-card dark:to-orange-950/20">
         <div className="border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold">{new Date(`${selectedDay}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</p>

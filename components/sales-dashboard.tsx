@@ -3,6 +3,7 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { Activity, ArrowUpRight, BadgeCheck, Building2, CheckCircle2, CircleDollarSign, Clock3, Mail, MapPin, Search, Target, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { activityByDay } from '@/lib/activity-events'
 
 type Lead = {
   id: string
@@ -162,17 +163,11 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
   const topIndustries = Object.entries(industryCounts).sort((a, b) => b[1] - a[1]).slice(0, 5)
   const maxIndustryCount = Math.max(...topIndustries.map(([, count]) => count), 1)
 
-  const activitySeries = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date()
-    day.setHours(0, 0, 0, 0)
-    day.setDate(day.getDate() - (6 - index))
-    const key = day.toDateString()
-    return {
-      day,
-      count: (data?.activity ?? []).filter((item) => new Date(item.created_at).toDateString() === key).length,
-    }
-  })
+  // Bucketed by Africa/Nairobi calendar day (not the viewer's browser
+  // timezone), matching the window the dashboard API loads.
+  const activitySeries = activityByDay(data?.activity ?? [], new Date())
   const maxActivity = Math.max(...activitySeries.map((item) => item.count), 1)
+  const activityTotal = activitySeries.reduce((sum, item) => sum + item.count, 0)
 
   async function searchBusinesses(event: FormEvent) {
     event.preventDefault()
@@ -330,7 +325,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       <MetricCard title="New prospects" value={String(data?.metrics.businesses ?? 0)} caption="Discovered in your workspace" icon={Building2} tone="#3972e6" />
       <MetricCard title="Saved prospects" value={String(data?.metrics.saved ?? 0)} caption="Available for outreach" icon={Users} tone="#22a88a" />
       <MetricCard title="Draft emails" value={String(data?.metrics.drafts ?? 0)} caption="Ready for review" icon={Mail} tone="#8f58bd" />
-      <MetricCard title="Recent activity" value={String(data?.activity.length ?? 0)} caption="Latest workspace events" icon={Activity} tone="#eb853d" />
+      <MetricCard title="Recent activity" value={String(data?.activity.length ?? 0)} caption="Events in the last 7 days" icon={Activity} tone="#eb853d" />
     </section>}
 
     {crmEnabled && <div className="grid gap-3 xl:grid-cols-[1.1fr_1.1fr_.8fr]">
@@ -365,14 +360,14 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
 
       <Panel title="Closed deal conversion">
         <div className="flex items-center justify-center gap-5 py-3">
-          <div className="grid size-32 shrink-0 place-items-center rounded-full" style={{ background: closedCount ? `conic-gradient(#3972e6 0 ${winRate}%, #ee8b3c ${winRate}% 100%)` : 'conic-gradient(#e2e8f0 0 100%)' }}>
+          <div className="grid size-32 shrink-0 place-items-center rounded-full" style={{ background: closedCount ? `conic-gradient(var(--primary) 0 ${winRate}%, #df5c5c ${winRate}% 100%)` : 'conic-gradient(var(--muted) 0 100%)' }}>
             <div className="grid size-24 place-items-center rounded-full bg-card text-center">
               <div><p className="text-2xl font-semibold">{winRate}%</p><p className="text-[10px] text-muted-foreground">Win rate</p></div>
             </div>
           </div>
           <div className="space-y-3 text-xs">
-            <Legend color="#3972e6" label="Won" value={String(wonDeals.length)} />
-            <Legend color="#ee8b3c" label="Lost" value={String(lostDeals.length)} />
+            <Legend color="var(--primary)" label="Won" value={String(wonDeals.length)} />
+            <Legend color="#df5c5c" label="Lost" value={String(lostDeals.length)} />
             <Legend color="#94a3b8" label="Still open" value={String(activeDeals.length)} />
           </div>
         </div>
@@ -415,7 +410,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       <Panel title="Recent activity">
         {crmEnabled && <div className="mb-3 flex items-center justify-between rounded-md bg-muted/50 px-3 py-2">
           <span className="inline-flex items-center gap-2 text-xs"><Clock3 className="size-3.5 text-muted-foreground" />Overdue follow-ups</span>
-          <span className={`rounded px-2 py-0.5 text-xs font-semibold ${(data?.metrics.overdueTasks ?? 0) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>{data?.metrics.overdueTasks ?? 0}</span>
+          <span className={`rounded px-2 py-0.5 text-xs font-semibold ${(data?.metrics.overdueTasks ?? 0) ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-200' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'}`}>{data?.metrics.overdueTasks ?? 0}</span>
         </div>}
         {data?.activity.length ? <div className="space-y-2.5">
           {data.activity.slice(0, 4).map((item) => <div key={item.id} className="flex gap-2.5">
@@ -435,14 +430,14 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       </Panel>
     </div>}
 
-    <Panel title="Last 12 activity events by day">
-      <div className="flex h-24 items-end gap-2 sm:gap-4">
-        {activitySeries.map((item) => <div key={item.day.toISOString()} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+    <Panel title="Activity by day (last 7 days)" action={<span className="text-xs text-muted-foreground">{activityTotal} event{activityTotal === 1 ? '' : 's'}</span>}>
+      {activityTotal ? <div className="flex h-24 items-end gap-2 sm:gap-4">
+        {activitySeries.map((item) => <div key={item.dayKey} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
           <span className="text-[10px] text-muted-foreground">{item.count || ''}</span>
           <div className="flex w-full flex-1 items-end"><div className="w-full rounded-t bg-primary/80" style={{ height: `${item.count ? Math.max((item.count / maxActivity) * 100, 5) : 2}%` }} /></div>
-          <span className="text-[10px] text-muted-foreground">{item.day.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+          <span className="text-[10px] text-muted-foreground">{item.label}</span>
         </div>)}
-      </div>
+      </div> : <EmptyState text="No activity recorded in the last 7 days yet. Saving prospects and contacts, enrolling them in sequences, sending sequence steps and creating tasks will show up here." />}
     </Panel>
   </div>
 }

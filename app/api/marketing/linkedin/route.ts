@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { MarketingError, authorizeMarketing, getConnection, marketingErrorResponse } from '@/lib/marketing'
+import { postSourceLabel } from '@/lib/social-connections'
 
+/** Publishes to the connected PERSONAL profile only (w_member_social).
+ * No company-Page permission exists; no scraping/automation ever. */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
   const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId : null
@@ -28,7 +31,7 @@ export async function POST(request: Request) {
       throw new MarketingError(detail.message ?? `LinkedIn returned an error (${response.status}).`)
     }
     const id = response.headers.get('x-restli-id') ?? (await response.json().catch(() => ({}))).id ?? null
-    await recordAuditEvent(auth.service, { workspaceId: workspaceId!, actorId: auth.user.id, eventType: 'linkedin_post_published', metadata: { postId: id } })
+    await recordAuditEvent(auth.service, { workspaceId: workspaceId!, actorId: auth.user.id, eventType: 'linkedin_post_published', metadata: { postId: id, source: postSourceLabel('linkedin', connection.source), target: 'personal_profile', connectionSource: connection.source } })
     return NextResponse.json({ ok: true, id })
   } catch (error) {
     return marketingErrorResponse(error)

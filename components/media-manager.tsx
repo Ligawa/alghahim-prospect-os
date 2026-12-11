@@ -1,8 +1,8 @@
 'use client'
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, CreditCard, FileText, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
+import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, ChevronDown, CreditCard, FileText, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, MessageSquare, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { SEARCH_SOURCE_LABELS, type SearchSource } from '@/lib/search-utils'
@@ -30,21 +30,31 @@ import { AccountConnections } from '@/components/account-connections'
 import { CompanyDirectory } from '@/components/company-directory'
 import { SupportWorkspace } from '@/components/support-workspace'
 import { CrmAutomations } from '@/components/crm-automations'
+import { BookingPagesWorkspace } from '@/components/booking-pages-workspace'
+import { FormsWorkspace } from '@/components/forms-workspace'
+import { LiveChatInbox } from '@/components/live-chat-inbox'
 import { ListsWorkspace } from '@/components/lists-workspace'
 import { SavedSearches } from '@/components/saved-searches'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 import { CrmSidebar } from '@/components/crm-sidebar'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { SequencesWorkspace } from '@/components/sequences-workspace'
 import { TaskQueueWorkspace } from '@/components/task-queue-workspace'
 import { TriageWorkspace } from '@/components/triage-workspace'
+import { DataHygieneWorkspace } from '@/components/data-hygiene-workspace'
 import { ForecastPanel } from '@/components/forecast-panel'
 import type { SavedSearchPayload } from '@/lib/lists'
+import { profileInitials, resetScrollToTop, settingsTabForView, shouldResetScroll, type SettingsTab } from '@/lib/shell-navigation'
+
+// Layout effect on the client (reset scroll before paint, no mid-page flash),
+// plain effect during SSR to avoid React's server warning.
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 type Lead = { id: string; place_id?: string | null; company: string; industry: string | null; location: string | null; rating: number | null; website: string | null; phone: string | null; emails: string[] | null; contact_links: string[] | null; maps_url: string | null; contactPerson?: string | null }
 type Workspace = { id: string; name: string; company_name: string; description: string; offer: string; audience: string; geography: string; tone: string; goals: string[]; outreach_rules: string; crm_enabled?: boolean; role?: string | null; industry?: string | null; created_at?: string; updated_at?: string }
 type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; probability: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
-type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Support' | 'Automations' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
+type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Support' | 'Automations' | 'Meetings' | 'Forms' | 'Live chat' | 'Data hygiene' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
 const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Contacts', icon: BriefcaseBusiness },
@@ -56,6 +66,10 @@ const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Triage', icon: Inbox },
   { label: 'Support', icon: LifeBuoy },
   { label: 'Automations', icon: Workflow },
+  { label: 'Meetings', icon: CalendarClock },
+  { label: 'Forms', icon: FileText },
+  { label: 'Live chat', icon: MessageSquare },
+  { label: 'Data hygiene', icon: Workflow },
   { label: 'Prospects', icon: Users },
   { label: 'Lists', icon: ListChecks },
   { label: 'Outreach', icon: Mail },
@@ -67,7 +81,7 @@ const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Team', icon: CircleUserRound },
   { label: 'Marketing', icon: Megaphone },
 ]
-const crmOnlyViews: View[] = ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Support', 'Automations', 'Tasks', 'Tasks & activities', 'Reports', 'Reporting & analytics']
+const crmOnlyViews: View[] = ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Tasks', 'Tasks & activities', 'Reports', 'Reporting & analytics']
 
 export function MediaManager({ taskId, initialView }: { taskId?: string; initialView?: View } = {}) {
   const router = useRouter()
@@ -78,6 +92,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [briefing, setBriefing] = useState<Briefing | null>(null)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [billingReturn, setBillingReturn] = useState<string | null>(null)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('workspace')
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const profileMenuRef = useRef<HTMLDivElement>(null)
   const [marketingReturn, setMarketingReturn] = useState<{ status: string; provider: string; detail: string } | null>(null)
   const [accountReturn, setAccountReturn] = useState<{ status: string; provider: string; detail: string } | null>(null)
   const [outreachTab, setOutreachTab] = useState<'overview' | 'campaigns'>('overview')
@@ -85,9 +102,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     const requestedView = search.get('view')
-    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Support', 'Automations', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Reporting & analytics']
+    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Reporting & analytics', 'Settings', 'Account', 'Billing']
     const restoredView = restorableViews.find((view) => view === requestedView)
-    if (restoredView) setActive(restoredView)
+    if (restoredView) { const tab = settingsTabForView(restoredView); if (tab) { setSettingsTab(tab); setActive('Settings') } else setActive(restoredView) }
     const adminReturn = search.get('restoreAdmin') === '1'
     if (adminReturn) {
       const context = window.sessionStorage.getItem('prospect-os-return-context')
@@ -119,7 +136,8 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     const status = search.get('billing')
     if (status) {
       setBillingReturn(status)
-      setActive('Billing')
+      setSettingsTab('billing')
+      setActive('Settings')
       window.history.replaceState(null, '', window.location.pathname)
     } else if (requestedView && restoredView && !integration && !marketing && !adminReturn) {
       window.history.replaceState(null, '', window.location.pathname)
@@ -192,6 +210,23 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [focus, setFocus] = useState<{ eyebrow: string; title: string; summary: string; actions: { label: string; detail: string; view: View }[] } | null>(null)
   const [focusLoading, setFocusLoading] = useState(false)
   const crmEnabled = workspace?.crm_enabled !== false
+  // Every view switch opens at the top (Wilson, 11 Dec 2026): views swap via
+  // local state on one page, so the window scroll was retained and e.g.
+  // Companies/Pipeline opened mid-page. Centralised here so all setActive
+  // paths (sidebar, CRM sidebar, search, briefing, returns) are covered.
+  const previousView = useRef<string | null>(null)
+  useIsomorphicLayoutEffect(() => {
+    if (shouldResetScroll(previousView.current, active, window.location.hash)) resetScrollToTop()
+    previousView.current = active
+  }, [active])
+  useEffect(() => {
+    if (!profileMenuOpen) return
+    const onPointerDown = (event: MouseEvent) => { if (!profileMenuRef.current?.contains(event.target as Node)) setProfileMenuOpen(false) }
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setProfileMenuOpen(false) }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => { document.removeEventListener('mousedown', onPointerDown); document.removeEventListener('keydown', onKeyDown) }
+  }, [profileMenuOpen])
 
   const loadDashboard = async (attempt = 0): Promise<void> => { setBusy(true); setError(''); try { const response = await fetch('/api/dashboard', { cache: 'no-store' }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: `Dashboard returned an unexpected response (${response.status}).` }; if (!response.ok) { if (attempt < 1 && [401, 502, 503].includes(response.status)) { await new Promise((resolve) => setTimeout(resolve, 350)); return loadDashboard(attempt + 1) } throw new Error(body.error) } setData(body); if (body.workspace) setWorkspace(body.workspace); if (body.focusUser) { const nextAccount = { email: body.focusUser.email ?? '', displayName: body.focusUser.displayName ?? '', role: body.focusUser.role ?? 'sdr', userId: body.focusUser.id }; setAccount(nextAccount) }; setLastUpdated(new Date()) } catch (reason) { if (attempt < 1) { await new Promise((resolve) => setTimeout(resolve, 350)); return loadDashboard(attempt + 1) } setError(reason instanceof Error ? reason.message : 'Dashboard data is unavailable.') } finally { if (attempt === 0) setBusy(false) } }
   useEffect(() => { loadDashboard(); fetch('/api/admin/overview', { cache: 'no-store' }).then((response) => setIsSuperAdmin(response.ok)).catch(() => setIsSuperAdmin(false)); fetch('/api/workspaces').then((r) => { if (!r.ok) throw new Error('Workspace settings unavailable.') ; return r.json() }).then((body) => { const items: Workspace[] = body.workspaces ?? []; setWorkspace((current) => { const selectedId = returnWorkspaceId.current ?? current?.id; return items.find((item) => item.id === selectedId) ?? current ?? items[0] ?? null }) }).catch((reason) => { console.error('[workspace] failed to load workspace settings', reason) }); (async () => { const { createClient } = await import('@/lib/supabase/client'); const { data } = await createClient().auth.getUser(); if (data.user) { const displayName = String(data.user.user_metadata?.display_name ?? data.user.user_metadata?.full_name ?? ''); const nextAccount = { email: data.user.email ?? '', displayName, role: String(data.user.app_metadata?.role ?? 'sdr'), userId: data.user.id }; setAccount(nextAccount); setProfileForm({ displayName, email: nextAccount.email }) } })() }, [])
@@ -287,12 +322,16 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const switchView = (view: View) => {
     // The next-steps panel only belongs on the Prospects view.
     setActionLead(null)
+    // Account and Billing live inside the single Settings area.
+    const tab = settingsTabForView(view)
+    if (tab) setSettingsTab(tab)
     const mapped = view === 'CRM' || view === 'Contacts & companies' ? 'Companies'
       : view === 'Campaigns' ? 'Outreach'
         : view === 'Tasks' ? 'Tasks & activities'
           : view === 'Reports' ? 'Reporting & analytics'
             : view === 'Email' ? 'Email integration'
-              : view
+              : tab ? 'Settings'
+                : view
     if (!crmEnabled && crmOnlyViews.includes(mapped)) {
       setError('CRM is turned off for this workspace. An owner or admin can enable it in Settings.')
       setMobileOpen(false)
@@ -303,6 +342,8 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       setMobileOpen(false)
       return
     }
+    // Re-clicking the current view is still a navigation: back to the top.
+    if (mapped === active) resetScrollToTop()
     setActive(mapped)
     if (view === 'Campaigns') setOutreachTab('campaigns')
     setMobileOpen(false)
@@ -328,11 +369,11 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
     { title: 'Understand', items: [...navItems('Briefings'), ...(crmEnabled ? navItems('Reporting & analytics') : [])] },
     { title: 'Grow', items: navItems('Marketing') },
-    { title: 'Manage', items: [...(crmEnabled ? navItems('Support', 'Automations', 'Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
+    { title: 'Manage', items: [...(crmEnabled ? navItems('Support', 'Automations', 'Meetings', 'Forms', 'Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
   ]
   // The CRM has its own sidebar (Wilson, 11 Dec 2026): when the user is in a
   // CRM view, the aside shows CRM navigation plus a way back to prospecting.
-  const inCrm = crmEnabled && ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Reports', 'Reporting & analytics', 'Support', 'Automations', 'Tasks', 'Tasks & activities'].includes(active)
+  const inCrm = crmEnabled && ['CRM', 'Contacts & companies', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Reports', 'Reporting & analytics', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Tasks', 'Tasks & activities'].includes(active)
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -358,17 +399,10 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
               {isSuperAdmin && <div className="mb-4"><p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Platform</p><SidebarItem label="Admin" icon={ShieldCheck} active={false} onClick={() => { window.sessionStorage.setItem('prospect-os-return-context', JSON.stringify({ active, workspaceId: workspace?.id ?? data?.workspace?.id ?? null })); window.location.href = '/admin' }} /></div>}
             </nav>
             )}
+            {/* Account + billing live under Settings; the signed-in user and
+                log out live in the top-right header profile menu. */}
             <div className="mt-3 border-t border-border pt-3">
-              <div className="mb-2 flex items-center gap-2.5 rounded-lg px-2 py-2">
-                <div className="flex size-8 items-center justify-center rounded-full bg-secondary text-secondary-foreground"><CircleUserRound className="size-4" /></div>
-                <div className="min-w-0"><p className="truncate text-sm font-medium">{account?.displayName || 'My account'}</p><p className="truncate text-xs text-muted-foreground">{account?.email || 'Workspace member'}</p></div>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <button onClick={() => switchView('Account')} className="flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CircleUserRound className="size-4" />Account</button>
-                <button onClick={() => switchView('Settings')} className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Settings className="size-4" />Settings</button>
-                <button onClick={() => switchView('Billing')} aria-current={active === 'Billing' ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Billing' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><CreditCard className="size-4" />Billing</button>
-                <button onClick={signOut} className="flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><LogOut className="size-4" />Log out</button>
-              </div>
+              <button onClick={() => switchView('Settings')} aria-current={active === 'Settings' ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Settings className="size-4" />Settings</button>
             </div>
           </div>
         </aside>
@@ -380,7 +414,29 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
               <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="size-5" /></button>
               <div><p className="text-xs text-muted-foreground">{workspace?.name ?? 'Your workspace'}</p><h1 className="text-lg font-semibold tracking-tight">{activeTitle}</h1></div>
             </div>
-            <Button onClick={generateBriefing} disabled={busy} variant="outline" size="sm">{busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />} Daily briefing</Button>
+            <div className="flex items-center gap-2 sm:gap-3">
+              <Button onClick={generateBriefing} disabled={busy} variant="outline" size="sm" className="hidden min-[420px]:inline-flex">{busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />} Daily briefing</Button>
+              <ThemeToggle />
+              <div className="relative" ref={profileMenuRef}>
+                <button type="button" onClick={() => setProfileMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={profileMenuOpen} aria-label="Account menu" className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left hover:bg-muted">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" aria-hidden="true">{account ? profileInitials(account.displayName, account.email) : <CircleUserRound className="size-5" />}</span>
+                  <span className="hidden min-w-0 md:block"><span className="block max-w-40 truncate text-sm font-medium leading-tight">{account?.displayName || 'My account'}</span><span className="block max-w-40 truncate text-xs leading-tight text-muted-foreground">{account?.email || 'Workspace member'}</span></span>
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+                {profileMenuOpen && (
+                  <div role="menu" aria-label="Account" className="absolute right-0 top-full z-30 mt-2 w-64 rounded-xl border border-border bg-card p-1.5 shadow-lg">
+                    <div className="border-b border-border px-3 py-2.5">
+                      <p className="truncate text-sm font-medium">{account?.displayName || 'My account'}</p>
+                      <p className="truncate text-xs text-muted-foreground">{account?.email || 'Workspace member'}{account?.role ? ` · ${account.role}` : ''}</p>
+                    </div>
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Settings') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Account') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CircleUserRound className="size-4" />Account</button>
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Billing') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CreditCard className="size-4" />Billing</button>
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); void signOut() }} disabled={accountBusy} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"><LogOut className="size-4" />Log out</button>
+                  </div>
+                )}
+              </div>
+            </div>
           </header>
 
           <div className="mx-auto max-w-[1480px] space-y-4 p-5 lg:p-7">
@@ -399,6 +455,10 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {crmEnabled && active === 'Triage' && <TriageWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onOpenProspect={(leadId) => openProspect(leadId, 'Triage')} />}
             {crmEnabled && active === 'Support' && <SupportWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} companies={data?.savedLeads ?? []} />}
             {crmEnabled && active === 'Automations' && <CrmAutomations workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
+            {crmEnabled && active === 'Meetings' && <BookingPagesWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
+            {crmEnabled && active === 'Forms' && <FormsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
+            {crmEnabled && active === 'Live chat' && <LiveChatInbox workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
+            {crmEnabled && active === 'Data hygiene' && <DataHygieneWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onOpenProspect={(leadId) => openProspect(leadId, 'Data hygiene')} />}
             {active === 'Calendar' && <div className="space-y-5"><AccountConnections workspaceId={workspace?.id ?? data?.workspace?.id ?? null} area="calendar" /><CalendarWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} tasks={data?.tasks ?? []} outcomes={data?.outcomes ?? []} contacts={data?.savedLeads ?? []} /></div>}
             {(active === 'Email' || active === 'Email integration') && <EmailIntegrationWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onNotice={setNotice} onError={setError} />}
             {active === 'Documents' && <DocumentsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} userId={account?.userId} role={account?.role} />}
@@ -410,10 +470,19 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} sources={sources} onSources={setSources} filters={filters} onFilters={setFilters} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onRunSavedSearch={runSavedSearch} />}
             {active === 'Outreach' && <Outreach tab={outreachTab} onTab={setOutreachTab} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} drafts={data?.drafts ?? []} savedLeads={data?.savedLeads ?? []} leads={leads} onError={setError} onNotice={setNotice} onOpenLead={(lead) => openProspect(lead.id, 'Outreach')} onOpenDraft={setSelectedDraft} crmEnabled={crmEnabled} />}
             {accountReturn && active === 'Email integration' && <p role={accountReturn.status === 'connected' ? 'status' : 'alert'} className={`rounded-lg border px-4 py-3 text-sm ${accountReturn.status === 'connected' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>{accountReturn.status === 'connected' ? `${accountReturn.provider} account connected successfully.` : accountReturn.detail || 'Account connection could not be completed.'}</p>}
-            {active === 'Settings' && <WorkspaceSettings workspace={workspace} onWorkspace={setWorkspace} onNotice={setNotice} onError={setError} loading={busy} />}
             {active === 'Marketing' && <MarketingWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} returnStatus={marketingReturn} />}
-            {active === 'Billing' && <BillingView workspaceId={workspace?.id ?? data?.workspace?.id ?? null} returnStatus={billingReturn} />}
-            {active === 'Account' && <AccountView account={account} profileForm={profileForm} onProfileChange={setProfileForm} onProfileSubmit={updateProfile} passwordForm={passwordForm} onPasswordChange={setPasswordForm} onPasswordSubmit={updatePassword} busy={accountBusy} onLogout={signOut} />}
+            {(active === 'Settings' || active === 'Account' || active === 'Billing') && (
+              <div className="space-y-5">
+                <div role="tablist" aria-label="Settings sections" className="flex flex-wrap gap-1 rounded-xl border border-border bg-card p-1">
+                  {([['workspace', 'Workspace', Settings], ['account', 'Account', CircleUserRound], ['billing', 'Billing', CreditCard]] as const).map(([tab, label, Icon]) => (
+                    <button key={tab} type="button" role="tab" aria-selected={settingsTab === tab} onClick={() => setSettingsTab(tab)} className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm transition ${settingsTab === tab ? 'bg-primary/10 font-semibold text-primary ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="size-4" />{label}</button>
+                  ))}
+                </div>
+                {settingsTab === 'workspace' && <WorkspaceSettings workspace={workspace} onWorkspace={setWorkspace} onNotice={setNotice} onError={setError} loading={busy} />}
+                {settingsTab === 'billing' && <BillingView workspaceId={workspace?.id ?? data?.workspace?.id ?? null} returnStatus={billingReturn} />}
+                {settingsTab === 'account' && <AccountView account={account} profileForm={profileForm} onProfileChange={setProfileForm} onProfileSubmit={updateProfile} passwordForm={passwordForm} onPasswordChange={setPasswordForm} onPasswordSubmit={updatePassword} busy={accountBusy} onLogout={signOut} />}
+              </div>
+            )}
           </div>
         </section>
       </div>
@@ -533,15 +602,15 @@ function ProspectSearchWorkspace({
   const selectClassName = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring'
   const optionLabel = (option: { value: string; count: number }) => `${option.value} (${option.count.toLocaleString()})`
   return <div className="space-y-6">
-    <header className="rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-600 p-6 text-white shadow-lg shadow-indigo-900/10 sm:p-8">
+    <header className="rounded-3xl bg-gradient-to-r from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-lg shadow-orange-900/10 sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">Discover and qualify</p>
       <h2 className="mt-2 text-3xl font-semibold tracking-tight">Prospecting</h2>
       <p className="mt-2 max-w-2xl text-sm text-blue-100">Search for businesses, open their full records, and add qualified prospects to your CRM.</p>
     </header>
-    <div className="grid gap-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50 p-4 md:grid-cols-[1fr_1fr_auto] dark:border-slate-800 dark:from-slate-900 dark:to-indigo-950/30">
+    <div className="grid gap-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-orange-50 p-4 md:grid-cols-[1fr_1fr_auto] dark:border-border dark:from-card dark:to-orange-950/30">
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Business type<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="e.g. dental clinics" /></label>
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Location<input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" value={location} onChange={(event) => onLocation(event.target.value)} placeholder="e.g. Nairobi, Kenya" /></label>
-      <Button className="self-end bg-indigo-600 text-white hover:bg-indigo-700" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />}Search prospects</Button>
+      <Button className="self-end bg-orange-700 text-white hover:bg-orange-800" onClick={onSearch} disabled={searching}>{searching ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Search data-icon="inline-start" />}Search prospects</Button>
     </div>
     {filtersActive && <p role="note" className="text-xs text-muted-foreground">Filters apply to the East Africa dataset.</p>}
     <div className="rounded-2xl border border-border bg-card p-4" aria-label="Dataset filters">
@@ -576,15 +645,15 @@ function ProspectSearchWorkspace({
         </label>
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasEmail === true} onChange={(event) => setHasFilter('hasEmail', event.target.checked)} />Has an email</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasEmail === true} onChange={(event) => setHasFilter('hasEmail', event.target.checked)} />Has an email</label>
       </div>
       <div className="mt-4 border-t border-border pt-3">
         <p className="text-xs font-semibold">Size signals (from public listings)</p>
         <p className="mt-1 text-xs text-muted-foreground">These come from what each business published — a website, a social profile, or a named contact person — not from verified headcount or revenue.</p>
         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasWebsite === true} onChange={(event) => setHasFilter('hasWebsite', event.target.checked)} />Has a website</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasSocial === true} onChange={(event) => setHasFilter('hasSocial', event.target.checked)} />Has social media</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-indigo-600" checked={filters.hasContactPerson === true} onChange={(event) => setHasFilter('hasContactPerson', event.target.checked)} />Has a named contact person</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasWebsite === true} onChange={(event) => setHasFilter('hasWebsite', event.target.checked)} />Has a website</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasSocial === true} onChange={(event) => setHasFilter('hasSocial', event.target.checked)} />Has social media</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.hasContactPerson === true} onChange={(event) => setHasFilter('hasContactPerson', event.target.checked)} />Has a named contact person</label>
         </div>
       </div>
       {filterOptionsError && <p role="alert" className="mt-3 text-xs text-muted-foreground">{filterOptionsError}</p>}
@@ -600,7 +669,7 @@ function ProspectSearchWorkspace({
             const next = sources.includes(option) ? sources.filter((source) => source !== option) : [...sources, option]
             onSources(next.length ? next : ['east_africa_dataset', 'directory', 'google'])
           }
-        }} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>{option === 'all' ? 'All sources' : SEARCH_SOURCE_LABELS[option]}</button>
+        }} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${selected ? 'border-orange-700 bg-orange-700 text-white' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>{option === 'all' ? 'All sources' : SEARCH_SOURCE_LABELS[option]}</button>
       })}
     </div>
     {onRunSavedSearch && <SavedSearches workspaceId={workspaceId} query={query} location={location} filters={filters} onRun={onRunSavedSearch} />}
@@ -611,15 +680,15 @@ function ProspectSearchWorkspace({
         {visible.map((lead, index) => {
           const saved = savedIds.has(lead.id) || Boolean(lead.place_id && savedIds.has(lead.place_id))
           const isDatasetResult = (lead.place_id ?? lead.id).startsWith('east-africa:')
-          const tones = ['from-sky-50 to-white border-sky-100', 'from-violet-50 to-white border-violet-100', 'from-emerald-50 to-white border-emerald-100']
-          return <article key={lead.id} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-slate-900 dark:to-card dark:border-slate-800 ${tones[index % tones.length]}`}>
+          const tones = ['from-sky-50 to-white border-sky-100 dark:from-sky-950/30 dark:to-card dark:border-sky-950', 'from-orange-50 to-white border-orange-100 dark:from-orange-950/30 dark:to-card dark:border-orange-950', 'from-emerald-50 to-white border-emerald-100 dark:from-emerald-950/30 dark:to-card dark:border-emerald-950']
+          return <article key={lead.id} className={`rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-card dark:to-card dark:border-border ${tones[index % tones.length]}`}>
             <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{lead.company}</h3><p className="mt-1 text-xs text-muted-foreground">{lead.industry || 'Business'}{lead.location ? ` · ${lead.location}` : ''}</p></div>            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${saved ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200'}`}>{saved ? crmEnabled ? 'In CRM' : 'Saved' : 'New'}</span></div>
             {isDatasetResult && <p className="mt-3 text-xs text-muted-foreground">{lead.contactPerson ? <>Contact: <span className="font-medium text-foreground">{lead.contactPerson}</span></> : 'No named contact on file'}</p>}
             <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{lead.phone && <a href={`tel:${lead.phone}`} className="hover:text-foreground">{lead.phone}</a>}{lead.website && <a href={lead.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">Website</a>}{lead.maps_url && <a href={lead.maps_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Map</a>}</div>
             {lead.emails?.length ? <p className="mt-2 truncate text-xs text-muted-foreground">{lead.emails[0]}{isPlaceholderEmail(lead.emails[0]) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span> : null}</p> : <p className="mt-2 text-xs text-muted-foreground">No email listed</p>}
             <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
               <Button size="sm" variant="outline" className="flex-1 border-blue-200 text-blue-800 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-200 dark:hover:bg-blue-950" onClick={() => onOpenProspect(lead.id)}>Open prospect</Button>
-              {saved ? crmEnabled ? <Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-200" onClick={() => onOpenProspect(lead.id)}>Manage in CRM</Button> : null : <Button size="sm" className="bg-indigo-600 text-white hover:bg-indigo-700" disabled={savingId === lead.id} onClick={() => onSave(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" /> : crmEnabled ? 'Add to CRM' : 'Save for outreach'}</Button>}
+              {saved ? crmEnabled ? <Button size="sm" variant="outline" className="border-emerald-200 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-200" onClick={() => onOpenProspect(lead.id)}>Manage in CRM</Button> : null : <Button size="sm" className="bg-orange-700 text-white hover:bg-orange-800" disabled={savingId === lead.id} onClick={() => onSave(lead.id)}>{savingId === lead.id ? <Loader2 className="animate-spin" /> : crmEnabled ? 'Add to CRM' : 'Save for outreach'}</Button>}
             </div>
             {saved && onAddToList && <div className="mt-3 flex justify-end"><ListPicker lists={lists} onAdd={(listId) => onAddToList(listId, lead.id)} busy={addingToListId === lead.id} /></div>}
           </article>

@@ -77,20 +77,33 @@ export const PLATFORM_STATE = 'platform'
 
 const CONNECTION_COLUMNS = 'external_id, display_name, access_token_encrypted, token_expires_at, scopes, metadata'
 
+/**
+ * Hybrid model (§3.5 audit): the workspace's own connection wins, else
+ * the platform admin's shared connection is the fallback. `source`
+ * says whose account it is so the UI never labels the shared fallback
+ * as the workspace's own.
+ */
 export async function findConnection(service: SupabaseClient, workspaceId: string | null, provider: MarketingProvider) {
   if (workspaceId) {
     const { data: workspace } = await service.from('marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('workspace_id', workspaceId).eq('provider', provider).maybeSingle()
-    if (workspace) return workspace
+    if (workspace) return { ...workspace, source: 'own' as const }
   }
   const { data: shared } = await service.from('platform_marketing_connections').select(`${CONNECTION_COLUMNS}, created_at`).eq('provider', provider).maybeSingle()
-  return shared
+  return shared ? { ...shared, source: 'shared' as const } : null
 }
 
 export async function getConnection(service: SupabaseClient, workspaceId: string, provider: MarketingProvider) {
   const data = await findConnection(service, workspaceId, provider)
   const name = provider === 'meta' ? 'Facebook & Meta' : 'LinkedIn'
-  if (!data) throw new MarketingError(`${name} has not been connected by the platform administrator yet.`, 409)
-  if (data.token_expires_at && new Date(data.token_expires_at).getTime() < Date.now()) throw new MarketingError(`The shared ${name} connection has expired. Ask the platform administrator to reconnect it.`, 401)
+  if (!data) throw new MarketingError(`${name} is not connected. A Workspace Owner/Admin can connect this workspace's own account, or the platform administrator can connect a shared account.`, 409)
+  if (data.token_expires_at && new Date(data.token_expires_at).getTime() < Date.now()) {
+    throw new MarketingError(
+      data.source === 'own'
+        ? `Your workspace's ${name} connection has expired. Reconnect it to restore publishing.`
+        : `The shared ${name} connection has expired. Only the platform administrator can reconnect it, or connect your workspace's own account instead.`,
+      401,
+    )
+  }
   return { ...data, token: decryptSmtpPassword(data.access_token_encrypted) }
 }
 

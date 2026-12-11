@@ -1,6 +1,6 @@
-import { ArrowLeft, BriefcaseBusiness, ClipboardCheck, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Mail, Target, Users, Workflow } from 'lucide-react'
+import { ArrowLeft, BriefcaseBusiness, CalendarClock, ClipboardCheck, CopyCheck, FileText, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Mail, MessageSquare, Target, Users, Workflow } from 'lucide-react'
 
-export type CrmView = 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Reporting & analytics' | 'Tasks & activities' | 'Support' | 'Automations'
+export type CrmView = 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Reporting & analytics' | 'Tasks & activities' | 'Support' | 'Automations' | 'Meetings' | 'Forms' | 'Live chat' | 'Data hygiene'
 
 const CRM_ITEMS: { label: CrmView; icon: typeof Target; group: string }[] = [
   { label: 'Contacts', icon: Users, group: 'CRM' },
@@ -12,7 +12,11 @@ const CRM_ITEMS: { label: CrmView; icon: typeof Target; group: string }[] = [
   { label: 'Reporting & analytics', icon: LayoutDashboard, group: 'Manage' },
   { label: 'Tasks & activities', icon: ClipboardCheck, group: 'Manage' },
   { label: 'Support', icon: LifeBuoy, group: 'Manage' },
+  { label: 'Meetings', icon: CalendarClock, group: 'Engage' },
+  { label: 'Forms', icon: FileText, group: 'Engage' },
+  { label: 'Live chat', icon: MessageSquare, group: 'Engage' },
   { label: 'Automations', icon: Workflow, group: 'Manage' },
+  { label: 'Data hygiene', icon: CopyCheck, group: 'Manage' },
 ]
 
 /**

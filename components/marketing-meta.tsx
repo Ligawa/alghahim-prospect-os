@@ -48,7 +48,7 @@ export function MetaPages({ workspaceId, canManage, onReconnect }: { workspaceId
 
   if (isLoading) return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading your Facebook Pages</p>
   if (error) return <ErrorNote error={error} onReconnect={onReconnect} />
-  if (!data?.pages.length) return <Card title="No Facebook Pages found" description="The shared Facebook account does not manage any Pages, or access to them was not granted. Ask the platform administrator to reconnect it and select the Pages to manage." action={canManage && onReconnect ? <Button variant="outline" onClick={onReconnect}>Reconnect</Button> : undefined}><span /></Card>
+  if (!data?.pages.length) return <Card title="No Facebook Pages found" description="The connected Facebook account (your workspace's own, or the shared platform account if shown as shared on the Connections tab) does not manage any Pages, or access to them was not granted. Reconnect the account that owns the Pages and select them. Instagram publishing and lead-ads capture need further Meta approvals and are not available yet." action={canManage && onReconnect ? <Button variant="outline" onClick={onReconnect}>Reconnect</Button> : undefined}><span /></Card>
 
   return (
     <div className="flex flex-col gap-5">

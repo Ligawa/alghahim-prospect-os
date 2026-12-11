@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { emitWorkflowEvent } from '@/lib/workflows'
 
 export async function POST(request: Request) {
   const supabase = await createServerClient()
@@ -16,6 +17,13 @@ export async function POST(request: Request) {
     await supabase.from('sequence_events').insert({ enrollment_id: body.enrollmentId, sequence_id: body.sequenceId, user_id: user.id, lead_id: body.leadId ?? null, event_type: body.eventType, variant: null, detail: { step, channel: 'email' } })
     if (body.eventType === 'replied') {
       await supabase.from('sequence_enrollments').update({ status: 'replied', next_send_at: null, updated_at: new Date().toISOString() }).eq('id', body.enrollmentId)
+      // Phase 3 §3.1: sequence-replied workflow trigger (pause + notify
+      // owner starter rule). The enrolment is already stopped above;
+      // rules never email the prospect.
+      const { data: sequence } = await supabase.from('sequences').select('workspace_id').eq('id', body.sequenceId).maybeSingle()
+      if (sequence?.workspace_id) {
+        await emitWorkflowEvent(createServiceClient(), { trigger: 'sequence_replied', workspaceId: sequence.workspace_id, userId: user.id, leadId: body.leadId ?? null, enrollmentId: body.enrollmentId, sequenceId: body.sequenceId })
+      }
     }
   }
   if (body.eventType === 'bounced' || body.eventType === 'unsubscribed') await supabase.from('contact_preferences').upsert({ lead_id: body.leadId, user_id: user.id, email_status: body.eventType === 'bounced' ? 'bounced' : 'unsubscribed', unsubscribed_at: body.eventType === 'unsubscribed' ? new Date().toISOString() : null, updated_at: new Date().toISOString() }, { onConflict: 'lead_id' })

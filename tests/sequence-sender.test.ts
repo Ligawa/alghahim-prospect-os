@@ -1,3 +1,8 @@
+import { vi } from 'vitest'
+import { encryptSmtpPassword } from '@/lib/smtp-crypto'
+vi.mock('nodemailer', () => ({
+  default: { createTransport: () => ({ sendMail: async () => ({ messageId: 'test' }) }) },
+}))
 import { describe, expect, it } from 'vitest'
 import { enrolmentFirstSendAt } from '@/lib/sequence-sender'
 import { firstSendAt, isInsideSendingHours, nextSendAtAfterStep } from '@/lib/sequences'
@@ -58,7 +63,7 @@ describe('enrolmentFirstSendAt', () => {
 })
 
 import { processDueSequenceSteps } from '@/lib/sequence-sender'
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach } from 'vitest'
 
 type Recorded = { table: string; op: string; payload?: unknown }
 
@@ -180,5 +185,43 @@ describe('processDueSequenceSteps failure handling (11 Dec 2026 audit)', () => {
     expect(result.failed).toBe(0)
     const taskInsert = recorded.find((entry) => entry.table === 'tasks' && entry.op === 'insert')
     expect(taskInsert?.payload).toMatchObject({ title: 'TEST task', due_at: '2026-12-14T07:00:00.000Z' })
+    // Timeline event so sequence tasks count on the dashboard activity
+    // chart, which reads activity_events (11 Dec 2026 empty-chart fix).
+    const activityInsert = recorded.find((entry) => entry.table === 'activity_events' && entry.op === 'insert')
+    expect(activityInsert?.payload).toEqual([{
+      lead_id: LEAD_ID,
+      event_type: 'task_created',
+      details: {
+        sequence_id: 'seq-1', enrollment_id: 'enroll-1', step: 1, task_type: 'follow_up',
+        summary: 'Created task: TEST task', actor_id: 'user-1',
+      },
+    }])
+  })
+
+  it('records a timeline event when a sequence email sends', async () => {
+    const recorded: Recorded[] = []
+    const supabase = fakeSupabase({
+      sequence_enrollments: [enrollment],
+      sequences: sequence,
+      sequence_steps: [{ id: 'step-1', step_order: 1, step_type: 'email', delay_days: 0, subject: 'Hi', body: 'Body', task_text: null, template_id: null, variant_b_subject: null, variant_b_body: null }],
+      contact_preferences: null,
+      saved_leads: [{ id: SAVED_ROW_ID, lead_id: LEAD_ID, user_id: 'user-1' }],
+      contact_enrichment: { lead_id: SAVED_ROW_ID, user_id: 'user-1', email: 'wilsonligawa@gmail.com', email_verified: true, contact_name: 'Wilson' },
+      leads: { company: 'TEST', phone: null, website: null },
+      workspace_smtp_settings: { host: 'smtp.example.test', port: 587, username: 'u', password_encrypted: encryptSmtpPassword('pw'), encryption: 'starttls', from_name: 'Alghahim', from_email: 'info@alghahim.co.ke' },
+    }, recorded)
+
+    const result = await processDueSequenceSteps(supabase as never, { sequenceId: 'seq-1' })
+
+    expect(result.sent).toBe(1)
+    const activityInsert = recorded.find((entry) => entry.table === 'activity_events' && entry.op === 'insert')
+    expect(activityInsert?.payload).toEqual([{
+      lead_id: LEAD_ID,
+      event_type: 'sequence_email_sent',
+      details: {
+        sequence_id: 'seq-1', enrollment_id: 'enroll-1', step: 1,
+        summary: 'Sequence email sent to TEST (step 1).', actor_id: 'user-1',
+      },
+    }])
   })
 })

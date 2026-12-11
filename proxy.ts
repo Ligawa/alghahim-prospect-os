@@ -1,9 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/pricing', '/contact', '/privacy', '/directory', '/directory/join'])
-const PUBLIC_PAGE_PREFIXES = ['/subscribe/']
-const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/cron/', '/api/email-events', '/api/twilio/voice']
+const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/pricing', '/contact', '/privacy', '/directory', '/directory/join', '/live-chat-widget.js'])
+const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/']
+const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/cron/', '/api/email-events', '/api/twilio/voice']
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml)$/
 
 function isPublicPath(pathname: string) {
@@ -55,12 +55,15 @@ export async function proxy(request: NextRequest) {
     const result = await supabase.auth.getUser()
     user = result.data.user
   } catch (error) {
+    // Do not delete auth cookies here. An invalid-refresh-token error can
+    // come from losing a refresh race against a concurrent request (or the
+    // browser client's auto-refresh); deleting cookies on this response
+    // can land after the winner's refreshed-cookie response and wipe the
+    // good session from the browser (11 Dec 2026 sign-outs during active
+    // use). The request is still treated as signed out below; cookie
+    // cleanup is left to Supabase/the browser.
     const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
-    if (code === 'refresh_token_not_found' || code === 'invalid_refresh_token') {
-      for (const cookie of request.cookies.getAll()) {
-        if (cookie.name.includes('auth-token')) response.cookies.delete(cookie.name)
-      }
-    } else {
+    if (code !== 'refresh_token_not_found' && code !== 'invalid_refresh_token') {
       console.error('[auth] Unable to validate session:', error)
     }
   }
