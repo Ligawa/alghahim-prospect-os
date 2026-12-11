@@ -13,6 +13,8 @@ export type Entitlements = {
   contacts: number | null
   sequences: number | null
   monthlySms: number
+  searchesPerDay: number
+  sequenceSendsPerMonth: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
@@ -29,6 +31,8 @@ function entitlementsFor(tier: Tier): Entitlements {
     contacts: limits.contacts,
     sequences: limits.sequences,
     monthlySms: limits.monthlySms,
+    searchesPerDay: limits.searchesPerDay,
+    sequenceSendsPerMonth: limits.sequenceSendsPerMonth,
     sms: limits.sms,
     briefings: limits.briefings,
     teamTasks: limits.teamTasks,
@@ -213,4 +217,26 @@ export async function billingWriteGuard(service: Service, workspaceId: string) {
   if (!['1', 'true', 'yes', 'on'].includes((process.env.PAYHERO_BILLING_ENABLED ?? '').trim().toLowerCase())) return null
   const state = await getWorkspaceBillingState(service, workspaceId)
   return state.readOnly ? readOnlyResponse() : null
+}
+
+/** Roles allowed to manage billing / workspace settings. */
+export const WORKSPACE_MANAGER_ROLES = ['owner', 'admin', 'workspace_owner', 'workspace_admin']
+export function canManageWorkspace(role: string | null | undefined): boolean {
+  return WORKSPACE_MANAGER_ROLES.includes(String(role ?? '').trim().toLowerCase())
+}
+
+/**
+ * Count-and-check a metered limit (searches/day, sequence sends/month).
+ * Backed by usage_counters (migration 202612110006); fails open before the
+ * migration is applied so nothing breaks pre-application.
+ */
+export async function checkUsageLimit(service: Service, workspaceId: string, metric: 'searches' | 'sequence_sends', limit: number, windowDays: number) {
+  const since = new Date(Date.now() - windowDays * 86_400_000).toISOString()
+  const { count, error } = await service.from('usage_counters').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).eq('metric', metric).gte('created_at', since)
+  if (error) return { allowed: true, used: 0, limit }
+  return { allowed: (count ?? 0) < limit, used: count ?? 0, limit }
+}
+export async function recordUsage(service: Service, workspaceId: string, metric: 'searches' | 'sequence_sends', quantity = 1) {
+  const rows = Array.from({ length: Math.max(1, quantity) }, () => ({ workspace_id: workspaceId, metric }))
+  await service.from('usage_counters').insert(rows)
 }

@@ -19,6 +19,10 @@ export type PlanLimits = {
   /** Sequences a workspace may keep. null = unlimited. */
   sequences: number | null
   monthlySms: number
+  /** Prospect searches per day. */
+  searchesPerDay: number
+  /** Sequence emails sent per 30 days. */
+  sequenceSendsPerMonth: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
@@ -43,7 +47,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     monthlyPrice: 1499,
     tagline: 'For a single founder testing outbound.',
     features: ['1 user seat', 'Up to 500 saved prospects', 'Up to 5 sequences', 'AI outreach drafts', 'Email campaigns through your SMTP', 'Workspace assistant'],
-    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, sms: false, briefings: false, teamTasks: false },
+    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, searchesPerDay: 50, sequenceSendsPerMonth: 500, sms: false, briefings: false, teamTasks: false },
   },
   growth: {
     key: 'growth',
@@ -52,7 +56,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     monthlyPrice: 2999,
     tagline: 'For small sales teams running weekly campaigns.',
     features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', 'Up to 20 sequences', '2,000 SMS per month to Kenya', 'Team task assignment', 'Daily AI briefings'],
-    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, sms: true, briefings: true, teamTasks: true },
+    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, searchesPerDay: 250, sequenceSendsPerMonth: 5000, sms: true, briefings: true, teamTasks: true },
   },
   professional: {
     key: 'professional',
@@ -61,11 +65,11 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     monthlyPrice: 5999,
     tagline: 'For agencies and multi-team organizations.',
     features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', 'Up to 100 sequences', '10,000 SMS per month', 'Up to 5 workspaces', 'Priority support'],
-    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, sms: true, briefings: true, teamTasks: true },
+    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, searchesPerDay: 1000, sequenceSendsPerMonth: 25000, sms: true, briefings: true, teamTasks: true },
   },
 }
 
-export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, sms: false, briefings: false, teamTasks: false }
+export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, searchesPerDay: 10, sequenceSendsPerMonth: 50, sms: false, briefings: false, teamTasks: false }
 
 export const BILLING_CONFIG = {
   /** Free pilot length and the plan whose limits apply during it. */
@@ -75,6 +79,9 @@ export const BILLING_CONFIG = {
   founding: { maxWorkspaces: 10, discountPercent: 20, discountMonths: 3, priceLockMonths: 12 },
   /** Paid period length in days (Wilson, 11 Dec 2026: paid every 30 days). */
   cycleDays: 30,
+  /** Annual billing: pay 10x the 30-day price for 365 days (2 months free). Wilson to confirm. */
+  annualMultiplier: 10,
+  annualDays: 365,
   /** Full access continues this many days after the due date, then suspended. */
   graceDays: 2,
   /** Renewal reminder offsets in days before period end. */
@@ -103,8 +110,9 @@ export function fromSubunit(amount: number) {
  * founding discount while it lasts. Rounded to whole KES because PayHero
  * STK amounts are integers.
  */
-export function planPriceFor(plan: PlanKey, options: { founding?: boolean; foundingPaymentsMade?: number } = {}) {
-  const base = PLANS[plan].monthlyPrice
+export type BillingPeriod = 'monthly' | 'annual'
+export function planPriceFor(plan: PlanKey, options: { founding?: boolean; foundingPaymentsMade?: number; period?: BillingPeriod } = {}) {
+  const base = PLANS[plan].monthlyPrice * (options.period === 'annual' ? BILLING_CONFIG.annualMultiplier : 1)
   const discounted = Boolean(options.founding) && (options.foundingPaymentsMade ?? 0) < BILLING_CONFIG.founding.discountMonths
   if (!discounted) return { amount: base, baseAmount: base, discountPercent: 0 }
   const amount = Math.round(base * (1 - BILLING_CONFIG.founding.discountPercent / 100))

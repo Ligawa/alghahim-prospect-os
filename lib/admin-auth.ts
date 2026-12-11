@@ -10,20 +10,44 @@ export function isAdminEmail(email: string | null | undefined): boolean {
 }
 
 /**
- * Hard server-side gate: ONLY info@alghahim.co.ke. A super_admin row in
- * app_admin_roles is no longer sufficient on its own.
+ * Admin access (Wilson, 11 Dec 2026): info@alghahim.co.ke is the owner /
+ * super-admin. The owner may add team members with scoped roles
+ * (admin_team_members) to help manage functions. Nobody else gets in —
+ * a legacy app_admin_roles row alone is not sufficient.
  */
-export async function getSuperAdmin(): Promise<User | null> {
-  const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user || !isAdminEmail(user.email)) return null
-  return user
+export const ADMIN_TEAM_ROLES = ['admin_manager', 'billing_manager', 'support'] as const
+export type AdminTeamRole = (typeof ADMIN_TEAM_ROLES)[number]
+export type AdminRole = 'owner' | AdminTeamRole
+
+const ROLE_SCOPES: Record<AdminRole, string[]> = {
+  owner: ['*'],
+  admin_manager: ['overview', 'users', 'workspaces', 'requests', 'directory', 'analytics', 'exports'],
+  billing_manager: ['overview', 'billing', 'analytics', 'exports'],
+  support: ['overview', 'requests', 'users'],
+}
+export function adminRoleCan(role: AdminRole, scope: string): boolean {
+  return ROLE_SCOPES[role].includes('*') || ROLE_SCOPES[role].includes(scope)
 }
 
-export async function requireAdminApi() {
-  const user = await getSuperAdmin()
-  if (!user) return { error: NextResponse.json({ error: 'Admin access is restricted to info@alghahim.co.ke.' }, { status: 403 }) } as const
-  return { user, service: createServiceClient() } as const
+export async function getAdminAccess(): Promise<{ user: User; role: AdminRole } | null> {
+  const supabase = await createServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+  if (isAdminEmail(user.email)) return { user, role: 'owner' }
+  const { data } = await createServiceClient().from('admin_team_members').select('role').eq('user_id', user.id).maybeSingle()
+  if (data && (ADMIN_TEAM_ROLES as readonly string[]).includes(data.role)) return { user, role: data.role as AdminTeamRole }
+  return null
+}
+
+export async function getSuperAdmin(): Promise<User | null> {
+  return (await getAdminAccess())?.user ?? null
+}
+
+export async function requireAdminApi(scope = 'overview') {
+  const access = await getAdminAccess()
+  if (!access) return { error: NextResponse.json({ error: 'Admin access is restricted to info@alghahim.co.ke and its appointed team.' }, { status: 403 }) } as const
+  if (!adminRoleCan(access.role, scope)) return { error: NextResponse.json({ error: `Your admin role (${access.role}) cannot access ${scope}.` }, { status: 403 }) } as const
+  return { user: access.user, role: access.role, service: createServiceClient() } as const
 }
 
 export const PLAN_KEYS = ['free', 'starter', 'growth', 'professional'] as const

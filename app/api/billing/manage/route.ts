@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { canManageWorkspace } from '@/lib/entitlements'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getSubscriptionManageLink } from '@/lib/paystack'
 
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
 
   const service = createServiceClient()
   const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', user.id).maybeSingle()
-  if (membership?.role !== 'workspace_admin') return NextResponse.json({ error: 'Only the Workspace Owner/Admin can manage billing.' }, { status: 403 })
+  if (!canManageWorkspace(membership?.role)) return NextResponse.json({ error: 'Only the Workspace Owner/Admin can manage billing.' }, { status: 403 })
 
   const { data: subscription } = await service.from('workspace_subscriptions').select('paystack_subscription_code').eq('workspace_id', workspaceId).maybeSingle()
   if (!subscription?.paystack_subscription_code) return NextResponse.json({ error: 'No active Paystack subscription to manage yet.' }, { status: 404 })

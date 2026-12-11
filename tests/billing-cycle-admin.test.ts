@@ -32,3 +32,35 @@ describe('30-day cycle, 2-day grace, then suspended', () => {
     expect(resolveSubscription(pilot, new Date('2026-12-14T12:00:00Z'))).toMatchObject({ state: 'read_only', suspended: true })
   })
 })
+
+import { adminRoleCan, isAdminEmail as isAdmin } from '@/lib/admin-auth'
+import { planPriceFor, PLANS } from '@/lib/billing-plans'
+import { canManageWorkspace } from '@/lib/entitlements'
+
+describe('admin team roles', () => {
+  it('owner can do everything, scoped roles are limited', () => {
+    expect(adminRoleCan('owner', 'billing')).toBe(true)
+    expect(adminRoleCan('owner', 'team')).toBe(true)
+    expect(adminRoleCan('billing_manager', 'billing')).toBe(true)
+    expect(adminRoleCan('billing_manager', 'team')).toBe(false)
+    expect(adminRoleCan('support', 'requests')).toBe(true)
+    expect(adminRoleCan('support', 'billing')).toBe(false)
+    expect(isAdmin('info@alghahim.co.ke')).toBe(true)
+  })
+})
+
+describe('annual billing and workspace manager roles', () => {
+  it('annual is 10x the 30-day price', () => {
+    expect(planPriceFor('starter', { period: 'annual' }).amount).toBe(PLANS.starter.monthlyPrice * 10)
+    expect(planPriceFor('starter', { period: 'monthly' }).amount).toBe(PLANS.starter.monthlyPrice)
+    expect(planPriceFor('starter', { founding: true, period: 'annual' }).amount).toBe(11992)
+  })
+  it('owner/admin role variants can manage billing', () => {
+    for (const role of ['owner', 'admin', 'workspace_owner', 'workspace_admin', ' Owner ']) expect(canManageWorkspace(role)).toBe(true)
+    for (const role of ['member', 'sdr', 'manager', null, undefined]) expect(canManageWorkspace(role)).toBe(false)
+  })
+  it('plan limits are defined per plan', () => {
+    expect(PLANS.starter.limits).toMatchObject({ seats: 1, workspaces: 1, contacts: 500, searchesPerDay: 50 })
+    expect(PLANS.professional.limits.workspaces).toBe(5)
+  })
+})

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { BILLING_CONFIG, BILLING_CURRENCY, PLANS, addDays, addMonths, fromSubunit, isPlanKey, planPriceFor, toSubunit, type PlanKey } from '@/lib/billing-plans'
+import { BILLING_CONFIG, BILLING_CURRENCY, PLANS, addDays, addMonths, fromSubunit, isPlanKey, planPriceFor, toSubunit, type BillingPeriod, type PlanKey } from '@/lib/billing-plans'
 import { getSubscriptionRow, resolveSubscription } from '@/lib/entitlements'
 import {
   PayHeroError, buildCallbackUrl, getPayHeroConfig, getTransactionStatus, initiateStkPush, maskPhone,
@@ -87,6 +87,7 @@ export type CheckoutInput = {
   plan: PlanKey
   phoneNumber: string
   origin: string
+  period?: BillingPeriod
 }
 
 export type CheckoutResult = {
@@ -100,6 +101,7 @@ export type CheckoutResult = {
   periodStart: string
   periodEnd: string
   purpose: string
+  scheduled?: boolean
 }
 
 /**
@@ -137,17 +139,27 @@ export async function startPayHeroCheckout(
 
   const subscription = await getSubscriptionRow(service, input.workspaceId)
   const resolved = resolveSubscription(subscription, now)
+  const period: BillingPeriod = input.period === 'annual' ? 'annual' : 'monthly'
+  const PLAN_RANK: PlanKey[] = ['starter', 'growth', 'professional']
+  const isDowngrade = Boolean(subscription && isPlanKey(subscription.plan) && PLAN_RANK.indexOf(input.plan) < PLAN_RANK.indexOf(subscription.plan as PlanKey) && resolved.state === 'active' && subscription.current_period_end && new Date(subscription.current_period_end) > now)
+  if (isDowngrade && subscription?.current_period_end) {
+    // Downgrades take effect at period end; no charge now, current plan
+    // and limits continue until then. Reconcile applies pending_plan.
+    await service.from('workspace_subscriptions').update({ pending_plan: input.plan, pending_plan_at: subscription.current_period_end, updated_at: now.toISOString() }).eq('workspace_id', input.workspaceId)
+    await recordAuditEvent(service, { workspaceId: input.workspaceId, actorId: input.userId, eventType: 'billing_downgrade_scheduled', metadata: { from: subscription.plan, to: input.plan, effectiveAt: subscription.current_period_end } })
+    return { reference: '', status: 'scheduled', amount: 0, baseAmount: 0, discountPercent: 0, foundingOffer: false, maskedPhone: maskPhone(phone), periodStart: subscription.current_period_end, periodEnd: subscription.current_period_end, purpose: 'downgrade', scheduled: true }
+  }
   const currentPeriodEnd = subscription?.current_period_end ? new Date(subscription.current_period_end) : null
   const isRenewal = Boolean(subscription && subscription.plan === input.plan && currentPeriodEnd && currentPeriodEnd > now && resolved.state === 'active')
   const periodStart = isRenewal && currentPeriodEnd ? currentPeriodEnd : now
-  const periodEnd = addDays(periodStart, BILLING_CONFIG.cycleDays)
+  const periodEnd = addDays(periodStart, period === 'annual' ? BILLING_CONFIG.annualDays : BILLING_CONFIG.cycleDays)
   const purpose = isRenewal ? 'renewal' : resolved.state === 'read_only' || resolved.state === 'grace' ? 'reactivation' : subscription && subscription.plan !== input.plan && resolved.tier !== 'free' ? 'upgrade' : 'subscription'
 
   const founding = await foundingEligible(service, input.workspaceId)
   const foundingPaymentsMade = founding
     ? (await service.from('billing_transactions').select('id', { count: 'exact', head: true }).eq('workspace_id', input.workspaceId).eq('provider', 'payhero').eq('founding_offer', true).eq('status', 'success')).count ?? 0
     : 0
-  const price = planPriceFor(input.plan, { founding, foundingPaymentsMade })
+  const price = planPriceFor(input.plan, { founding, foundingPaymentsMade, period })
 
   const reference = `pos-ph-${randomUUID()}`
   const expiresAt = new Date(now.getTime() + BILLING_CONFIG.intentExpiryMinutes * 60_000)
@@ -491,6 +503,13 @@ export async function reconcileBilling(
   // retry). After grace the subscription is marked read_only (suspended);
   // payment reactivates immediately via callback/status verification.
   const dueSubscriptions = (subscriptions ?? []).filter((sub) => sub.current_period_end && new Date(sub.current_period_end) <= now)
+  for (const subscription of dueSubscriptions) {
+    const { data: pendingRow } = await service.from('workspace_subscriptions').select('pending_plan').eq('workspace_id', subscription.workspace_id).maybeSingle()
+    if (pendingRow?.pending_plan && isPlanKey(pendingRow.pending_plan)) {
+      await service.from('workspace_subscriptions').update({ plan: pendingRow.pending_plan, pending_plan: null, pending_plan_at: null, updated_at: now.toISOString() }).eq('workspace_id', subscription.workspace_id)
+      subscription.plan = pendingRow.pending_plan
+    }
+  }
   for (const subscription of dueSubscriptions) {
     if (!subscription.current_period_end || !isPlanKey(subscription.plan)) continue
     const periodEnd = new Date(subscription.current_period_end)

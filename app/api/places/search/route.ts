@@ -1,6 +1,7 @@
 import { unstable_cache } from 'next/cache'
 import { NextRequest, NextResponse } from 'next/server'
-import { createServiceClient } from '@/lib/supabase/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { checkUsageLimit, getUserEntitlements, recordUsage, upgradeRequired } from '@/lib/entitlements'
 import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
 import { dedupePlaces, parseSourcesParam, type SearchSource } from '@/lib/search-utils'
@@ -121,6 +122,18 @@ const cachedGoogleSearch = unstable_cache(
 )
 
 export async function GET(request: NextRequest) {
+  const authClient = await createServerClient()
+  const { data: { user } } = await authClient.auth.getUser()
+  if (user) {
+    const service = createServiceClient()
+    const { data: membership } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
+    if (membership?.workspace_id) {
+      const plan = await getUserEntitlements(service, user.id)
+      const usage = await checkUsageLimit(service, membership.workspace_id, 'searches', plan.searchesPerDay, 1)
+      if (!usage.allowed) return upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
+      await recordUsage(service, membership.workspace_id, 'searches')
+    }
+  }
   const params = request.nextUrl.searchParams
   const query = params.get('query')?.trim()
   const location = params.get('location')?.trim()
