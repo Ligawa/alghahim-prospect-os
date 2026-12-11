@@ -44,7 +44,7 @@ import { TriageWorkspace } from '@/components/triage-workspace'
 import { DataHygieneWorkspace } from '@/components/data-hygiene-workspace'
 import { ForecastPanel } from '@/components/forecast-panel'
 import type { SavedSearchPayload } from '@/lib/lists'
-import { profileInitials, resetScrollToTop, settingsTabForView, shouldResetScroll, type SettingsTab } from '@/lib/shell-navigation'
+import { markDetailReturn, profileInitials, resetScrollToTop, settingsTabForView, shouldResetScroll, type SettingsTab } from '@/lib/shell-navigation'
 
 // Layout effect on the client (reset scroll before paint, no mid-page flash),
 // plain effect during SSR to avoid React's server warning.
@@ -102,7 +102,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     const requestedView = search.get('view')
-    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Reporting & analytics', 'Settings', 'Account', 'Billing']
+    const restorableViews: View[] = ['Overview', 'Contacts', 'Companies', 'Pipeline', 'Sequences', 'Task queue', 'Triage', 'Support', 'Automations', 'Meetings', 'Forms', 'Live chat', 'Data hygiene', 'Prospects', 'Lists', 'Outreach', 'Tasks & activities', 'Calendar', 'Email integration', 'Documents', 'Briefings', 'Marketing', 'Team', 'Reporting & analytics', 'Settings', 'Account', 'Billing']
     const restoredView = restorableViews.find((view) => view === requestedView)
     if (restoredView) { const tab = settingsTabForView(restoredView); if (tab) { setSettingsTab(tab); setActive('Settings') } else setActive(restoredView) }
     const adminReturn = search.get('restoreAdmin') === '1'
@@ -198,7 +198,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [taskDueAt, setTaskDueAt] = useState('')
   const [selectedDraft, setSelectedDraft] = useState<DashboardData['drafts'][number] | null>(null)
   const [selectedTask, setSelectedTaskState] = useState<DashboardData['tasks'][number] | null>(null)
-  const setSelectedTask = (task: DashboardData['tasks'][number] | null) => { if (task) window.location.assign(`/tasks/${task.id}`); else setSelectedTaskState(null) }
+  const setSelectedTask = (task: DashboardData['tasks'][number] | null) => { if (task) { markDetailReturn('Tasks & activities'); window.location.assign(`/tasks/${task.id}`) } else setSelectedTaskState(null) }
   const [invite, setInvite] = useState({ displayName: '', email: '', password: '', role: 'sdr' })
   const [inviteBusy, setInviteBusy] = useState(false)
   const [account, setAccount] = useState<{ email: string; displayName: string; role: string; userId: string } | null>(null)
@@ -349,6 +349,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     setMobileOpen(false)
   }
   const openProspect = (leadId: string, from: View = active) => {
+    // Mark the in-app navigation so the detail page's Back returns here
+    // (filters/search/scroll intact) instead of a generic Overview.
+    markDetailReturn(from)
     const params = new URLSearchParams({ from })
     const workspaceId = workspace?.id ?? data?.workspace?.id
     if (workspaceId) params.set('workspaceId', workspaceId)

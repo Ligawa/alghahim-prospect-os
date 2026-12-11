@@ -1,9 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ArrowLeft, Building2, CheckCircle2, ExternalLink, Globe2, Loader2, Mail, MapPin, Phone, Save, Users } from 'lucide-react'
 import { ActivityTimeline } from '@/components/activity-timeline'
+import { AppShell } from '@/components/app-shell'
+import { hasDetailReturnMarker, normalizeReturnView, returnHrefForView } from '@/lib/shell-navigation'
 import { CustomFieldsPanel } from '@/components/custom-fields-panel'
 import { BookMeetingPanel } from '@/components/book-meeting-panel'
 import { Button } from '@/components/ui/button'
@@ -64,7 +66,21 @@ function VerificationTag({ verification }: { verification: BusinessContact['veri
     : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span>
 }
 
-export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEnabled }: { prospectId: string; returnView: string; workspaceId: string; crmEnabled: boolean }) {
+export function ProspectDetailPage({ prospectId, returnView: returnViewProp, workspaceId, crmEnabled }: { prospectId: string; returnView: string; workspaceId: string; crmEnabled: boolean }) {
+  const router = useRouter()
+  const returnView = normalizeReturnView(returnViewProp)
+  // Back to where the user actually was (Wilson, 11 Dec 2026): real
+  // history when we marked the navigation in-app (preserves list
+  // filters/search/scroll), otherwise the labelled return view.
+  const goBack = useCallback(() => {
+    if (hasDetailReturnMarker() && window.history.length > 1) router.back()
+    else router.push(returnHrefForView(returnView))
+  }, [returnView, router])
+  const backButton = (
+    <button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-card dark:text-sky-200 dark:hover:bg-muted">
+      <ArrowLeft className="size-4" />Back to {returnView}
+    </button>
+  )
   const [data, setData] = useState<PageData | null>(null)
   const [fields, setFields] = useState({ company: '', industry: '', location: '', website: '', phone: '', emails: '', contactLinks: '', notes: '' })
   const [deal, setDeal] = useState({ stage: 'new', value: '', probability: '', nextAction: '', dueAt: '' })
@@ -119,7 +135,6 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
     }
   }
 
-  const returnHref = returnView === 'Prospects' ? '/prospects' : `/?view=${encodeURIComponent(returnView)}`
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -320,8 +335,8 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
     }
   }
 
-  if (loading) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-orange-50 p-6 dark:from-background dark:via-background dark:to-orange-950/30"><div className="mx-auto flex max-w-5xl items-center gap-3 rounded-2xl border border-sky-200/70 bg-card/90 p-8 text-sm text-muted-foreground shadow-sm"><Loader2 className="size-4 animate-spin text-sky-600" />Loading prospect record…</div></main>
-  if (!data) return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-orange-50 p-6 dark:from-background dark:via-background dark:to-orange-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm"><Link href={returnHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Back to {returnView}</Link><p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></main>
+  if (loading) return <AppShell activeView={returnView} crmEnabled={crmEnabled} title="Prospect"><div className="bg-gradient-to-br from-sky-50 via-background to-orange-50 p-6 dark:from-background dark:via-background dark:to-orange-950/30"><div className="mx-auto max-w-5xl space-y-4">{backButton}<div className="flex items-center gap-3 rounded-2xl border border-sky-200/70 bg-card/90 p-8 text-sm text-muted-foreground shadow-sm"><Loader2 className="size-4 animate-spin text-sky-600" />Loading prospect record…</div></div></div></AppShell>
+  if (!data) return <AppShell activeView={returnView} crmEnabled={crmEnabled} title="Prospect"><div className="bg-gradient-to-br from-sky-50 via-background to-orange-50 p-6 dark:from-background dark:via-background dark:to-orange-950/30"><div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-card p-8 shadow-sm">{backButton}<p role="alert" className="mt-5 text-sm text-destructive">{error || 'Prospect not found.'}</p></div></div></AppShell>
 
   const record = data.prospect
   // First real email address for the header chip. Placeholder addresses
@@ -334,9 +349,10 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
     </div>
     <ListPicker lists={lists} onAdd={(listId) => void addToList(listId)} busy={addingToList} />
   </section> : <p className="rounded-2xl border border-dashed border-orange-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-orange-900 dark:bg-card/60">Add this prospect to the CRM first, then you can add it to a list.</p>
-  return <main className="min-h-screen bg-gradient-to-br from-sky-50 via-background to-orange-50 dark:from-background dark:via-background dark:to-orange-950/30">
+  return <AppShell activeView={returnView} crmEnabled={crmEnabled} title="Prospect">
+    <div className="bg-gradient-to-br from-sky-50 via-background to-orange-50 dark:from-background dark:via-background dark:to-orange-950/30">
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-10">
-      <Link href={returnHref} className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-4 py-2 text-sm font-medium text-sky-800 shadow-sm transition hover:bg-sky-50 dark:border-sky-900 dark:bg-card dark:text-sky-200 dark:hover:bg-muted"><ArrowLeft className="size-4" />Back to {returnView}</Link>
+      {backButton}
       <header className="relative overflow-hidden rounded-3xl border border-sky-200/70 bg-gradient-to-br from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-xl shadow-orange-900/10 sm:p-8">
         <div className="absolute -right-10 -top-20 size-64 rounded-full bg-white/10 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
@@ -480,5 +496,6 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         <ActivityTimeline leadId={record.lead_id} />
       </section>}
     </div>
-  </main>
+    </div>
+  </AppShell>
 }
