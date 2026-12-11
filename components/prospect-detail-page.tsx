@@ -68,6 +68,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
   const [deal, setDeal] = useState({ stage: 'new', value: '', probability: '', nextAction: '', dueAt: '' })
   const [contact, setContact] = useState({ name: '', title: '', email: '', phone: '' })
   const [replaceContact, setReplaceContact] = useState(false)
+  const [verifiedConsent, setVerifiedConsent] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingDeal, setSavingDeal] = useState(false)
@@ -152,6 +153,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
         phone: next.contact?.phone ?? '',
       })
       setReplaceContact(false)
+      setVerifiedConsent(next.contact?.email_verified === true)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Prospect details could not be loaded.')
     } finally {
@@ -295,7 +297,11 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
           jobTitle: contact.title,
           email: contact.email || null,
           phone: contact.phone,
-          emailVerified: false,
+          // Sequence email steps only send to verified contacts, so the
+          // user can explicitly confirm verification + outreach consent
+          // here; the API rejects verified-without-consent.
+          emailVerified: verifiedConsent && Boolean(contact.email.trim()),
+          consent: verifiedConsent,
           source: 'manual',
           replaceExisting: replaceContact,
         }),
@@ -304,7 +310,7 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
       if (!response.ok) throw new Error(body.error ?? 'Person details could not be saved.')
       await load()
       window.dispatchEvent(new Event('crm-dashboard-refresh'))
-      setNotice('Person contact saved. Verify their details and outreach permission before contacting them.')
+      setNotice(verifiedConsent && contact.email.trim() ? 'Person contact saved as verified with outreach consent recorded. Sequence email steps can now send to this address.' : 'Person contact saved as unverified. Sequence email steps will skip this contact until the email is verified with consent recorded.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Person details could not be saved.')
     } finally {
@@ -402,7 +408,8 @@ export function ProspectDetailPage({ prospectId, returnView, workspaceId, crmEna
               <label className={labelClass}>Email<input type="email" className={fieldClass} maxLength={254} value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} /></label>
               <label className={labelClass}>Phone<input className={fieldClass} maxLength={80} value={contact.phone} onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></label>
               {isContactChanged && <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"><input type="checkbox" className="mt-1" checked={replaceContact} onChange={(event) => setReplaceContact(event.target.checked)} />Replace the currently saved person contact with these details.</label>}
-              <p className="text-[11px] leading-5 text-muted-foreground">Saved email addresses are unverified. Confirm the contact and outreach permission before sending.</p>
+              <label className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"><input type="checkbox" className="mt-1" checked={verifiedConsent} disabled={!contact.email.trim()} onChange={(event) => setVerifiedConsent(event.target.checked)} />This email address is verified and we have consent to contact this person. Sequence email steps only send to verified contacts; without this, email steps are skipped.</label>
+              <p className="text-[11px] leading-5 text-muted-foreground">{data.contact?.email_verified ? 'Currently saved as verified with consent recorded.' : 'Saved email addresses are unverified unless you tick the box above.'}</p>
               <Button variant="outline" className="w-full border-emerald-300 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-200 dark:hover:bg-emerald-950" onClick={() => void saveContact()} disabled={savingContact || !canSaveContact}>{savingContact ? 'Saving contact…' : data.contact ? 'Update person contact' : 'Add person contact'}</Button>
               {data.contact?.source && <p className="text-[10px] text-muted-foreground">Source: {data.contact.source}</p>}
             </div>}

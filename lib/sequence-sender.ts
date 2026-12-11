@@ -10,6 +10,10 @@
  * - A daily cap of 50 sequence emails a day per user (plan §9 question 5
  *   suggestion). The run stops when the cap is reached; nothing is dropped.
  * - A prospect with no email skips email steps and keeps task/call steps.
+ * - Infrastructure failures (no workspace, no SMTP settings, SMTP send
+ *   error, task insert error) do NOT advance the enrollment and are
+ *   recorded as failure events, so the step is retried on the next run
+ *   instead of being silently lost (11 Dec 2026 audit fix).
  * - Reply detection is NOT built (plan §9 question 3, unanswered): an
  *   enrollment pauses only when the user pauses it, or when a reply event
  *   arrives through the email-events endpoint.
@@ -99,7 +103,7 @@ async function sendEmailStep(
   step: StepRow,
   sequence: SequenceRow,
   variant: 'A' | 'B',
-): Promise<'sent' | 'skipped' | 'bounced'> {
+): Promise<'sent' | 'skipped' | 'bounced' | 'failed'> {
   const { data: preference } = await supabase
     .from('contact_preferences')
     .select('email_status')
@@ -134,13 +138,19 @@ async function sendEmailStep(
     return 'skipped'
   }
   const workspaceId = sequence.workspace_id
-  if (!workspaceId) return 'skipped'
+  if (!workspaceId) {
+    await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: 'email', reason: 'sequence has no workspace', failure: true })
+    return 'failed'
+  }
   const { data: smtp } = await supabase
     .from('workspace_smtp_settings')
     .select('host, port, username, password_encrypted, encryption, from_name, from_email')
     .eq('workspace_id', workspaceId)
     .maybeSingle()
-  if (!smtp) return 'skipped'
+  if (!smtp) {
+    await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: 'email', reason: 'workspace SMTP settings missing', failure: true })
+    return 'failed'
+  }
 
   let subject = step.subject ?? ''
   let body = step.body ?? ''
@@ -194,7 +204,8 @@ async function sendEmailStep(
     return 'sent'
   } catch (sendError) {
     console.error('[sequence] email failed', sendError)
-    return 'skipped'
+    await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: 'email', reason: 'SMTP send failed', failure: true })
+    return 'failed'
   }
 }
 
@@ -204,7 +215,7 @@ async function createStepTask(
   step: StepRow,
   sequence: SequenceRow,
   variant: 'A' | 'B',
-): Promise<'sent' | 'skipped'> {
+): Promise<'sent' | 'failed'> {
   const { data: lead } = await supabase.from('leads').select('phone').eq('id', enrollment.lead_id).maybeSingle()
   const title = step.task_text ?? (step.step_type === 'call' ? 'Call this prospect' : 'Follow up with this prospect')
   const description =
@@ -217,6 +228,10 @@ async function createStepTask(
     description,
     status: 'todo',
     priority: 'medium',
+    // Due immediately so the task appears in the Task queue (which only
+    // surfaces overdue / due-today tasks). Without due_at sequence tasks
+    // existed in Tasks but never in the queue (11 Dec 2026 audit).
+    due_at: new Date().toISOString(),
     task_type: step.step_type === 'call' ? 'call' : 'follow_up',
     workspace_id: sequence.workspace_id,
     created_by: enrollment.user_id,
@@ -225,7 +240,8 @@ async function createStepTask(
   })
   if (error) {
     console.error('[sequence] task step failed', error)
-    return 'skipped'
+    await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: step.step_type, reason: 'task creation failed', failure: true })
+    return 'failed'
   }
   await recordEvent(supabase, enrollment, 'task_created', variant, { step: enrollment.current_step, channel: step.step_type })
   return 'sent'
@@ -249,6 +265,8 @@ export type SequenceRunResult = {
   processed: number
   sent: number
   skipped: number
+  /** Steps that failed and were NOT advanced; they retry next run. */
+  failed: number
   capReached: boolean
   outsideSendingHours: boolean
 }
@@ -256,8 +274,10 @@ export type SequenceRunResult = {
 /**
  * Process due sequence steps. `scope.sequenceId` limits the run to one
  * sequence (manual send); without it, all due steps for all active
- * sequences are processed. Never throws on a per-enrollment failure — a
- * failed step is skipped and the run continues.
+ * sequences are processed. Never throws on a per-enrollment failure.
+ * Designed skips (no email, unverified email) advance the enrollment;
+ * infrastructure failures do not — they are counted in `failed`,
+ * recorded as failure events, and retried on the next run.
  */
 export async function processDueSequenceSteps(
   supabase: Service,
@@ -265,7 +285,7 @@ export async function processDueSequenceSteps(
 ): Promise<SequenceRunResult> {
   const now = new Date()
   if (!isInsideSendingHours(now)) {
-    return { processed: 0, sent: 0, skipped: 0, capReached: false, outsideSendingHours: true }
+    return { processed: 0, sent: 0, skipped: 0, failed: 0, capReached: false, outsideSendingHours: true }
   }
   let query = supabase
     .from('sequence_enrollments')
@@ -278,7 +298,7 @@ export async function processDueSequenceSteps(
   const { data: enrollments, error } = await query
   if (error) throw new Error(error.message)
 
-  const result: SequenceRunResult = { processed: enrollments?.length ?? 0, sent: 0, skipped: 0, capReached: false, outsideSendingHours: false }
+  const result: SequenceRunResult = { processed: enrollments?.length ?? 0, sent: 0, skipped: 0, failed: 0, capReached: false, outsideSendingHours: false }
   const sentToday = new Map<string, number>()
 
   for (const enrollment of (enrollments ?? []) as EnrollmentRow[]) {
@@ -320,6 +340,9 @@ export async function processDueSequenceSteps(
       } else if (outcome === 'skipped') {
         result.skipped++
         await advanceEnrollment(supabase, enrollment, step, ordered.length)
+      } else if (outcome === 'failed') {
+        // Do not advance: the step stays due and retries next run.
+        result.failed++
       }
       // 'bounced' marks the enrollment itself; nothing further to advance.
     } else {
@@ -328,8 +351,8 @@ export async function processDueSequenceSteps(
         result.sent++
         await advanceEnrollment(supabase, enrollment, step, ordered.length)
       } else {
-        result.skipped++
-        await advanceEnrollment(supabase, enrollment, step, ordered.length)
+        // Task creation failed: do not advance, retry next run.
+        result.failed++
       }
     }
   }
