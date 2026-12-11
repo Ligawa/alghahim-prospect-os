@@ -1,8 +1,11 @@
 'use client'
 
+import { maskedAccountNumber } from '@/lib/account-number'
+
 /**
  * Sidebar header branding (Wilson, 12 Dec 2026): circular Prospect OS
- * logo + account ID only — no name/tagline text. The logo file is the
+ * logo + masked 9-digit account number only — no name/tagline text,
+ * and never the raw UUID. The logo file is the
  * actual Prospect OS logo delivered 11 Dec 2026 (public/images/logo.png).
  */
 export function SidebarBrand({ accountId }: { accountId?: string | null }) {
@@ -16,9 +19,9 @@ export function SidebarBrand({ accountId }: { accountId?: string | null }) {
       />
       <span
         className="min-w-0 truncate font-mono text-xs text-muted-foreground"
-        title={accountId ?? undefined}
+        aria-label={accountId ? `Account ID ${maskedAccountNumber(accountId)}` : undefined}
       >
-        {accountId ?? '…'}
+        {accountId ? `ID ${maskedAccountNumber(accountId)}` : '…'}
       </span>
     </div>
   )

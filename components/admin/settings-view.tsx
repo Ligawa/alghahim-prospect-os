@@ -6,6 +6,7 @@ import { CheckCircle2, CircleAlert, CircleDashed, Check, X } from 'lucide-react'
 import { Badge, Notice, PageHeader, Panel, Skeleton, fetcher, fmtDate, fmtMoney } from '@/components/admin/ui'
 import { SharedAccounts } from '@/components/admin/shared-accounts'
 import { PromoCodes } from '@/components/admin/promo-codes'
+import { maskedAccountNumber } from '@/lib/account-number'
 
 type Settings = {
   integrations: { group: string; description: string; required: boolean; configured: boolean; partial: boolean; missing: string[]; vars: string[] }[]
@@ -83,7 +84,7 @@ export function SettingsView() {
             <Panel title="Super admins" description="Full platform access. Manage from Users & roles.">
               <ul className="flex flex-col divide-y divide-border">
                 {data.superAdmins.map((admin) => (
-                  <li key={admin.user_id} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="truncate font-medium">{admin.email ?? admin.user_id}</span><span className="shrink-0 text-xs text-muted-foreground">Since {fmtDate(admin.since)}</span></li>
+                  <li key={admin.user_id} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="truncate font-medium">{admin.email ?? `Account ID ${maskedAccountNumber(admin.user_id)}`}</span><span className="shrink-0 text-xs text-muted-foreground">Since {fmtDate(admin.since)}</span></li>
                 ))}
               </ul>
               <Link href="/admin/users" className="mt-3 inline-block text-sm font-medium text-primary hover:underline">Manage users and roles</Link>

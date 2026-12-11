@@ -61,10 +61,16 @@ export function summarizeReporting(input: ReportingInput, rangeDays: number, now
     input.tasks.filter((task) => !DONE(task.status) && task.lead_id).map((task) => task.lead_id as string),
   )
   const outcomeByLead = new Map(input.outcomes.map((outcome) => [outcome.lead_id, outcome]))
-  const prospectsWithoutNextStep = saved.filter((prospect) => {
+  const noNextAction = saved.filter((prospect) => {
     const outcome = outcomeByLead.get(prospect.lead_id)
-    return !openTaskLeadIds.has(prospect.lead_id) && !outcome?.next_action?.trim() && !outcome?.next_action_at
-  }).length
+    return !outcome?.next_action?.trim() && !outcome?.next_action_at
+  })
+  const prospectsWithoutNextStep = noNextAction.filter(
+    (prospect) => !openTaskLeadIds.has(prospect.lead_id),
+  ).length
+  // Reconciles with Triage: Triage counts every prospect with no next
+  // action; this KPI excludes those who already have an open task.
+  const prospectsWithOpenTaskNoNextAction = noNextAction.length - prospectsWithoutNextStep
 
   const activityInRange = input.activity.filter((event) => inWindow(event.created_at, cutoff))
   const emailInRange = input.emailEvents.filter((event) => inWindow(event.created_at, cutoff))
@@ -92,6 +98,8 @@ export function summarizeReporting(input: ReportingInput, rangeDays: number, now
       prospectsSaved: saved.filter((prospect) => inWindow(prospect.created_at, cutoff)).length,
       savedProspects: saved.length,
       prospectsWithoutNextStep,
+      prospectsWithOpenTaskNoNextAction,
+      triageNoNextStep: noNextAction.length,
     },
     taskTypes: countBy(tasksCreated.map((task) => task.task_type || 'internal')),
     activityByType: countBy(activityInRange.map((event) => event.event_type)),

@@ -60,8 +60,8 @@ export function OverviewDashboard({ workspaceId }: { workspaceId: string | null 
     <div>
       <h2 className="text-2xl font-semibold tracking-tight">Overview</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Pipeline, forecast, outreach, tasks and triage — the same numbers as the board and Reports.
-{overview.coverage.dataset
+        Pipeline, forecast, outreach, tasks and triage — the same numbers as the board and Reports.{' '}
+        {overview.coverage.dataset
           ? <>Coverage, honestly: the {overview.coverage.dataset.businesses.toLocaleString()}-business dataset has an email for {overview.coverage.dataset.emailPercent}% and a named contact for {overview.coverage.dataset.namedContactPercent}%; </>
           : <>Dataset coverage could not be counted live just now; </>}
         your saved prospects have an email for {overview.coverage.savedWithEmailPercent}% and a named contact for {overview.coverage.savedWithNamedContactPercent}%.
