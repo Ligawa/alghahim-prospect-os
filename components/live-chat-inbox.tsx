@@ -1,8 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, MessageSquare, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { NotificationSoundSettings } from '@/components/notification-sound-settings'
+import { armSoundUnlock, playNotificationSound } from '@/lib/notification-sounds'
 
 /**
  * Agent inbox for live chat (§3.4). Ships disabled: until a workspace
@@ -18,7 +20,10 @@ type Conversation = {
   outcome: string | null
   prospect_lead_id: string | null
   last_message_at: string
+  assigned_to?: string | null
+  escalated_at?: string | null
 }
+type TeamMember = { userId: string; role: string; name: string }
 type Message = { id: string; sender: 'visitor' | 'agent' | 'system'; body: string; created_at: string }
 type Settings = {
   enabled: boolean
@@ -31,6 +36,8 @@ type InboxData = {
   availability: { active: boolean; withinHours: boolean; message: string }
   snippet: string
   conversations: Conversation[]
+  team?: TeamMember[]
+  currentUserId?: string
   messages: Message[]
   migrationApplied: boolean
 }
@@ -44,6 +51,12 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [answerer, setAnswerer] = useState('')
+  const [position, setPosition] = useState<'left' | 'right'>('left')
+  const [copied, setCopied] = useState(false)
+  const [alert, setAlert] = useState('')
+  const [transferTo, setTransferTo] = useState('')
+  const seenChats = useRef<Map<string, string> | null>(null)
+  const seenMessages = useRef<Set<string> | null>(null)
 
   const load = useCallback(async (conversationId?: string | null) => {
     if (!workspaceId) return
@@ -52,14 +65,36 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
     const response = await fetch(`/api/live-chat?${query}`, { cache: 'no-store' })
     const body = await response.json().catch(() => ({}))
     if (!response.ok) { setError(body.error ?? 'Live chat could not be loaded.'); return }
+    // Agent notification sound: new conversation or new visitor
+    // message since last poll (first load only records the baseline).
+    const chats = new Map<string, string>(
+      (body.conversations ?? []).map((c: Conversation) => [c.id, c.last_message_at]),
+    )
+    const visitorMessages = new Set<string>(
+      (body.messages ?? []).filter((m: Message) => m.sender === 'visitor').map((m: Message) => m.id),
+    )
+    if (seenChats.current) {
+      const newChat = [...chats.keys()].some((id) => !seenChats.current?.has(id))
+      const newMessage = [...visitorMessages].some((id) => !seenMessages.current?.has(id))
+      const activityMoved = [...chats.entries()].some(
+        ([id, at]) => seenChats.current?.has(id) && seenChats.current.get(id) !== at,
+      )
+      if (newChat || newMessage || activityMoved) {
+        playNotificationSound()
+        setAlert(newChat ? 'New website chat started.' : 'New chat message received.')
+      }
+    }
+    seenChats.current = chats
+    seenMessages.current = visitorMessages
     setData(body)
     setAnswerer(body.settings.answererName ?? '')
   }, [workspaceId])
 
+  useEffect(() => { armSoundUnlock() }, [])
   useEffect(() => { void load(selected) }, [load, selected])
   // Poll so visitor messages arrive without a manual refresh.
   useEffect(() => {
-    const timer = setInterval(() => { void load(selected) }, 15_000)
+    const timer = setInterval(() => { void load(selected) }, 5_000)
     return () => clearInterval(timer)
   }, [load, selected])
 
@@ -100,6 +135,12 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
         )}
       </header>
 
+      {alert && (
+        <p role="status" className="flex items-center justify-between rounded-xl border border-orange-300 bg-orange-50 px-4 py-3 text-sm font-medium text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-100">
+          {alert}
+          <button className="text-xs underline" onClick={() => setAlert('')}>Dismiss</button>
+        </p>
+      )}
       {error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
 
       <section className="rounded-2xl border border-border bg-card p-5">
@@ -117,11 +158,34 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
               <Button variant="outline" disabled={busy} onClick={() => void act({ enabled: false }, 'PATCH')}>Disable live chat</Button>
             )}
           </div>
+          <NotificationSoundSettings />
           <p className="text-sm text-muted-foreground">
             Paste this snippet into your website once chat is enabled. Outside set hours the widget takes a message
-            instead of promising a live reply, and it never claims anyone is online.
+            instead of promising a live reply, and it never claims anyone is online. Visitors hear a soft tone
+            when you reply, with a mute toggle in the chat panel.
           </p>
-          <code className="overflow-x-auto rounded-xl bg-muted/60 p-3 text-xs">{data.snippet}</code>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">Widget position</span>
+            {(['left', 'right'] as const).map((side) => (
+              <Button key={side} size="sm" variant={position === side ? 'default' : 'outline'}
+                onClick={() => setPosition(side)}>
+                {side === 'left' ? 'Bottom left' : 'Bottom right'}
+              </Button>
+            ))}
+            <Button size="sm" variant="outline" onClick={() => {
+              const snippet = data.snippet.replace(/data-position="(left|right)"/, `data-position="${position}"`)
+              void navigator.clipboard?.writeText(
+                snippet.includes('data-position') ? snippet : snippet.replace(' async', ` data-position="${position}" async`),
+              ).then(() => setCopied(true))
+            }}>
+              {copied ? 'Copied' : 'Copy embed code'}
+            </Button>
+          </div>
+          <code className="overflow-x-auto rounded-xl bg-muted/60 p-3 text-xs">
+            {data.snippet.includes('data-position')
+              ? data.snippet.replace(/data-position="(left|right)"/, `data-position="${position}"`)
+              : data.snippet.replace(' async', ` data-position="${position}" async`)}
+          </code>
         </div>
       </section>
 
@@ -140,6 +204,11 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                     >
                       <span className="font-medium">{conversation.visitor_name ?? conversation.visitor_email ?? 'Anonymous visitor'}</span>
                       <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs capitalize">{conversation.status}</span>
+                      <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-900 dark:bg-orange-950 dark:text-orange-100">
+                        {conversation.assigned_to
+                          ? `Claimed by ${(data.team ?? []).find((m) => m.userId === conversation.assigned_to)?.name ?? 'team member'}${conversation.escalated_at ? ' · escalated' : ''}`
+                          : 'Unclaimed'}
+                      </span>
                       {conversation.outcome && <span className="ml-2 text-xs text-muted-foreground">{conversation.outcome.replaceAll('_', ' ')}</span>}
                       <span className="block text-xs text-muted-foreground">
                         {conversation.visitor_email ?? 'No email given'} · {new Date(conversation.last_message_at).toLocaleString()}
@@ -173,6 +242,22 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                       {message.body}
                     </div>
                   ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => void act({ action: 'claim' })}>Claim chat</Button>
+                  <select aria-label="Refer chat to" className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+                    value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
+                    <option value="">Refer to…</option>
+                    {(data.team ?? []).filter((m) => m.userId !== data.currentUserId).map((m) => (
+                      <option key={m.userId} value={m.userId}>{m.name} ({m.role.replaceAll('_', ' ')})</option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="outline" disabled={busy || !transferTo}
+                    onClick={() => void act({ action: 'transfer', toUserId: transferTo })}>Refer</Button>
+                  <Button size="sm" variant="outline" disabled={busy}
+                    onClick={() => void act({ action: 'escalate' })}>Escalate</Button>
+                  <Button size="sm" variant="outline" disabled={busy}
+                    onClick={() => void act({ action: 'create_ticket' })}>Create ticket from chat</Button>
                 </div>
                 <textarea className={inputClass} rows={3} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Reply as a human — there is no chatbot." />
                 <div className="flex flex-wrap gap-2">

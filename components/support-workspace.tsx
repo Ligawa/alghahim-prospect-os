@@ -1,8 +1,11 @@
 'use client'
 
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, Clock3, LifeBuoy, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { NotificationSoundSettings } from '@/components/notification-sound-settings'
+import { armSoundUnlock, playNotificationSound } from '@/lib/notification-sounds'
+import { ticketEmbedSnippet, ticketShareLink, ticketStatusGroup } from '@/lib/tickets'
 
 type Company = {
   lead_id: string
@@ -19,6 +22,10 @@ type Ticket = {
   priority: 'low' | 'normal' | 'high' | 'urgent'
   created_at: string
   updated_at: string
+  requester_name?: string | null
+  requester_email?: string | null
+  category?: string | null
+  source?: string | null
   crm_companies?: { name: string } | { name: string }[] | null
 }
 
@@ -51,6 +58,12 @@ export function SupportWorkspace({
   const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState<'active' | 'all'>('active')
   const [form, setForm] = useState({ companyLeadId: '', title: '', description: '', priority: 'normal' as Ticket['priority'] })
+  const [copied, setCopied] = useState('')
+  const [companySearch, setCompanySearch] = useState('')
+  const [lists, setLists] = useState<{ id: string; name: string }[]>([])
+  const [listFilter, setListFilter] = useState('')
+  const [listLeadIds, setListLeadIds] = useState<Set<string> | null>(null)
+  const seenTickets = useRef<Set<string> | null>(null)
 
   const loadTickets = useCallback(async () => {
     if (!workspaceId) {
@@ -64,7 +77,13 @@ export function SupportWorkspace({
       const response = await fetch(`/api/crm/tickets?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Support tickets could not be loaded.')
-      setTickets(body.tickets ?? [])
+      const loaded: Ticket[] = body.tickets ?? []
+      // New-ticket notification sound (baseline on first load only).
+      if (seenTickets.current && loaded.some((ticket) => !seenTickets.current?.has(ticket.id))) {
+        playNotificationSound()
+      }
+      seenTickets.current = new Set(loaded.map((ticket) => ticket.id))
+      setTickets(loaded)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Support tickets could not be loaded.')
     } finally {
@@ -72,7 +91,32 @@ export function SupportWorkspace({
     }
   }, [workspaceId])
 
-  useEffect(() => { void loadTickets() }, [loadTickets])
+  useEffect(() => { armSoundUnlock(); void loadTickets() }, [loadTickets])
+  // Poll so customer tickets arrive (with sound) without a refresh.
+  useEffect(() => {
+    const timer = setInterval(() => { void loadTickets() }, 30_000)
+    return () => clearInterval(timer)
+  }, [loadTickets])
+
+  useEffect(() => {
+    if (!workspaceId) return
+    fetch(`/api/lists?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
+      .then((r) => r.json()).then((body) => setLists(body.lists ?? [])).catch(() => setLists([]))
+  }, [workspaceId])
+
+  useEffect(() => {
+    if (!workspaceId || !listFilter) { setListLeadIds(null); return }
+    fetch(`/api/lists/${encodeURIComponent(listFilter)}?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((body) => setListLeadIds(new Set((body.members ?? []).map((m: { lead_id: string }) => m.lead_id))))
+      .catch(() => setListLeadIds(null))
+  }, [workspaceId, listFilter])
+
+  const visibleCompanies = useMemo(() => companies.filter((company) => {
+    if (listLeadIds && !listLeadIds.has(company.lead_id)) return false
+    const query = companySearch.trim().toLowerCase()
+    return !query || (company.company ?? '').toLowerCase().includes(query)
+  }), [companies, companySearch, listLeadIds])
 
   const visibleTickets = useMemo(() => filter === 'all'
     ? tickets
@@ -134,14 +178,64 @@ export function SupportWorkspace({
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">{notice}</p>}
 
+
+    {workspaceId && (
+      <section className="grid gap-3 rounded-2xl border border-border bg-card p-5">
+        <div>
+          <h3 className="font-semibold">Share ticketing with your customers</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Send customers the support link, or paste the embed code into your website —
+            tickets they create land in this queue and play your notification sound.
+          </p>
+        </div>
+        <NotificationSoundSettings />
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Support link (share anywhere)
+          <span className="flex gap-2">
+            <input readOnly className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+              value={typeof window === 'undefined' ? '' : ticketShareLink(window.location.origin, workspaceId)} />
+            <Button type="button" variant="outline" onClick={() => {
+              void navigator.clipboard?.writeText(ticketShareLink(window.location.origin, workspaceId))
+                .then(() => setCopied('link'))
+            }}>{copied === 'link' ? 'Copied' : 'Copy link'}</Button>
+          </span>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Website embed code
+          <span className="flex gap-2">
+            <code className="min-w-0 flex-1 overflow-x-auto rounded-lg bg-muted/60 p-3 text-xs">
+              {typeof window === 'undefined' ? '' : ticketEmbedSnippet(window.location.origin, workspaceId)}
+            </code>
+            <Button type="button" variant="outline" onClick={() => {
+              void navigator.clipboard?.writeText(ticketEmbedSnippet(window.location.origin, workspaceId))
+                .then(() => setCopied('embed'))
+            }}>{copied === 'embed' ? 'Copied' : 'Copy code'}</Button>
+          </span>
+        </label>
+      </section>
+    )}
+
     <form onSubmit={createTicket} className="grid gap-3 rounded-2xl border border-border bg-card p-5 md:grid-cols-2">
       <div className="md:col-span-2"><h3 className="font-semibold">Create a ticket</h3><p className="mt-1 text-sm text-muted-foreground">New tickets can trigger enabled follow-up automations.</p></div>
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Company
-        <select required className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={form.companyLeadId} onChange={(event) => setForm((current) => ({ ...current, companyLeadId: event.target.value }))}>
-          <option value="">Choose a saved company</option>
-          {companies.map((company) => <option key={company.lead_id} value={company.lead_id}>{company.company || 'Unnamed company'}</option>)}
-        </select>
-      </label>
+      <div className="flex flex-col gap-2">
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Search companies / leads
+          <input className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+            placeholder="Type a company or lead name…" value={companySearch}
+            onChange={(event) => setCompanySearch(event.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Prospect list
+          <select className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+            value={listFilter} onChange={(event) => setListFilter(event.target.value)}>
+            <option value="">All lists</option>
+            {lists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Company / lead to link ({visibleCompanies.length} shown)
+          <select required className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={form.companyLeadId} onChange={(event) => setForm((current) => ({ ...current, companyLeadId: event.target.value }))}>
+            <option value="">Choose a saved company or lead</option>
+            {visibleCompanies.map((company) => <option key={company.lead_id} value={company.lead_id}>{company.company || 'Unnamed company'}</option>)}
+          </select>
+        </label>
+      </div>
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Priority
         <select className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground" value={form.priority} onChange={(event) => setForm((current) => ({ ...current, priority: event.target.value as Ticket['priority'] }))}>
           {PRIORITIES.map((priority) => <option key={priority} value={priority}>{priority[0].toUpperCase() + priority.slice(1)}</option>)}
@@ -159,7 +253,11 @@ export function SupportWorkspace({
 
     <section className="overflow-hidden rounded-2xl border border-border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <div><h3 className="font-semibold">Ticket queue</h3><p className="mt-1 text-xs text-muted-foreground">{tickets.filter((ticket) => ticket.status !== 'resolved').length} active · {tickets.length} total</p></div>
+        <div><h3 className="font-semibold">Ticket queue</h3><p className="mt-1 text-xs text-muted-foreground">
+              {tickets.filter((ticket) => ticketStatusGroup(ticket.status) === 'open').length} open ·{' '}
+              {tickets.filter((ticket) => ticketStatusGroup(ticket.status) === 'pending').length} pending ·{' '}
+              {tickets.filter((ticket) => ticketStatusGroup(ticket.status) === 'resolved').length} resolved
+            </p></div>
         <div className="flex gap-2">
           <Button size="sm" variant={filter === 'active' ? 'default' : 'outline'} onClick={() => setFilter('active')}>Active</Button>
           <Button size="sm" variant={filter === 'all' ? 'default' : 'outline'} onClick={() => setFilter('all')}>All tickets</Button>
@@ -173,7 +271,12 @@ export function SupportWorkspace({
             return <article key={ticket.id} className="grid gap-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2"><h4 className="font-medium">{ticket.title}</h4><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${priorityTones[ticket.priority]}`}>{ticket.priority}</span></div>
-                <p className="mt-1 text-xs text-muted-foreground">{companyRelation?.name ?? companies.find((company) => company.lead_id === ticket.company_id)?.company ?? 'Company'} · Updated {new Date(ticket.updated_at).toLocaleString()}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {ticket.requester_name
+                    ? `${ticket.requester_name}${ticket.requester_email ? ` (${ticket.requester_email})` : ''}${ticket.category ? ` · ${ticket.category}` : ''}${ticket.source ? ` · via ${ticket.source.replace('_', ' ')}` : ''}`
+                    : companyRelation?.name ?? companies.find((company) => company.lead_id === ticket.company_id)?.company ?? 'Company'}
+                  {' · Updated '}{new Date(ticket.updated_at).toLocaleString()}
+                </p>
                 {ticket.description && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{ticket.description}</p>}
               </div>
               <div className="flex items-center gap-2">

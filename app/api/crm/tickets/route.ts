@@ -37,12 +37,25 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Enable CRM for this workspace to manage support tickets.' }, { status: 403 })
   }
 
-  const { data, error } = await auth.service
+  const baseColumns = 'id, company_id, contact_id, title, description, status, priority, owner_id, created_by, created_at, updated_at, crm_companies(name), crm_contacts(name)'
+  const first = await auth.service
     .from('crm_tickets')
-    .select('id, company_id, contact_id, title, description, status, priority, owner_id, created_by, created_at, updated_at, crm_companies(name), crm_contacts(name)')
+    .select(`${baseColumns}, requester_name, requester_email, category, source`)
     .eq('workspace_id', workspaceId)
     .order('updated_at', { ascending: false })
     .limit(250)
+  if (first.error && (first.error.code === '42703' || first.error.code === 'PGRST204')) {
+    // Pre-migration 202612110007: requester columns do not exist yet.
+    const fallback = await auth.service
+      .from('crm_tickets')
+      .select(baseColumns)
+      .eq('workspace_id', workspaceId)
+      .order('updated_at', { ascending: false })
+      .limit(250)
+    if (fallback.error) return crmModuleError(fallback.error)
+    return NextResponse.json({ tickets: fallback.data ?? [] })
+  }
+  const { data, error } = first
   if (error) return crmModuleError(error)
 
   return NextResponse.json({ tickets: data ?? [] })

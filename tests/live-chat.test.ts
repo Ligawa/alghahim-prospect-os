@@ -38,9 +38,9 @@ describe('live chat ships disabled (§3.4, §9 Q3/Q11)', () => {
     expect(validateLiveChatSettings({ enabled: true, answererName: 'Amina' })).toBeNull()
   })
 
-  it('widget snippet carries only the workspace id', () => {
+  it('widget snippet carries workspace id and position (left default)', () => {
     expect(liveChatWidgetSnippet('https://app.example/', 'ws-1'))
-      .toBe('<script src="https://app.example/live-chat-widget.js" data-workspace-id="ws-1" async></script>')
+      .toBe('<script src="https://app.example/live-chat-widget.js" data-workspace-id="ws-1" data-position="left" async></script>')
   })
 })
 
