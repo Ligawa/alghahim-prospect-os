@@ -5,7 +5,7 @@ import { BILLING_CURRENCY, PLANS } from '@/lib/paystack'
 
 const INTEGRATIONS = [
   { group: 'Database and authentication', description: 'Supabase powers sign-in, data and row-level security.', required: true, vars: ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] },
-  { group: 'Payments', description: 'Paystack handles subscription checkout and renewal webhooks.', required: true, vars: ['PAYSTACK_SECRET_KEY', 'PAYSTACK_WEBHOOK_URL'] },
+  { group: 'Payments', description: 'PayHero handles M-Pesa subscription checkout (STK prompt), callbacks and renewal prompts.', required: true, vars: ['PAYHERO_API_USERNAME', 'PAYHERO_API_PASSWORD', 'PAYHERO_CHANNEL_ID', 'PAYHERO_CALLBACK_URL'] },
   { group: 'Transactional email', description: 'Sends invitations, contact and meeting notifications.', required: true, vars: ['RESEND_API_KEY'] },
   { group: 'Sales mailbox (SMTP)', description: 'Platform mailbox used for sales and demo replies.', required: false, vars: ['SALES_SMTP_HOST', 'SALES_SMTP_PORT', 'SALES_SMTP_USER', 'SALES_SMTP_PASSWORD'] },
   { group: 'SMS and WhatsApp', description: 'Bird delivers workspace SMS campaigns.', required: false, vars: ['BIRD_ACCESS_KEY', 'BIRD_WORKSPACE_ID', 'BIRD_CHANNEL_ID'] },
@@ -41,7 +41,7 @@ export async function GET() {
     currency: BILLING_CURRENCY,
     superAdmins: (admins.data ?? []).map((admin) => ({ user_id: admin.user_id, email: emailById.get(admin.user_id) ?? null, since: admin.created_at })),
     platform: {
-      paystackWebhook: process.env.PAYSTACK_WEBHOOK_URL ?? null,
+      payheroCallback: process.env.PAYHERO_CALLBACK_URL ?? null,
       environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'development',
       region: process.env.VERCEL_REGION ?? null,
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
