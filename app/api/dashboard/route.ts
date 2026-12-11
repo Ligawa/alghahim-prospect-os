@@ -4,6 +4,7 @@ import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { isUuid } from '@/lib/uuid'
 import { withProbabilityFallback } from '@/lib/lead-outcomes'
 import { loadSavedProspects } from '@/lib/saved-prospects'
+import { loadRecentActivity } from '@/lib/activity-events'
 
 function workspaceSlug(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
 
@@ -69,12 +70,11 @@ export async function GET() {
       merged.sort((a, b) => new Date(b.updated_at ?? 0).getTime() - new Date(a.updated_at ?? 0).getTime())
       return { data: merged.slice(0, 100), error: null }
     }
-    const [leads, savedRows, tasks, drafts, activity, members, scores, outcomes, contacts] = await Promise.all([
+    const [leads, savedRows, tasks, drafts, members, scores, outcomes, contacts] = await Promise.all([
       loadDiscoveredLeads(),
       getAllSavedProspects(supabase, user.id),
       supabase.from('tasks').select('id, title, description, status, priority, due_at, assigned_to, created_by, lead_id, workspace_id, task_type, started_at, completed_at, snoozed_until, outcome, metadata, created_at, updated_at').or(`workspace_id.eq.${workspaceId},assigned_to.eq.${user.id},created_by.eq.${user.id}`).order('due_at', { ascending: true }).limit(100),
       supabase.from('outreach_drafts').select('id, subject, body, status, lead_id, created_at, updated_at').order('updated_at', { ascending: false }).limit(50),
-      supabase.from('activity_events').select('id, event_type, details, created_at').order('created_at', { ascending: false }).limit(12),
       supabase.from('workspace_members').select('user_id, role, created_at').eq('workspace_id', workspaceId).order('created_at', { ascending: true }),
       supabase.from('lead_scores').select('lead_id, score, qualification, reasons, updated_at').eq('user_id', user.id).order('score', { ascending: false }).limit(100),
       // `lead_outcomes.probability` only exists once migration 202612110001
@@ -94,9 +94,20 @@ export async function GET() {
       // joins these rows to savedLeads by savedLeads[].id, not lead_id.
       supabase.from('contact_enrichment').select('lead_id, contact_name, job_title, email, phone, email_verified, source, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(500),
     ])
-    const error = [leads, tasks, drafts, activity, members, scores, outcomes, contacts].find((result) => result.error)?.error
+    const error = [leads, tasks, drafts, members, scores, outcomes, contacts].find((result) => result.error)?.error
     if (error) throw error
-    const { data: authUsers, error: authUsersError } = await createServiceClient().auth.admin.listUsers({ perPage: 1000 })
+    // Activity for the chart + Recent activity panel, scoped to this
+    // user's saved prospects and their own actions over the last 7
+    // Nairobi days. The previous query was unscoped (no user, workspace
+    // or lead filter, user client, limit 12): what it returned depended
+    // entirely on RLS, and the chart could never count more than the
+    // latest 12 events. See lib/activity-events.ts.
+    const service = createServiceClient()
+    const activity = await loadRecentActivity(service, {
+      userId: user.id,
+      savedLeadIds: savedRows.map((row) => row.lead_id),
+    })
+    const { data: authUsers, error: authUsersError } = await service.auth.admin.listUsers({ perPage: 1000 })
     if (authUsersError) throw authUsersError
     const memberDetails = (members.data ?? []).map((member) => {
       const authUser = authUsers.users.find((candidate) => candidate.id === member.user_id)
@@ -104,9 +115,9 @@ export async function GET() {
     })
     return NextResponse.json({
       workspace, focusUser,
-      leads: leads.data ?? [], savedLeads: savedRows, contacts: contacts.data ?? [], scores: scores.data ?? [], outcomes: outcomes.data ?? [], tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity: activity.data ?? [], members: memberDetails,
+      leads: leads.data ?? [], savedLeads: savedRows, contacts: contacts.data ?? [], scores: scores.data ?? [], outcomes: outcomes.data ?? [], tasks: tasks.data ?? [], drafts: drafts.data ?? [], activity, members: memberDetails,
       metrics: { businesses: leads.data?.length ?? 0, saved: savedRows.length, openTasks: (tasks.data ?? []).filter((task) => !['done', 'completed'].includes(task.status)).length, completedTasks: (tasks.data ?? []).filter((task) => ['done', 'completed'].includes(task.status)).length, completionRate: (tasks.data?.length ?? 0) ? Math.round(((tasks.data ?? []).filter((task) => ['done', 'completed'].includes(task.status)).length / (tasks.data?.length ?? 1)) * 100) : 0, overdueTasks: (tasks.data ?? []).filter((task) => task.due_at && new Date(task.due_at) < new Date() && !['done', 'completed'].includes(task.status)).length, unassignedTasks: (tasks.data ?? []).filter((task) => !task.assigned_to && !['done', 'completed'].includes(task.status)).length, prospectsWithoutNextStep: savedRows.filter((row) => !(tasks.data ?? []).some((task) => task.lead_id === row.lead_id && !['done', 'completed'].includes(task.status))).length, drafts: (drafts.data ?? []).filter((draft) => draft.status === 'draft').length },
-      reports: { taskTypes: Object.entries((tasks.data ?? []).reduce<Record<string, number>>((counts, task) => { const type = task.task_type || 'internal'; counts[type] = (counts[type] || 0) + 1; return counts }, {})), activityByType: Object.entries((activity.data ?? []).reduce<Record<string, number>>((counts, event) => { counts[event.event_type] = (counts[event.event_type] || 0) + 1; return counts }, {})), recentActivity: activity.data?.length ?? 0, outreachDrafts: drafts.data?.length ?? 0 },
+      reports: { taskTypes: Object.entries((tasks.data ?? []).reduce<Record<string, number>>((counts, task) => { const type = task.task_type || 'internal'; counts[type] = (counts[type] || 0) + 1; return counts }, {})), activityByType: Object.entries(activity.reduce<Record<string, number>>((counts, event) => { counts[event.event_type] = (counts[event.event_type] || 0) + 1; return counts }, {})), recentActivity: activity.length, outreachDrafts: drafts.data?.length ?? 0 },
     })
   } catch (error) {
     console.error('[v0] dashboard data failed', error)

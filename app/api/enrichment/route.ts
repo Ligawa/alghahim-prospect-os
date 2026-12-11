@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { buildContactEnrichmentRow, CONTACT_ENRICHMENT_SELECT, resolveSavedLeadRowId } from '@/lib/contact-enrichment'
+import { recordActivityEvent } from '@/lib/activity-events'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -85,6 +86,32 @@ export async function POST(request: Request) {
       : auth.service.from('contact_enrichment').insert(row)
     const { data, error } = await write.select(CONTACT_ENRICHMENT_SELECT).single()
     if (error) throw error
+    // Timeline event so the dashboard activity chart counts contact
+    // saves (it read activity_events, which this route never wrote).
+    // activity_events.lead_id is leads.id, so resolve it from the
+    // saved row — contact_enrichment.lead_id (saved_leads.id) would
+    // key the event to the wrong record. Best-effort: never fail a
+    // contact save that already succeeded.
+    try {
+      const { data: savedLead } = await auth.service
+        .from('saved_leads')
+        .select('lead_id, company')
+        .eq('id', savedLeadRowId)
+        .eq('user_id', user.id)
+        .maybeSingle()
+      if (savedLead?.lead_id) {
+        const contactName = typeof data.contact_name === 'string' ? data.contact_name.trim() : ''
+        await recordActivityEvent(auth.service, {
+          leadId: savedLead.lead_id,
+          eventType: existing ? 'contact_updated' : 'contact_saved',
+          summary: `${existing ? 'Updated' : 'Saved'} contact${contactName ? ` ${contactName}` : ''}${savedLead.company ? ` for ${savedLead.company}` : ''}.`,
+          actorId: user.id,
+          details: { source: row.source },
+        })
+      }
+    } catch (reason) {
+      console.error('[v0] contact activity recording failed', reason)
+    }
     return NextResponse.json({ contact: data })
   } catch (error) {
     const dbError = error as { code?: string; message?: string; details?: string; hint?: string }

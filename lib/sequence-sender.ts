@@ -38,6 +38,7 @@ import {
   substituteTemplateVariables,
 } from '@/lib/sequences'
 import { emitWorkflowEvent } from '@/lib/workflows'
+import { recordActivityEvent } from '@/lib/activity-events'
 
 type Service = ReturnType<typeof createServiceClient>
 
@@ -226,6 +227,16 @@ async function sendEmailStep(
       metadata: { step: enrollment.current_step, channel: 'email', sequence_id: enrollment.sequence_id, variant },
     })
     await recordEvent(supabase, enrollment, 'sent', variant, { step: enrollment.current_step, channel: 'email' })
+    // Timeline event: sequence sends previously wrote only
+    // sequence_events/email_events, so the dashboard activity chart
+    // (which reads activity_events) showed nothing on a sending day.
+    await recordActivityEvent(supabase, {
+      leadId: enrollment.lead_id,
+      eventType: 'sequence_email_sent',
+      summary: `Sequence email sent${lead?.company ? ` to ${lead.company}` : ''} (step ${enrollment.current_step}).`,
+      actorId: enrollment.user_id,
+      details: { sequence_id: enrollment.sequence_id, enrollment_id: enrollment.id, step: enrollment.current_step },
+    })
     return 'sent'
   } catch (sendError) {
     console.error('[sequence] email failed', sendError)
@@ -269,6 +280,15 @@ async function createStepTask(
     return 'failed'
   }
   await recordEvent(supabase, enrollment, 'task_created', variant, { step: enrollment.current_step, channel: step.step_type })
+  // Timeline event, same summary shape as a manually created task, so
+  // sequence task steps count on the dashboard activity chart.
+  await recordActivityEvent(supabase, {
+    leadId: enrollment.lead_id,
+    eventType: 'task_created',
+    summary: `Created task: ${title}`,
+    actorId: enrollment.user_id,
+    details: { sequence_id: enrollment.sequence_id, enrollment_id: enrollment.id, step: enrollment.current_step, task_type: step.step_type === 'call' ? 'call' : 'follow_up' },
+  })
   return 'sent'
 }
 

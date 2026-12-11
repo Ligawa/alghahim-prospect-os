@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
 import { isPlaceholderEmail } from '@/lib/email-utils'
+import { recordActivityEvent } from '@/lib/activity-events'
 
 const savedLeadColumns = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status'
 
@@ -146,7 +147,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    await supabase.from('activity_events').insert({ lead_id: lead.id, event_type: 'prospect_saved', details: { summary: `Saved ${lead.company} to the outreach pipeline.` } })
+    // Service client, not the user client, and failures are logged:
+    // the previous user-client insert ignored its error, so an RLS
+    // refusal (the failure mode proven live for contact_enrichment)
+    // silently left no timeline row for the dashboard activity chart.
+    await recordActivityEvent(createServiceClient(), {
+      leadId: lead.id,
+      eventType: 'prospect_saved',
+      summary: `Saved ${lead.company} to the outreach pipeline.`,
+      actorId: user.id,
+    })
     return NextResponse.json({ savedLead: data, alreadySaved: false })
   } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
