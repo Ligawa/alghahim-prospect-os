@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { recordAuditEvent } from '@/lib/audit'
 import { sendResendEmail } from '@/lib/resend'
+import { recordActivityEvent } from '@/lib/activity-events'
 import {
   LIVE_CHAT_OUTCOMES,
   chatAvailability,
@@ -115,10 +116,13 @@ export async function POST(request: Request) {
       .update({ status: 'closed', outcome, closed_at: nowIso })
       .eq('id', conversationId).eq('workspace_id', workspaceId)
     if (conversation.prospect_lead_id) {
-      await auth.service.from('activity_events').insert({
-        lead_id: conversation.prospect_lead_id,
-        event_type: 'live_chat_closed',
-        details: { summary: `Website chat closed (${outcome.replaceAll('_', ' ')}).`, source: 'live_chat', conversation_id: conversationId },
+      await recordActivityEvent(auth.service, {
+        leadId: conversation.prospect_lead_id,
+        workspaceId,
+        eventType: 'live_chat_closed',
+        summary: `Website chat closed (${outcome.replaceAll('_', ' ')}).`,
+        actorId: auth.user.id,
+        details: { source: 'live_chat', conversation_id: conversationId },
       })
     }
     return NextResponse.json({ ok: true })
@@ -139,9 +143,11 @@ export async function POST(request: Request) {
       if (match) {
         await auth.service.from('live_chat_conversations')
           .update({ prospect_lead_id: match.lead_id }).eq('id', conversationId).eq('workspace_id', workspaceId)
-        await auth.service.from('activity_events').insert({
-          lead_id: match.lead_id, event_type: 'live_chat_linked',
-          details: { summary: 'Website chat linked to this prospect by exact email match.', source: 'live_chat', conversation_id: conversationId },
+        await recordActivityEvent(auth.service, {
+          leadId: match.lead_id, workspaceId, eventType: 'live_chat_linked',
+          summary: 'Website chat linked to this prospect by exact email match.',
+          actorId: auth.user.id,
+          details: { source: 'live_chat', conversation_id: conversationId },
         })
         return NextResponse.json({ ok: true, leadId: match.lead_id, alreadyLinked: false })
       }
@@ -168,9 +174,11 @@ export async function POST(request: Request) {
     if (savedError) return NextResponse.json({ error: 'Prospect could not be saved.' }, { status: 500 })
     await auth.service.from('live_chat_conversations')
       .update({ prospect_lead_id: lead.id }).eq('id', conversationId).eq('workspace_id', workspaceId)
-    await auth.service.from('activity_events').insert({
-      lead_id: lead.id, event_type: 'live_chat_converted',
-      details: { summary: 'Prospect created from a website chat conversation.', source: 'live_chat', conversation_id: conversationId },
+    await recordActivityEvent(auth.service, {
+      leadId: lead.id, workspaceId, eventType: 'live_chat_converted',
+      summary: 'Prospect created from a website chat conversation.',
+      actorId: auth.user.id,
+      details: { source: 'live_chat', conversation_id: conversationId },
     })
     return NextResponse.json({ ok: true, leadId: lead.id, alreadyLinked: false })
   }

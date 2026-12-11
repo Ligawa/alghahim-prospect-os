@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { enrolmentFirstSendAt } from '@/lib/sequence-sender'
 import { splitEnrolments } from '@/lib/sequences'
-import { recordActivityEvents } from '@/lib/activity-events'
+import { activityWarning, recordActivityEvents } from '@/lib/activity-events'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -47,6 +47,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { data: existing } = await auth.service.from('sequence_enrollments').select('lead_id').eq('sequence_id', id)
     const { toEnrol, alreadyEnrolled } = splitEnrolments((existing ?? []).map((row) => row.lead_id as string), leadIds)
 
+    let activity: Awaited<ReturnType<typeof recordActivityEvents>> | undefined
     if (toEnrol.length) {
       const { error } = await auth.service.from('sequence_enrollments').insert(
         toEnrol.map((leadId) => ({
@@ -62,8 +63,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // Timeline events so enrolments count on the dashboard activity
       // chart (it reads activity_events; enrolments previously wrote
       // only sequence_enrollments). Best-effort, never fails enrolment.
-      await recordActivityEvents(auth.service, toEnrol.map((leadId) => ({
+      activity = await recordActivityEvents(auth.service, toEnrol.map((leadId) => ({
         leadId,
+        workspaceId,
         eventType: 'sequence_enrolled',
         summary: `Enrolled in sequence "${sequence.name}".`,
         actorId: auth.user.id,
@@ -76,6 +78,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       alreadyEnrolled: alreadyEnrolled.length,
       sequenceStatus: sequence.status,
       note: sequence.status !== 'active' ? 'The sequence is not active yet — activate it before any steps send.' : undefined,
+      activityWarning: activity ? activityWarning(activity) : undefined,
     }, { status: 201 })
   } catch (reason) {
     console.error('[sequences] failed to enrol prospects', reason)

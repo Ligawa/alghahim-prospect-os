@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { buildContactEnrichmentRow, CONTACT_ENRICHMENT_SELECT, resolveSavedLeadRowId } from '@/lib/contact-enrichment'
-import { recordActivityEvent } from '@/lib/activity-events'
+import { activityWarning, recordActivityEvent, type ActivityRecordResult } from '@/lib/activity-events'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -92,6 +92,7 @@ export async function POST(request: Request) {
     // saved row — contact_enrichment.lead_id (saved_leads.id) would
     // key the event to the wrong record. Best-effort: never fail a
     // contact save that already succeeded.
+    let activity: ActivityRecordResult | undefined
     try {
       const { data: savedLead } = await auth.service
         .from('saved_leads')
@@ -101,8 +102,10 @@ export async function POST(request: Request) {
         .maybeSingle()
       if (savedLead?.lead_id) {
         const contactName = typeof data.contact_name === 'string' ? data.contact_name.trim() : ''
-        await recordActivityEvent(auth.service, {
+        activity = await recordActivityEvent(auth.service, {
           leadId: savedLead.lead_id,
+          savedLeadRowId,
+          workspaceId,
           eventType: existing ? 'contact_updated' : 'contact_saved',
           summary: `${existing ? 'Updated' : 'Saved'} contact${contactName ? ` ${contactName}` : ''}${savedLead.company ? ` for ${savedLead.company}` : ''}.`,
           actorId: user.id,
@@ -112,7 +115,7 @@ export async function POST(request: Request) {
     } catch (reason) {
       console.error('[v0] contact activity recording failed', reason)
     }
-    return NextResponse.json({ contact: data })
+    return NextResponse.json({ contact: data, activityWarning: activity ? activityWarning(activity) : undefined })
   } catch (error) {
     const dbError = error as { code?: string; message?: string; details?: string; hint?: string }
     console.error('[v0] contact enrichment failed', {

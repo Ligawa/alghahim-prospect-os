@@ -72,6 +72,7 @@ describe('recordActivityEvent(s)', () => {
         lead_id: 'lead-1',
         event_type: 'contact_saved',
         details: { source: 'manual', summary: 'Saved contact Amina for Acme Ltd.', actor_id: 'user-1' },
+        created_at: expect.any(String),
       }],
     }])
   })
@@ -95,7 +96,7 @@ describe('recordActivityEvent(s)', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(recordActivityEvent(failing, {
       leadId: 'lead-1', eventType: 'task_created', summary: 'Created task: Call',
-    })).resolves.toBeUndefined()
+    })).resolves.toMatchObject({ recorded: false })
     expect(logged).toHaveBeenCalled()
     logged.mockRestore()
   })

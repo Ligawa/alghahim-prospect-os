@@ -128,7 +128,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
     () => summarizeDashboardWidgets(data?.savedLeads ?? [], data?.outcomes ?? []),
     [data?.savedLeads, data?.outcomes],
   )
-  const { records, byStage, activeDeals, wonDeals, lostDeals, valuedDeals, newProspects, pipelineValue, wonValue, topIndustries } = widgets
+  const { records, byStage, activeDeals, topOpportunities, wonDeals, lostDeals, valuedDeals, newProspects, pipelineValue, wonValue, topIndustries } = widgets
   const closedCount = wonDeals.length + lostDeals.length
   const winRate = closedCount ? Math.round((wonDeals.length / closedCount) * 100) : 0
   const averageDeal = valuedDeals.length
@@ -318,7 +318,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       </Panel>
 
       <Panel title="Opportunity value by stage">
-        {valuedDeals.length ? <div className="flex h-40 items-end gap-2 border-b border-border px-1 pb-1">
+        {records.length ? <div className="flex h-40 items-end gap-2 border-b border-border px-1 pb-1">
           {byStage.map((stage) => {
             const max = Math.max(...byStage.map((item) => item.value), 1)
             const height = stage.value > 0 ? Math.max((stage.value / max) * 100, 8) : 3
@@ -328,7 +328,15 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
               <span className="w-full truncate text-center text-[10px] text-muted-foreground">{stage.label}</span>
             </div>
           })}
-        </div> : <EmptyState text={records.length ? `${records.length} opportunities, none with a deal value set yet. Add values on the pipeline to see stage totals.` : 'Save a prospect and add a deal value to see stage totals.'} />}
+        </div> : <EmptyState text="Save a prospect to see opportunity counts and values by stage." />}
+        {records.length > 0 && <div className="mt-3 space-y-1.5">
+          {byStage.map((stage) => <div key={stage.id} className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground"><span className="size-2 rounded-sm" style={{ backgroundColor: stage.color }} />{stage.label}</span>
+            <span className="text-muted-foreground">{stage.count} opportunit{stage.count === 1 ? 'y' : 'ies'}</span>
+            <span className="font-medium">{money(stage.value)}</span>
+          </div>)}
+          {!valuedDeals.length && <p className="border-t border-border pt-2 text-[11px] text-muted-foreground">No deal values set yet — add values on the pipeline and stage totals will appear here.</p>}
+        </div>}
       </Panel>
 
       <Panel title="Closed deal conversion">
@@ -394,7 +402,11 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       </Panel>
     </div>
 
-    {crmEnabled && <div className="grid gap-3 lg:grid-cols-2">
+    {crmEnabled && <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+      <Panel title="Top opportunities" action={<span className="text-xs text-muted-foreground">{activeDeals.length} open</span>}>
+        <DealTable records={topOpportunities.slice(0, 4)} empty="No open opportunities yet — save a prospect to start your pipeline." onOpenProspect={onOpenProspect} />
+        {activeDeals.length > 0 && !valuedDeals.length && <p className="pt-2 text-[11px] text-muted-foreground">No deal values set yet, so these are ordered by most recent activity. Add values on the pipeline to rank by value.</p>}
+      </Panel>
       <Panel title="Top won opportunities" action={<span className="text-xs text-muted-foreground">{wonDeals.length} won</span>}>
         <DealTable records={wonDeals.slice(0, 4)} empty={`No won deals yet — ${activeDeals.length} opportunities still open.`} onOpenProspect={onOpenProspect} />
       </Panel>

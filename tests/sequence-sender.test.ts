@@ -195,6 +195,7 @@ describe('processDueSequenceSteps failure handling (11 Dec 2026 audit)', () => {
         sequence_id: 'seq-1', enrollment_id: 'enroll-1', step: 1, task_type: 'follow_up',
         summary: 'Created task: TEST task', actor_id: 'user-1',
       },
+      created_at: expect.any(String),
     }])
   })
 
@@ -222,6 +223,7 @@ describe('processDueSequenceSteps failure handling (11 Dec 2026 audit)', () => {
         sequence_id: 'seq-1', enrollment_id: 'enroll-1', step: 1,
         summary: 'Sequence email sent to TEST (step 1).', actor_id: 'user-1',
       },
+      created_at: expect.any(String),
     }])
   })
 })

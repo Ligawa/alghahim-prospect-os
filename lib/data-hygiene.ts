@@ -16,6 +16,7 @@
  *   not a re-verification claim.
  */
 
+import { recordActivityEvent } from '@/lib/activity-events'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { SavedProspectRow } from '@/lib/saved-prospects'
 
@@ -315,14 +316,13 @@ export async function mergeProspects(
     { onConflict: 'lead_id,user_id' },
   )
 
-  await supabase.from('activity_events').insert({
-    lead_id: keeperLeadId,
-    event_type: 'duplicate_merged',
-    details: {
-      summary: `Merged duplicate "${other.company ?? otherLeadId}" into this record. The duplicate is archived (not deleted) and can be restored from Data hygiene.`,
-      archived_lead_id: otherLeadId,
-      actor_id: userId,
-    },
+  await recordActivityEvent(supabase, {
+    leadId: keeperLeadId,
+    workspaceId,
+    eventType: 'duplicate_merged',
+    summary: `Merged duplicate "${other.company ?? otherLeadId}" into this record. The duplicate is archived (not deleted) and can be restored from Data hygiene.`,
+    actorId: userId,
+    details: { archived_lead_id: otherLeadId },
   })
 
   return {
@@ -352,10 +352,11 @@ export async function restoreProspect(
     .eq('lead_id', input.leadId)
   if (error) throw new HygieneError('The prospect could not be restored.', 500)
   await supabase.from('triage_archive').delete().eq('user_id', input.userId).eq('lead_id', input.leadId)
-  await supabase.from('activity_events').insert({
-    lead_id: input.leadId,
-    event_type: 'prospect_restored',
-    details: { summary: 'Restored from archive (was merged as a duplicate). Tasks and timeline moved at merge time stay with the keeper.', actor_id: input.userId },
+  await recordActivityEvent(supabase, {
+    leadId: input.leadId,
+    eventType: 'prospect_restored',
+    summary: 'Restored from archive (was merged as a duplicate). Tasks and timeline moved at merge time stay with the keeper.',
+    actorId: input.userId,
   })
   return { restored: true }
 }

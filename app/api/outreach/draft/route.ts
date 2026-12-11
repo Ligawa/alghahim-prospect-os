@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword } from '@/lib/smtp-crypto'
+import { recordActivityEvent } from '@/lib/activity-events'
 
 export async function POST(request: Request) {
   try {
@@ -23,8 +24,7 @@ export async function POST(request: Request) {
     if (!recipient) return NextResponse.json({ error: 'No prospect email address was found. Add a verified email before drafting an automated message.' }, { status: 400 })
     const { data, error } = await supabase.from('outreach_drafts').insert({ user_id: user.id, lead_id: leadId, subject, body: draftBody, ai_model: model ?? null, status: 'draft' }).select('id, subject, body, status, lead_id').single()
     if (error) throw error
-    const { error: activityError } = await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_draft_created', details: { summary: `Created outreach draft: ${subject}`, actor_id: user.id } })
-    if (activityError) console.error('[v0] outreach activity recording failed', activityError)
+    await recordActivityEvent(createServiceClient(), { leadId, workspaceId: workspaceId ?? null, eventType: 'outreach_draft_created', summary: `Created outreach draft: ${subject}`, actorId: user.id })
     const service = createServiceClient()
     const { data: smtp } = await service.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', membership?.workspace_id ?? '').maybeSingle()
     if (!smtp) return NextResponse.json({ draft: data, email: { status: 'queued', message: 'Draft saved. Configure workspace SMTP to send automatically.' } })
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
       await transporter.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: recipient, subject, text: draftBody })
       await supabase.from('outreach_drafts').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('id', data.id)
-      await supabase.from('activity_events').insert({ lead_id: leadId, event_type: 'outreach_sent', details: { summary: `Automated outreach sent to ${recipient}`, subject, actor_id: user.id } })
+      await recordActivityEvent(service, { leadId, workspaceId: workspaceId ?? null, eventType: 'outreach_sent', summary: `Automated outreach sent to ${recipient}`, actorId: user.id, details: { subject } })
       return NextResponse.json({ draft: { ...data, status: 'sent' }, email: { status: 'sent', recipient } })
     } catch (sendError) {
       console.error('[v0] automated outreach send failed', sendError)
