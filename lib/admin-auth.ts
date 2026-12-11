@@ -1,13 +1,9 @@
 import { NextResponse } from 'next/server'
 import type { User } from '@supabase/supabase-js'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { isAdminEmail } from '@/lib/admin-identity'
 
-/** The one account allowed into the admin console (Wilson, 11 Dec 2026). */
-export const ADMIN_EMAIL = 'info@alghahim.co.ke'
-
-export function isAdminEmail(email: string | null | undefined): boolean {
-  return (email ?? '').trim().toLowerCase() === ADMIN_EMAIL
-}
+export { ADMIN_EMAIL, isAdminEmail } from '@/lib/admin-identity'
 
 /**
  * Admin access (Wilson, 11 Dec 2026): info@alghahim.co.ke is the owner /
