@@ -26,7 +26,6 @@ import { DocumentsWorkspace } from '@/components/documents-workspace'
 import { EmailIntegrationWorkspace } from '@/components/email-integration-workspace'
 import { ActivityFeed } from '@/components/activity-feed'
 import { ContactDirectory } from '@/components/contact-directory'
-import { AccountConnections } from '@/components/account-connections'
 import { CompanyDirectory } from '@/components/company-directory'
 import { SupportWorkspace } from '@/components/support-workspace'
 import { CrmAutomations } from '@/components/crm-automations'
@@ -515,7 +514,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {crmEnabled && active === 'Forms' && <FormsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
             {crmEnabled && active === 'Live chat' && <LiveChatInbox workspaceId={workspace?.id ?? data?.workspace?.id ?? null} />}
             {crmEnabled && active === 'Data hygiene' && <DataHygieneWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onOpenProspect={(leadId) => openProspect(leadId, 'Data hygiene')} />}
-            {active === 'Calendar' && <div className="space-y-5"><AccountConnections workspaceId={workspace?.id ?? data?.workspace?.id ?? null} area="calendar" /><CalendarWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} tasks={data?.tasks ?? []} outcomes={data?.outcomes ?? []} contacts={data?.savedLeads ?? []} /></div>}
+            {active === 'Calendar' && <div className="space-y-5"><CalendarWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} tasks={data?.tasks ?? []} outcomes={data?.outcomes ?? []} contacts={data?.savedLeads ?? []} /></div>}
             {(active === 'Email' || active === 'Email integration') && <EmailIntegrationWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onNotice={setNotice} onError={setError} />}
             {active === 'Documents' && <DocumentsWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} userId={account?.userId} role={account?.role} />}
             {active === 'Briefings' && <BriefingWorkspace workspace={workspace} onWorkspace={setWorkspace} onGenerate={generateBriefing} briefing={briefing} loading={briefingLoading} />}

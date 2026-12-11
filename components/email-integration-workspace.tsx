@@ -2,7 +2,6 @@
 
 import { MailCheck } from 'lucide-react'
 import { SmtpSettings } from '@/components/smtp-settings'
-import { AccountConnections } from '@/components/account-connections'
 
 export function EmailIntegrationWorkspace({ workspaceId, onNotice, onError }: {
   workspaceId: string | null
@@ -21,9 +20,8 @@ export function EmailIntegrationWorkspace({ workspaceId, onNotice, onError }: {
     <div>
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Connected tools</p>
       <h2 className="mt-1 text-2xl font-semibold tracking-tight">Email integration</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Connect your personal Google account, or configure workspace SMTP delivery.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Configure workspace SMTP delivery for sending email.</p>
     </div>
-    <AccountConnections workspaceId={workspaceId} area="email" />
     <SmtpSettings workspaceId={workspaceId} onNotice={onNotice} onError={onError} />
   </div>
 }

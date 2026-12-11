@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   GOOGLE_USER_SCOPES, calendarEventPayload, driveListUrl, gmailRawMessage, googleAuthUrl,
@@ -158,10 +158,20 @@ describe('booking conflict check', () => {
     for (const file of [
       'lib/google-integration.ts', 'lib/gmail-reply-detection.ts', 'lib/integration-server.ts',
       'app/api/integrations/google/callback/route.ts', 'app/api/integrations/google/gmail/send/route.ts',
-      'components/google-integration.tsx',
     ]) {
       const source = readFileSync(file, 'utf8')
       for (const scope of restricted) expect(source, file).not.toContain(scope)
     }
+  })
+
+  it('Google connect UI removed (Wilson 11 Dec: not verified); backend dormant, iCal remains', () => {
+    expect(existsSync('components/google-integration.tsx')).toBe(false)
+    expect(existsSync('components/account-connections.tsx')).toBe(false)
+    for (const file of ['components/workspace-settings.tsx','components/email-integration-workspace.tsx','components/documents-workspace.tsx','components/calendar-integrations.tsx','components/media-manager.tsx']) {
+      const source = readFileSync(file, 'utf8')
+      expect(source, file).not.toMatch(/Connect Google|Google Drive|Gmail|integrations\/google\/connect/)
+    }
+    expect(readFileSync('components/calendar-integrations.tsx','utf8')).toContain('iCalendar feeds')
+    expect(existsSync('app/api/integrations/google/callback/route.ts')).toBe(true)
   })
 })
