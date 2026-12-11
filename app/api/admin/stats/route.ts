@@ -5,6 +5,7 @@ import { BILLING_CONFIG, addDays } from '@/lib/billing-plans'
 import { payHeroBillingEnabled } from '@/lib/payhero-billing'
 import { planBreakdownKey, resolveSubscription } from '@/lib/entitlements'
 import { getPayHeroConfig, getServiceWalletBalance, payHeroConfigured } from '@/lib/payhero'
+import { mirroredCampaignCount } from '@/lib/campaign-sequence-reconcile'
 
 const DAY = 86_400_000
 
@@ -30,7 +31,13 @@ export async function GET() {
     service.from('workspace_audit_events').select('id, workspace_id, actor_id, event_type, metadata, created_at').order('created_at', { ascending: false }).limit(8),
     count('leads'),
     count('saved_leads'),
-    count('campaigns'),
+    // Mirrored count: Campaigns lists every sequence too, so counting
+    // only the campaigns table under-reported (Admin 2 vs Campaigns 3).
+    Promise.all([
+      service.from('campaigns').select('name, workspace_id, status'),
+      service.from('sequences').select('id, name, workspace_id, status'),
+    ]).then(([campaignRows, sequenceRows]) =>
+      mirroredCampaignCount(campaignRows.data ?? [], sequenceRows.data ?? [])),
     count('email_events', (query) => query.gte('created_at', since30)),
     count('sms_messages', (query) => query.gte('created_at', monthStart)),
     count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed').neq('status', 'cancelled')),

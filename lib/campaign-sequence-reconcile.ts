@@ -101,3 +101,52 @@ export function reconcileCampaigns<T extends {
   }
   return reconciled
 }
+
+/**
+ * Count of campaigns as users see them in the mirrored Campaigns view:
+ * every campaign row plus every sequence without a same-named campaign
+ * row. Admin metrics counted only the raw campaigns table, so Admin
+ * showed 2 while Campaigns listed 3 (11 Dec 2026 live verify).
+ */
+export function mirroredCampaignCount(
+  campaigns: { name: string; workspace_id?: string | null; status?: string }[],
+  sequences: { id: string; name: string; workspace_id?: string | null; status?: string }[],
+): number {
+  return reconcileCampaigns(
+    campaigns.map((campaign) => ({
+      name: campaign.name,
+      workspace_id: campaign.workspace_id ?? null,
+      status: campaign.status ?? 'draft',
+      campaign_steps: [],
+      campaign_enrollments: [],
+    })),
+    sequences.map((sequence) => ({
+      id: sequence.id,
+      name: sequence.name,
+      workspace_id: sequence.workspace_id ?? null,
+      status: sequence.status ?? 'draft',
+      enrolled: 0,
+      sent: 0,
+      steps: 0,
+    })),
+  ).length
+}
+
+/** Mirrored campaign counts grouped by workspace, for Admin lists. */
+export function mirroredCampaignCountsByWorkspace(
+  campaigns: { name: string; workspace_id?: string | null; status?: string }[],
+  sequences: { id: string; name: string; workspace_id?: string | null; status?: string }[],
+): Record<string, number> {
+  const workspaceIds = new Set<string>()
+  for (const row of [...campaigns, ...sequences]) {
+    if (row.workspace_id) workspaceIds.add(row.workspace_id)
+  }
+  const counts: Record<string, number> = {}
+  for (const workspaceId of workspaceIds) {
+    counts[workspaceId] = mirroredCampaignCount(
+      campaigns.filter((campaign) => campaign.workspace_id === workspaceId),
+      sequences.filter((sequence) => sequence.workspace_id === workspaceId),
+    )
+  }
+  return counts
+}

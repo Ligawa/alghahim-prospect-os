@@ -2,24 +2,26 @@ import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { resolveSubscription } from '@/lib/entitlements'
 import { seatCount } from '@/lib/admin-workspace-stats'
+import { mirroredCampaignCountsByWorkspace } from '@/lib/campaign-sequence-reconcile'
 
 export async function GET() {
   const auth = await requireAdminApi()
   if ('error' in auth) return auth.error
   const { service } = auth
 
-  const [workspaces, subscriptions, members, campaigns, users] = await Promise.all([
+  const [workspaces, subscriptions, members, campaigns, sequences, users] = await Promise.all([
     service.from('workspaces').select('id, name, company_name, created_by, created_at, updated_at').order('created_at', { ascending: false }),
     service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end, paystack_subscription_code'),
     service.from('workspace_members').select('workspace_id'),
-    service.from('campaigns').select('workspace_id'),
+    service.from('campaigns').select('name, workspace_id, status'),
+    service.from('sequences').select('id, name, workspace_id, status'),
     listAllAuthUsers(service),
   ])
   if (workspaces.error) return NextResponse.json({ error: workspaces.error.message }, { status: 500 })
 
   const tally = (rows: { workspace_id: string | null }[] | null) => (rows ?? []).reduce<Record<string, number>>((acc, row) => { if (row.workspace_id) acc[row.workspace_id] = (acc[row.workspace_id] ?? 0) + 1; return acc }, {})
   const memberCounts = tally(members.data)
-  const campaignCounts = tally(campaigns.data)
+  const campaignCounts = mirroredCampaignCountsByWorkspace(campaigns.data ?? [], sequences.data ?? [])
   const subById = new Map((subscriptions.data ?? []).map((sub) => [sub.workspace_id, sub]))
   const userById = new Map(users.map((user) => [user.id, user]))
   const now = Date.now()
