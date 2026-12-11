@@ -53,7 +53,7 @@ describe('annual billing and workspace manager roles', () => {
   it('annual is 10x the 30-day price', () => {
     expect(planPriceFor('starter', { period: 'annual' }).amount).toBe(PLANS.starter.monthlyPrice * 10)
     expect(planPriceFor('starter', { period: 'monthly' }).amount).toBe(PLANS.starter.monthlyPrice)
-    expect(planPriceFor('starter', { founding: true, period: 'annual' }).amount).toBe(11992)
+    expect(planPriceFor('starter', { founding: true, period: 'annual' }).amount).toBe(11990) // founding 1,199 x 10, matches displayed annual price
   })
   it('owner/admin role variants can manage billing', () => {
     for (const role of ['owner', 'admin', 'workspace_owner', 'workspace_admin', ' Owner ']) expect(canManageWorkspace(role)).toBe(true)

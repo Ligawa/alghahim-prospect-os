@@ -31,7 +31,8 @@ export async function GET() {
 
   const subs = subscriptions.data ?? []
   const planPrices = Object.fromEntries(Object.keys(ENTITLEMENTS).map((key) => [key, key === 'free' ? 0 : PLANS[key as keyof typeof PLANS].monthlyPrice]))
-  const active = subs.filter((sub) => ['active', 'attention', 'non-renewing', 'trial', 'grace', 'past_due'].includes(sub.status) && sub.plan !== 'free')
+  const active = subs.filter((sub) => ['active', 'attention', 'non-renewing'].includes(sub.status) && sub.plan !== 'free')
+  const trialSubs = subs.filter((sub) => sub.status === 'trial' && sub.plan !== 'free')
 
   const payHeroConfig = getPayHeroConfig()
   let wallet: { availableBalance: number; currency: string; lowFloat: boolean; thresholdKes: number } | null = null
@@ -54,6 +55,7 @@ export async function GET() {
       failed: rows.filter((row) => ['failed', 'abandoned', 'init_failed'].includes(row.status)).length,
       pending: rows.filter((row) => row.status === 'pending').length,
       activeSubscriptions: active.length,
+      trialSubscriptions: trialSubs.length,
       manualSubscriptions: active.filter((sub) => sub.last_reference?.startsWith('manual-')).length,
       atRisk: subs.filter((sub) => sub.status === 'attention' || sub.status === 'non-renewing').length,
       planPrices,

@@ -10,6 +10,32 @@ type Inquiry = { id: string; name: string; email: string; company: string | null
 
 const TYPE_LABELS: Record<string, string> = { product_demo: 'Product demo', phone_call: 'Phone call', onboarding_session: 'Onboarding session', support_session: 'Support session' }
 
+const HIDDEN_FIELDS = new Set(['id', 'form_id', 'workspace_id', 'prospect_lead_id'])
+
+export function humaniseField(key: string) {
+  return key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^\w/, (letter) => letter.toUpperCase())
+}
+
+/** Flatten a form submission into displayable label/value rows (no raw JSON). */
+export function submissionFields(submission: Record<string, unknown>): [string, string][] {
+  const rows: [string, string][] = []
+  const push = (key: string, value: unknown) => {
+    if (value === null || value === undefined || value === '') return
+    if (Array.isArray(value)) { if (value.length) rows.push([humaniseField(key), value.map(String).join(', ')]); return }
+    if (typeof value === 'object') { for (const [nestedKey, nested] of Object.entries(value as Record<string, unknown>)) push(nestedKey, nested); return }
+    rows.push([humaniseField(key), typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)])
+  }
+  const values = (submission.values && typeof submission.values === 'object' ? submission.values : {}) as Record<string, unknown>
+  for (const [key, value] of Object.entries(values)) push(key, value)
+  for (const [key, value] of Object.entries(submission)) {
+    if (key === 'values' || HIDDEN_FIELDS.has(key)) continue
+    if (key === 'visitor_email' && values.email) continue
+    if (key === 'created_at') { rows.push(['Submitted', fmtDate(String(value), true)]); continue }
+    push(key, value)
+  }
+  return rows
+}
+
 export function RequestsView() {
   const { data, error, isLoading, mutate } = useSWR<{ meetings: Meeting[]; inquiries: Inquiry[]; formSubmissions?: Record<string, unknown>[] }>('/api/admin/requests', fetcher)
   const [tab, setTab] = useState<'meetings' | 'inquiries' | 'forms'>('meetings')
@@ -76,12 +102,23 @@ export function RequestsView() {
        ) : tab === 'forms' ? (
         (data.formSubmissions ?? []).length === 0 ? <EmptyState>No site form submissions yet. Contact, demo and CRM form submissions land here.</EmptyState> : (
           <ul className="flex flex-col gap-3">
-            {(data.formSubmissions ?? []).map((submission, index) => (
-              <li key={String(submission.id ?? index)} className="rounded-xl border border-border px-4 py-3 text-sm">
-                <p className="font-medium">{String(submission.name ?? submission.email ?? 'Form submission')}</p>
-                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{JSON.stringify(submission, null, 2)}</p>
-              </li>
-            ))}
+            {(data.formSubmissions ?? []).map((submission, index) => {
+              const values = (submission.values && typeof submission.values === 'object' ? submission.values : {}) as Record<string, unknown>
+              const title = String(values.name ?? submission.visitor_email ?? values.email ?? 'Form submission')
+              return (
+                <li key={String(submission.id ?? index)} className="rounded-2xl border border-border bg-card p-4">
+                  <p className="font-semibold">{title}</p>
+                  <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                    {submissionFields(submission).map(([label, value]) => (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+                        <dd className="mt-0.5 break-words text-sm">{label === 'Source url' || label === 'Source URL' ? <a href={value} className="text-primary hover:underline" target="_blank" rel="noreferrer">{value}</a> : value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </li>
+              )
+            })}
           </ul>
         )
       ) : data.inquiries.length === 0 ? <EmptyState>No sales inquiries yet.</EmptyState> : (
