@@ -222,7 +222,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       const response = await fetch(`/api/sequences/${encodeURIComponent(selected.id)}/send`, { method: 'POST' })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Sequence could not be sent.')
-      setNotice(`Send run finished: ${body.processed ?? 0} due, ${body.sent ?? 0} sent, ${body.skipped ?? 0} skipped.${body.capReached ? ' Daily cap of 50 reached — the rest wait for tomorrow.' : ''}${body.outsideSendingHours ? ' Outside sending hours (weekdays 08:00–17:00 EAT) — nothing sent.' : ''}`)
+      setNotice(`Send run finished: ${body.processed ?? 0} due, ${body.sent ?? 0} sent, ${body.skipped ?? 0} skipped${body.failed ? `, ${body.failed} failed (not advanced — they will retry next run; check workspace SMTP settings)` : ''}.${body.capReached ? ' Daily cap of 50 reached — the rest wait for tomorrow.' : ''}${body.outsideSendingHours ? ' Outside sending hours (weekdays 08:00–17:00 EAT) — nothing sent.' : ''}`)
       await openSequence(selected.id)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sequence could not be sent.')

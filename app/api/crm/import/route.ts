@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
@@ -12,6 +12,7 @@ import {
   type ImportPreview,
   type NormalisedImportRow,
 } from '@/lib/import-dedupe'
+import { buildImportLeadRow, buildImportSavedLeadRow } from '@/lib/import-rows'
 import { normalizeCompanyName, normalizePhone } from '@/lib/search-utils'
 
 /**
@@ -31,11 +32,13 @@ import { normalizeCompanyName, normalizePhone } from '@/lib/search-utils'
  * DESIGN DECISION: imported rows have no Google place_id, so a stable
  * place_id is generated as `csv:` + sha256 hex of
  * (normalised company + '|' + city + '|' + normalised phone-or-email).
- * lead_id is a generated UUID for the row: the repo holds no DDL for
- * saved_leads, so the column type could not be confirmed — a UUID is valid
- * for both text and uuid columns. If the column has a foreign key to
- * leads(id), the import needs a leads row first; that is a live-verification
- * item (see the PR body). Re-importing the same file detects every row as
+ * Confirm upserts a `leads` row per imported business first
+ * (onConflict place_id, like places search) and copies the returned
+ * lead id into saved_leads. The original version invented a random
+ * UUID lead_id; that violated the saved_leads.lead_id → leads(id)
+ * foreign key and every confirmed import failed live on 11 Dec 2026
+ * ("Import stopped after 0 of 5 new rows were saved"). See
+ * lib/import-rows.ts. Re-importing the same file detects every row as
  * an exact duplicate via place_id.
  * Nothing is ever auto-deleted or auto-merged.
  */
@@ -220,31 +223,34 @@ export async function POST(request: Request) {
   let inserted = 0
   try {
     for (let start = 0; start < toInsert.length; start += INSERT_BATCH_SIZE) {
-      const batch = toInsert.slice(start, start + INSERT_BATCH_SIZE).map((row) => {
+      const rows = toInsert.slice(start, start + INSERT_BATCH_SIZE)
+      const nowIso = new Date().toISOString()
+      // saved_leads.lead_id references leads(id): upsert the leads rows
+      // first and copy their ids, exactly like prospect save does.
+      const leadRows = rows.map((row) => buildImportLeadRow(row, buildCsvPlaceId(row), nowIso))
+      const { data: leads, error: leadError } = await auth.service
+        .from('leads')
+        .upsert(leadRows, { onConflict: 'place_id' })
+        .select('id, place_id')
+      if (leadError) throw leadError
+      const leadIdByPlaceId = new Map((leads ?? []).map((lead) => [lead.place_id as string, lead.id as string]))
+      const batch = rows.map((row) => {
         const placeId = buildCsvPlaceId(row)
-        return {
-          user_id: auth.user.id,
-          lead_id: randomUUID(),
-          place_id: placeId,
-          company: row.company,
-          industry: row.category || 'Business',
-          location: [row.city, row.country].filter(Boolean).join(', ') || null,
-          website: row.website || null,
-          phone: row.phone || null,
-          emails: row.email ? [row.email] : [],
-          contact_links: row.social ? [row.social] : [],
-          rating: null,
-          reviews_count: 0,
-          maps_url: '',
-          status: 'new',
-        }
+        const leadId = leadIdByPlaceId.get(placeId)
+        if (!leadId) throw new Error(`Lead row was not created for imported business "${row.company}".`)
+        return buildImportSavedLeadRow(row, placeId, leadId, auth.user.id)
       })
-      const { error } = await auth.service.from('saved_leads').insert(batch)
+      const { error } = await auth.service
+        .from('saved_leads')
+        .upsert(batch, { onConflict: 'user_id,place_id' })
       if (error) throw error
       inserted += batch.length
     }
   } catch (reason) {
-    console.error('[crm-import] batch insert failed', reason)
+    const detail = reason && typeof reason === 'object'
+      ? { code: 'code' in reason ? String((reason as { code?: unknown }).code ?? '') : '', message: reason instanceof Error ? reason.message : String((reason as { message?: unknown }).message ?? '') }
+      : { code: '', message: String(reason) }
+    console.error('[crm-import] batch insert failed', detail)
     return NextResponse.json(
       {
         error: `Import stopped after ${inserted.toLocaleString()} of ${toInsert.length.toLocaleString()} new rows were saved. The remaining rows were not imported — review the file and try again.`,
