@@ -45,7 +45,7 @@ function isMissingColumn(error: { code?: string } | null): boolean {
 
 export async function loadSavedProspects(
   supabase: SupabaseClient,
-  userId: string,
+  userId: string | string[],
 ): Promise<{ rows: SavedProspectRow[]; archiveColumnsPresent: boolean }> {
   const pageSize = 1000
   for (const columns of [FULL_COLUMNS, BASE_COLUMNS]) {
@@ -55,7 +55,7 @@ export async function loadSavedProspects(
       const { data, error } = await supabase
         .from('saved_leads')
         .select(columns)
-        .eq('user_id', userId)
+        .in('user_id', Array.isArray(userId) ? userId : [userId])
         .order('updated_at', { ascending: false })
         .range(offset, offset + pageSize - 1)
       if (error) {

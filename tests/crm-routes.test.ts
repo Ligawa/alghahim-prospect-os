@@ -26,6 +26,8 @@ function tableQuery(result: unknown) {
     in: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn().mockResolvedValue({ data: result, error: null }),
   }
   builder.then = (resolve: (value: { data: unknown; error: null }) => void) =>

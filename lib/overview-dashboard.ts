@@ -13,16 +13,17 @@
  * day). Triage remaining mirrors the triage route (no next step and
  * not archived from triage, plus overdue tasks).
  *
- * Honest coverage (§3.6/§3.7): wherever counts are shown, coverage is
- * labelled — the 51,888-business dataset has email for 34.2% and a
- * named contact for 15.2%; the workspace's own saved-prospect coverage
- * is computed from its records and shown beside it.
+ * Honest coverage (§3.6/§3.7): dataset coverage is counted live from
+ * imported_businesses by the overview route and passed in (it was a
+ * hardcoded 51,888 / 34.2% / 15.2% constant until 12 Dec 2026, long
+ * after the dataset grew past it); null means the live count failed
+ * and the UI says so instead of showing a stale figure.
  */
 
 import { forecastDeals, forecastSummary, type ForecastDeal, type ForecastSummary } from '@/lib/deals'
 import { summarizePipeline, type StageSummary } from '@/lib/report-utils'
 
-export const DATASET_COVERAGE = { businesses: 51888, emailPercent: 34.2, namedContactPercent: 15.2 } as const
+export type DatasetCoverage = { businesses: number; emailPercent: number; namedContactPercent: number }
 
 export type OverviewSavedProspect = {
   id: string
@@ -50,6 +51,8 @@ export type OverviewInput = {
   /** contact_enrichment rows; lead_id is the saved_leads row id (PR #40). */
   contacts: { lead_id: string; contact_name?: string | null; email?: string | null }[]
   triageArchivedLeadIds: string[]
+  /** Live imported_businesses counts from the route; null if unavailable. */
+  datasetCoverage?: DatasetCoverage | null
   now?: Date
 }
 
@@ -67,7 +70,7 @@ export type Overview = {
   newProspectsThisWeek: number
   triageRemaining: { noNextStep: number; overdueTasks: number; total: number }
   coverage: {
-    dataset: typeof DATASET_COVERAGE
+    dataset: DatasetCoverage | null
     savedWithEmailPercent: number
     savedWithNamedContactPercent: number
   }
@@ -138,7 +141,7 @@ export function buildOverview(input: OverviewInput): Overview {
     newProspectsThisWeek,
     triageRemaining: { noNextStep, overdueTasks: tasksOverdue, total: noNextStep + tasksOverdue },
     coverage: {
-      dataset: DATASET_COVERAGE,
+      dataset: input.datasetCoverage ?? null,
       savedWithEmailPercent: percent(withEmail),
       savedWithNamedContactPercent: percent(withNamed),
     },

@@ -34,7 +34,7 @@ const contacts = [
 ]
 
 function overview() {
-  return buildOverview({ saved, outcomes, tasks, outreachEvents, contacts, triageArchivedLeadIds: [], now })
+  return buildOverview({ saved, outcomes, tasks, outreachEvents, contacts, triageArchivedLeadIds: [], datasetCoverage: { businesses: 153799, emailPercent: 12.3, namedContactPercent: 4.5 }, now })
 }
 
 describe('overview dashboard agreement (§3.6: dashboard wrong if it disagrees)', () => {
@@ -69,9 +69,11 @@ describe('overview dashboard agreement (§3.6: dashboard wrong if it disagrees)'
     expect(result.triageRemaining.total).toBe(2)
   })
 
-  it('coverage is labelled honestly: dataset constants plus saved-prospect coverage', () => {
+  it('coverage is labelled honestly: live dataset counts passed in, never hardcoded', () => {
     const result = overview()
-    expect(result.coverage.dataset).toEqual({ businesses: 51888, emailPercent: 34.2, namedContactPercent: 15.2 })
+    expect(result.coverage.dataset).toEqual({ businesses: 153799, emailPercent: 12.3, namedContactPercent: 4.5 })
+    const unavailable = buildOverview({ saved, outcomes, tasks, outreachEvents, contacts, triageArchivedLeadIds: [], now })
+    expect(unavailable.coverage.dataset).toBeNull()
     expect(result.coverage.savedWithEmailPercent).toBe(66.7)
     expect(result.coverage.savedWithNamedContactPercent).toBe(33.3)
   })

@@ -22,17 +22,27 @@ export async function GET(request: Request) {
 
   const rawRange = Number(new URL(request.url).searchParams.get('range') ?? '30')
   const range = [7, 30, 90].includes(rawRange) ? rawRange : 30
-  const [ticketsResult, activitiesResult, rulesResult] = await Promise.all([
-    auth.service.from('crm_tickets').select('id, status, priority, created_at, updated_at').eq('workspace_id', workspaceId),
-    auth.service.from('crm_activities').select('event_type, occurred_at').eq('workspace_id', workspaceId).gte('occurred_at', new Date(Date.now() - range * 86400000).toISOString()).limit(1000),
-    auth.service.from('crm_automation_rules').select('id, enabled').eq('workspace_id', workspaceId),
-  ])
-  const queryError = ticketsResult.error ?? activitiesResult.error ?? rulesResult.error
-  if (queryError) return setupError(queryError)
-
-  const ticketRows = ticketsResult.data ?? []
-  const activityRows = activitiesResult.data ?? []
-  const ruleRows = rulesResult.data ?? []
+  // Page past PostgREST's 1,000-row cap so counts tally with the tables.
+  const fetchAll = async (query: () => any) => {
+    const rows: any[] = []
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await query().range(from, from + 999)
+      if (error) throw error
+      rows.push(...(data ?? []))
+      if (!data || data.length < 1000) break
+    }
+    return rows
+  }
+  let ticketRows: any[], activityRows: any[], ruleRows: any[]
+  try {
+    ;[ticketRows, activityRows, ruleRows] = await Promise.all([
+      fetchAll(() => auth.service.from('crm_tickets').select('id, status, priority, created_at, updated_at').eq('workspace_id', workspaceId).order('id')),
+      fetchAll(() => auth.service.from('crm_activities').select('event_type, occurred_at').eq('workspace_id', workspaceId).gte('occurred_at', new Date(Date.now() - range * 86400000).toISOString()).order('occurred_at', { ascending: false })),
+      fetchAll(() => auth.service.from('crm_automation_rules').select('id, enabled').eq('workspace_id', workspaceId).order('id')),
+    ])
+  } catch (queryError) {
+    return setupError(queryError as { code?: string })
+  }
   const countBy = <T, K extends keyof T>(rows: T[], key: K) =>
     rows.reduce<Record<string, number>>((counts, row) => {
       const value = String(row[key] ?? 'unknown')
