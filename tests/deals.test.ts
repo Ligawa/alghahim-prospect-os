@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forecastDeals, forecastSummary, hasDealValue, probabilityFor, weightedValue } from '@/lib/deals'
+import { DEAL_STAGES, forecastDeals, forecastSummary, hasDealValue, normalizeDealStage, probabilityFor, weightedValue } from '@/lib/deals'
 
 describe('probabilityFor', () => {
   it('uses the plan defaults per stage', () => {
@@ -137,5 +137,20 @@ describe('forecastSummary', () => {
     ], now)
     const proposal = summary.perStage.find((stage) => stage.stage === 'proposal')
     expect(proposal).toEqual({ stage: 'proposal', count: 2, totalValue: 100_000, weightedValue: 60_000 })
+  })
+})
+
+describe('normalizeDealStage', () => {
+  it('accepts every canonical stage', () => {
+    for (const stage of DEAL_STAGES) expect(normalizeDealStage(stage)).toBe(stage)
+  })
+  it('maps negotiations and labels to negotiation', () => {
+    expect(normalizeDealStage('negotiations')).toBe('negotiation')
+    expect(normalizeDealStage('Negotiation')).toBe('negotiation')
+    expect(normalizeDealStage(' closed won ')).toBe('won')
+  })
+  it('rejects unknown stages', () => {
+    expect(normalizeDealStage('mystery')).toBeNull()
+    expect(normalizeDealStage(null)).toBeNull()
   })
 })

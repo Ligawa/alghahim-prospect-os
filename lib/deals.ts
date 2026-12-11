@@ -35,6 +35,23 @@ export function isDealStage(value: string): value is DealStage {
   return (DEAL_STAGES as readonly string[]).includes(value)
 }
 
+const STAGE_ALIASES: Record<string, DealStage> = {
+  negotiations: 'negotiation',
+  negotiating: 'negotiation',
+  closed_won: 'won',
+  closedwon: 'won',
+  closed_lost: 'lost',
+  closedlost: 'lost',
+}
+
+/** Canonical pipeline stage, or null. Accepts labels/aliases users type. */
+export function normalizeDealStage(value: unknown): DealStage | null {
+  if (typeof value !== 'string') return null
+  const key = value.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (isDealStage(key)) return key
+  return STAGE_ALIASES[key] ?? null
+}
+
 /** Effective probability: the per-deal override when set, else the stage default. */
 export function probabilityFor(stage: string, override?: number | null): number {
   if (override !== null && override !== undefined && Number.isFinite(override)) {
