@@ -20,6 +20,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { recordActivityEvent } from '@/lib/activity-events'
 import { emitFormSubmitted } from '@/lib/workflows'
 import { linkOrCreateProspect, normaliseEmail } from '@/lib/prospect-linking'
 import { todayInNairobi } from '@/lib/meetings'
@@ -270,16 +271,12 @@ export async function recordSubmission(
     prospectLeadId = linked.leadId
     prospectCreated = linked.created
     await service.from('form_submissions').update({ prospect_lead_id: prospectLeadId }).eq('id', submissionId)
-    await service.from('activity_events').insert({
-      lead_id: prospectLeadId,
-      event_type: 'form_submitted',
-      details: {
-        summary: `Submitted form "${form.name}" on ${todayInNairobi()} (self-reported, consent given).`,
-        form_id: form.id,
-        submission_id: submissionId,
-        source: 'form',
-        actor_id: form.owner_id,
-      },
+    await recordActivityEvent(service, {
+      leadId: prospectLeadId,
+      eventType: 'form_submitted',
+      summary: `Submitted form "${form.name}" on ${todayInNairobi()} (self-reported, consent given).`,
+      actorId: form.owner_id,
+      details: { form_id: form.id, submission_id: submissionId, source: 'form' },
     })
   } catch (reason) {
     console.error('[forms] prospect linking failed', reason)

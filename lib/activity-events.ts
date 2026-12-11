@@ -19,9 +19,18 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  * service client for this table; new writers must do the same, after
  * the caller's own authorisation checks.
  *
- * Conventions (matching every existing writer):
- * - `lead_id` is `leads.id` — NOT `saved_leads.id` (that is only
- *   `contact_enrichment.lead_id`) and NOT a place id.
+ * Conventions:
+ * - Callers pass `lead_id` as `leads.id`. Live evidence (Phase 3 test,
+ *   11 Dec 2026) shows those inserts are rejected: the chart stayed at
+ *   0 even for the test's own form submission and booking, whose
+ *   writers set `details.actor_id` and would have matched the read
+ *   scope had the rows landed. Like `contact_enrichment` and
+ *   `lead_outcomes` (also created outside the migrations), the
+ *   `activity_events.lead_id` FK evidently targets `saved_leads.id`.
+ *   `recordActivityEvents` therefore retries an FK-rejected insert
+ *   with the saved row id resolved from `leads.id`, and
+ *   `loadRecentActivity` reads by both ids — correct under either
+ *   convention, with no migration.
  * - No writer sets a workspace/user column (none is proven to exist),
  *   so the actor goes in `details.actor_id` and reads scope by the
  *   user's saved prospects plus their own actor events.
@@ -60,11 +69,34 @@ export async function recordActivityEvent(client: ActivityClient, input: Activit
 
 /** Record timeline events in one insert. Never throws. */
 export async function recordActivityEvents(client: ActivityClient, inputs: ActivityEventInput[]): Promise<void> {
-  const rows = inputs.filter((input) => input.leadId).map(toRow)
-  if (!rows.length) return
+  const usable = inputs.filter((input) => input.leadId)
+  if (!usable.length) return
   try {
-    const { error } = await client.from('activity_events').insert(rows)
-    if (error) console.error('[activity] recording failed', error)
+    const { error } = await client.from('activity_events').insert(usable.map(toRow))
+    if (!error) return
+    if (error.code !== '23503') {
+      console.error('[activity] recording failed', error)
+      return
+    }
+    // FK rejected `leads.id`: retry each event keyed by the saved row
+    // id (`saved_leads.id`), resolved from the lead id and, when the
+    // actor is known, scoped to that user's saved prospect.
+    for (const input of usable) {
+      try {
+        let query = client.from('saved_leads').select('id').eq('lead_id', input.leadId)
+        if (input.actorId) query = query.eq('user_id', input.actorId)
+        const { data: saved } = await query.limit(1).maybeSingle()
+        const savedRowId = (saved as { id?: string } | null)?.id
+        if (!savedRowId || savedRowId === input.leadId) {
+          console.error('[activity] recording failed, no saved row to key by', error)
+          continue
+        }
+        const { error: retryError } = await client.from('activity_events').insert([toRow({ ...input, leadId: savedRowId })])
+        if (retryError) console.error('[activity] recording failed', retryError)
+      } catch (reason) {
+        console.error('[activity] recording failed', reason)
+      }
+    }
   } catch (reason) {
     console.error('[activity] recording failed', reason)
   }
@@ -163,7 +195,7 @@ const ACTIVITY_LIMIT = 1000
  */
 export async function loadRecentActivity(
   client: ActivityClient,
-  input: { userId: string; savedLeadIds: string[]; now?: Date; days?: number },
+  input: { userId: string; savedLeadIds: string[]; savedLeadRowIds?: string[]; now?: Date; days?: number },
 ): Promise<ActivityRow[]> {
   const since = activityWindowStart(input.now ?? new Date(), input.days ?? ACTIVITY_CHART_DAYS).toISOString()
   const select = 'id, event_type, details, created_at'
@@ -174,7 +206,7 @@ export async function loadRecentActivity(
       .order('created_at', { ascending: false })
       .limit(ACTIVITY_LIMIT),
   ]
-  const leadIds = [...new Set(input.savedLeadIds.filter(Boolean))]
+  const leadIds = [...new Set([...input.savedLeadIds, ...(input.savedLeadRowIds ?? [])].filter(Boolean))]
   for (let index = 0; index < leadIds.length; index += LEAD_ID_CHUNK) {
     queries.push(
       client.from('activity_events').select(select)

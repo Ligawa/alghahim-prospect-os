@@ -31,6 +31,7 @@ function recordingService(resolve: Resolver) {
         eqCalls.push({ table, column, value })
         return chain
       }
+      chain.in = (...args: unknown[]) => { calls.push({ method: 'in', args }); return chain }
       chain.limit = (...args: unknown[]) => { calls.push({ method: 'limit', args }); return chain }
       chain.maybeSingle = () => Promise.resolve({ data: resolve(table, calls) ?? null, error: null })
       return chain

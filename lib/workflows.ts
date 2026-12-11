@@ -35,6 +35,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { firstSendAt } from '@/lib/sequences'
 import { scoreProspect } from '@/lib/lead-score'
 import { isDealStage } from '@/lib/deals'
+import { outcomeLeadIdCandidates, writeLeadOutcome } from '@/lib/lead-outcomes'
 
 export const WORKFLOW_TRIGGERS = [
   'ticket_created',
@@ -370,11 +371,19 @@ async function loadFacts(supabase: SupabaseClient, event: WorkflowEvent): Promis
       }
     }
     if (facts.stage === null || facts.deal_value === undefined) {
+      const { data: savedRow } = await supabase
+        .from('saved_leads')
+        .select('id')
+        .eq('user_id', event.userId)
+        .eq('lead_id', event.leadId)
+        .limit(1)
+        .maybeSingle()
       const { data: outcome } = await supabase
         .from('lead_outcomes')
         .select('stage, deal_value')
         .eq('user_id', event.userId)
-        .eq('lead_id', event.leadId)
+        .in('lead_id', outcomeLeadIdCandidates(event.leadId, (savedRow as { id?: string } | null)?.id))
+        .limit(1)
         .maybeSingle()
       if (outcome) {
         facts.stage = facts.stage ?? outcome.stage ?? null
@@ -500,23 +509,31 @@ async function executeAction(
     case 'create_deal': {
       if (!event.leadId) throw new Error('No prospect on this trigger.')
       const stage = action.stage && isDealStage(action.stage) ? action.stage : 'qualified'
+      const { data: savedRow } = await supabase
+        .from('saved_leads')
+        .select('id')
+        .eq('user_id', event.userId)
+        .eq('lead_id', event.leadId)
+        .limit(1)
+        .maybeSingle()
       const { data: existing } = await supabase
         .from('lead_outcomes')
         .select('deal_value, next_action, next_action_at')
         .eq('user_id', event.userId)
-        .eq('lead_id', event.leadId)
+        .in('lead_id', outcomeLeadIdCandidates(event.leadId, (savedRow as { id?: string } | null)?.id))
+        .limit(1)
         .maybeSingle()
-      const { error } = await supabase.from('lead_outcomes').upsert({
-        lead_id: event.leadId,
-        user_id: event.userId,
+      const { error } = await writeLeadOutcome(supabase as never, {
+        leadId: event.leadId,
+        savedLeadRowId: (savedRow as { id?: string } | null)?.id ?? null,
+        userId: event.userId,
         stage,
-        deal_value: action.type === 'create_deal' && action.dealValue !== undefined
+        dealValue: action.type === 'create_deal' && action.dealValue !== undefined
           ? action.dealValue
-          : existing?.deal_value ?? null,
-        next_action: existing?.next_action ?? null,
-        next_action_at: existing?.next_action_at ?? null,
-        updated_at: now.toISOString(),
-      }, { onConflict: 'lead_id,user_id' })
+          : existing?.deal_value ?? 0,
+        nextAction: existing?.next_action ?? null,
+        nextActionAt: existing?.next_action_at ?? null,
+      })
       if (error) throw new Error(error.message)
       return action.type === 'create_deal' ? `Deal set to ${stage}.` : `Stage moved to ${stage}.`
     }

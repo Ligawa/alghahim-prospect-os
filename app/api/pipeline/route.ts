@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
-import { withProbabilityFallback } from '@/lib/lead-outcomes'
+import { outcomeLeadIdCandidates, withProbabilityFallback, writeLeadOutcome } from '@/lib/lead-outcomes'
+import { recordActivityEvent } from '@/lib/activity-events'
 import { emitWorkflowEvent } from '@/lib/workflows'
 
 const STAGES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'])
@@ -72,21 +73,29 @@ export async function POST(request: Request) {
   if (input.nextActionAt != null && (typeof input.nextActionAt !== 'string' || !Number.isFinite(Date.parse(input.nextActionAt)))) {
     return NextResponse.json({ error: 'Next action date is invalid.' }, { status: 400 })
   }
-  const { data: savedLead, error: savedLeadError } = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
+  const { data: savedLead, error: savedLeadError } = await auth.service.from('saved_leads').select('id, lead_id').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
   if (savedLeadError) return NextResponse.json({ error: 'Could not verify this prospect belongs to your CRM.' }, { status: 500 })
   if (!savedLead) return NextResponse.json({ error: 'Save this prospect to your workspace before adding it to the pipeline.' }, { status: 404 })
-  const { data: previousOutcome } = await auth.service.from('lead_outcomes').select('stage').eq('user_id', user.id).eq('lead_id', input.leadId).maybeSingle()
+  // The outcome row may be keyed by either id convention (see
+  // lib/lead-outcomes.ts); look under both so the previous stage and
+  // any entered deal value survive a board move that sends neither.
+  const { data: previousOutcome } = await auth.service.from('lead_outcomes').select('stage, deal_value').eq('user_id', user.id).in('lead_id', outcomeLeadIdCandidates(input.leadId, savedLead.id)).limit(1).maybeSingle()
   const previousStage = previousOutcome?.stage ?? 'new'
-  const basePayload = { lead_id: input.leadId, user_id: user.id, stage: input.stage, deal_value: dealValue, source: input.source ?? null, next_action: input.nextAction ?? null, next_action_at: input.nextActionAt ?? null, lost_reason: input.lostReason ?? null, updated_at: new Date().toISOString() }
-  // The upsert writes `probability` only when the column exists; when
-  // migration 202612110001 has not applied yet it retries without it, so
-  // saving a deal still works and the stage default applies instead.
-  const { data, error } = await withProbabilityFallback({
-    with: () => auth.service.from('lead_outcomes').upsert({ ...basePayload, probability }, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, probability, source, next_action, next_action_at, updated_at').single(),
-    without: () => auth.service.from('lead_outcomes').upsert(basePayload, { onConflict: 'lead_id,user_id' }).select('lead_id, stage, deal_value, source, next_action, next_action_at, updated_at').single(),
+  const basePayload = { stage: input.stage, deal_value: dealValue ?? previousOutcome?.deal_value ?? 0 }
+  const { data, error } = await writeLeadOutcome(auth.service as never, {
+    leadId: input.leadId,
+    savedLeadRowId: savedLead.id,
+    userId: user.id,
+    stage: input.stage,
+    dealValue: basePayload.deal_value,
+    probability,
+    source: typeof input.source === 'string' ? input.source : null,
+    nextAction: input.nextAction ?? null,
+    nextActionAt: input.nextActionAt ?? null,
+    lostReason: typeof input.lostReason === 'string' ? input.lostReason : null,
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await auth.service.from('activity_events').insert({ lead_id: input.leadId, event_type: 'pipeline_updated', details: { summary: `Pipeline moved to ${basePayload.stage}`, stage: basePayload.stage, deal_value: basePayload.deal_value, actor_id: user.id } })
+  await recordActivityEvent(auth.service, { leadId: input.leadId, eventType: 'pipeline_updated', summary: `Pipeline moved to ${basePayload.stage}`, actorId: user.id, details: { stage: basePayload.stage, deal_value: basePayload.deal_value } })
   // Phase 3 §3.1 workflow triggers. Rules enrol/notify/create tasks;
   // they never email the prospect. Emission never fails the stage move.
   if (previousStage !== basePayload.stage) {
@@ -95,5 +104,5 @@ export async function POST(request: Request) {
       await emitWorkflowEvent(auth.service, { trigger: basePayload.stage === 'won' ? 'deal_won' : 'deal_lost', workspaceId, userId: user.id, leadId: input.leadId, stage: basePayload.stage, previousStage })
     }
   }
-  return NextResponse.json({ outcome: data })
+  return NextResponse.json({ outcome: data ? { ...data, lead_id: input.leadId } : data })
 }

@@ -4,6 +4,7 @@ import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { Activity, ArrowUpRight, BadgeCheck, Building2, CheckCircle2, CircleDollarSign, Clock3, Mail, MapPin, Search, Target, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { activityByDay } from '@/lib/activity-events'
+import { DASHBOARD_STAGES, summarizeDashboardWidgets } from '@/lib/dashboard-widgets'
 
 type Lead = {
   id: string
@@ -68,15 +69,7 @@ type DashboardData = {
 
 type Stage = { id: string; label: string; color: string }
 
-const stages: Stage[] = [
-  { id: 'new', label: 'New', color: '#3972e6' },
-  { id: 'contacted', label: 'Contacted', color: '#22a88a' },
-  { id: 'qualified', label: 'Qualified', color: '#e8ad16' },
-  { id: 'proposal', label: 'Proposal', color: '#8f58bd' },
-  { id: 'negotiation', label: 'Negotiation', color: '#eb853d' },
-  { id: 'won', label: 'Won', color: '#1eaa8b' },
-  { id: 'lost', label: 'Lost', color: '#df5c5c' },
-]
+const stages: Stage[] = [...DASHBOARD_STAGES]
 
 function money(value: number) {
   return new Intl.NumberFormat('en-KE', {
@@ -127,40 +120,20 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
     ...savedLocally,
   ]), [data?.savedLeads, savedLocally])
 
-  const records = useMemo(() => {
-    const outcomeById = new Map((data?.outcomes ?? []).map((deal) => [deal.lead_id, deal]))
-    return (data?.savedLeads ?? []).map((lead) => ({
-      lead,
-      deal: outcomeById.get(lead.lead_id) ?? null,
-    }))
-  }, [data?.outcomes, data?.savedLeads])
-
-  const byStage = useMemo(() => stages.map((stage) => {
-    const matches = records.filter(({ deal }) => (deal?.stage ?? 'new') === stage.id)
-    return {
-      ...stage,
-      count: matches.length,
-      value: matches.reduce((sum, item) => sum + Number(item.deal?.deal_value ?? 0), 0),
-    }
-  }), [records])
-
-  const activeDeals = records.filter(({ deal }) => !['won', 'lost'].includes(deal?.stage ?? 'new'))
-  const wonDeals = records.filter(({ deal }) => deal?.stage === 'won').sort((a, b) => Number(b.deal?.deal_value ?? 0) - Number(a.deal?.deal_value ?? 0))
-  const lostDeals = records.filter(({ deal }) => deal?.stage === 'lost').sort((a, b) => Number(b.deal?.deal_value ?? 0) - Number(a.deal?.deal_value ?? 0))
-  const wonValue = wonDeals.reduce((sum, { deal }) => sum + Number(deal?.deal_value ?? 0), 0)
-  const pipelineValue = activeDeals.reduce((sum, { deal }) => sum + Number(deal?.deal_value ?? 0), 0)
+  // Every widget aggregates the saved prospects joined to outcomes —
+  // the same population as the board/forecast. (11 Dec 2026 audit:
+  // "New prospects" and industry previously read discovered search
+  // results, so 176 imported/dataset prospects showed as 0/empty.)
+  const widgets = useMemo(
+    () => summarizeDashboardWidgets(data?.savedLeads ?? [], data?.outcomes ?? []),
+    [data?.savedLeads, data?.outcomes],
+  )
+  const { records, byStage, activeDeals, wonDeals, lostDeals, valuedDeals, newProspects, pipelineValue, wonValue, topIndustries } = widgets
   const closedCount = wonDeals.length + lostDeals.length
   const winRate = closedCount ? Math.round((wonDeals.length / closedCount) * 100) : 0
-  const valuedDeals = records.filter(({ deal }) => Number(deal?.deal_value ?? 0) > 0)
   const averageDeal = valuedDeals.length
     ? Math.round(valuedDeals.reduce((sum, { deal }) => sum + Number(deal?.deal_value ?? 0), 0) / valuedDeals.length)
     : 0
-  const industryCounts = (data?.leads ?? []).reduce<Record<string, number>>((counts, lead) => {
-    const industry = lead.industry?.trim() || 'Other'
-    counts[industry] = (counts[industry] ?? 0) + 1
-    return counts
-  }, {})
-  const topIndustries = Object.entries(industryCounts).sort((a, b) => b[1] - a[1]).slice(0, 5)
   const maxIndustryCount = Math.max(...topIndustries.map(([, count]) => count), 1)
 
   // Bucketed by Africa/Nairobi calendar day (not the viewer's browser
@@ -315,14 +288,14 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
     </Panel>
 
     {crmEnabled ? <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Sales performance metrics">
-      <MetricCard title="New prospects" value={String(data?.metrics.businesses ?? 0)} caption="Discovered in your workspace" icon={Building2} tone="#3972e6" />
+      <MetricCard title="New prospects" value={String(newProspects)} caption="Saved prospects not yet contacted" icon={Building2} tone="#3972e6" />
       <MetricCard title="Opportunities" value={String(activeDeals.length)} caption="Saved contacts still in progress" icon={Target} tone="#22a88a" />
-      <MetricCard title="Pipeline value" value={money(pipelineValue)} caption="Open opportunities" icon={CircleDollarSign} tone="#8f58bd" />
+      <MetricCard title="Pipeline value" value={money(pipelineValue)} caption={valuedDeals.length ? `${valuedDeals.length} deals with a value set` : 'No deal values set yet'} icon={CircleDollarSign} tone="#8f58bd" />
       <MetricCard title="Won opportunities" value={String(wonDeals.length)} caption={`${money(wonValue)} closed revenue`} icon={BadgeCheck} tone="#1eaa8b" />
       <MetricCard title="Win rate" value={`${winRate}%`} caption={`${closedCount} closed opportunities`} icon={CheckCircle2} tone="#e8ad16" />
       <MetricCard title="Average deal size" value={money(averageDeal)} caption={`${valuedDeals.length} deals with a value`} icon={CircleDollarSign} tone="#eb853d" />
     </section> : <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Prospecting and outreach metrics">
-      <MetricCard title="New prospects" value={String(data?.metrics.businesses ?? 0)} caption="Discovered in your workspace" icon={Building2} tone="#3972e6" />
+      <MetricCard title="New prospects" value={String(newProspects)} caption="Saved prospects not yet contacted" icon={Building2} tone="#3972e6" />
       <MetricCard title="Saved prospects" value={String(data?.metrics.saved ?? 0)} caption="Available for outreach" icon={Users} tone="#22a88a" />
       <MetricCard title="Draft emails" value={String(data?.metrics.drafts ?? 0)} caption="Ready for review" icon={Mail} tone="#8f58bd" />
       <MetricCard title="Recent activity" value={String(data?.activity.length ?? 0)} caption="Events in the last 7 days" icon={Activity} tone="#eb853d" />
@@ -345,8 +318,8 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
       </Panel>
 
       <Panel title="Opportunity value by stage">
-        {records.length ? <div className="flex h-40 items-end gap-2 border-b border-border px-1 pb-1">
-          {byStage.filter((stage) => stage.id !== 'contacted').map((stage) => {
+        {valuedDeals.length ? <div className="flex h-40 items-end gap-2 border-b border-border px-1 pb-1">
+          {byStage.map((stage) => {
             const max = Math.max(...byStage.map((item) => item.value), 1)
             const height = stage.value > 0 ? Math.max((stage.value / max) * 100, 8) : 3
             return <div key={stage.id} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
@@ -355,7 +328,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
               <span className="w-full truncate text-center text-[10px] text-muted-foreground">{stage.label}</span>
             </div>
           })}
-        </div> : <EmptyState text="Save a prospect and add a deal value to see stage totals." />}
+        </div> : <EmptyState text={records.length ? `${records.length} opportunities, none with a deal value set yet. Add values on the pipeline to see stage totals.` : 'Save a prospect and add a deal value to see stage totals.'} />}
       </Panel>
 
       <Panel title="Closed deal conversion">
@@ -382,8 +355,8 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
             <div className="mb-1 flex justify-between gap-3 text-xs"><span className="truncate">{industry}</span><span className="text-muted-foreground">{count}</span></div>
             <div className="h-1.5 rounded-full bg-muted"><div className="h-1.5 rounded-full" style={{ width: `${(count / maxIndustryCount) * 100}%`, backgroundColor: ['#3972e6', '#22a88a', '#e8ad16', '#8f58bd', '#eb853d'][index] }} /></div>
           </div>)}
-          <p className="border-t border-border pt-2 text-[11px] text-muted-foreground">{data?.metrics.businesses ?? 0} discovered prospects</p>
-        </div> : <EmptyState text="Search for businesses to see your prospect mix." />}
+          <p className="border-t border-border pt-2 text-[11px] text-muted-foreground">{records.length} saved prospects</p>
+        </div> : <EmptyState text="Save prospects to see your prospect mix by industry." />}
       </Panel>
 
       {crmEnabled && <Panel title="Team activity" action={<button type="button" onClick={() => onNavigate('Team')} className="text-xs font-medium text-primary hover:underline">Team</button>}>
@@ -423,10 +396,10 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
 
     {crmEnabled && <div className="grid gap-3 lg:grid-cols-2">
       <Panel title="Top won opportunities" action={<span className="text-xs text-muted-foreground">{wonDeals.length} won</span>}>
-        <DealTable records={wonDeals.slice(0, 4)} empty="Won deals will appear here when a contact reaches the Won stage." onOpenProspect={onOpenProspect} />
+        <DealTable records={wonDeals.slice(0, 4)} empty={`No won deals yet — ${activeDeals.length} opportunities still open.`} onOpenProspect={onOpenProspect} />
       </Panel>
       <Panel title="Top lost opportunities" action={<span className="text-xs text-muted-foreground">{lostDeals.length} lost</span>}>
-        <DealTable records={lostDeals.slice(0, 4)} empty="Lost deals will appear here for review." onOpenProspect={onOpenProspect} />
+        <DealTable records={lostDeals.slice(0, 4)} empty={`No lost deals yet — ${activeDeals.length} opportunities still open.`} onOpenProspect={onOpenProspect} />
       </Panel>
     </div>}
 
