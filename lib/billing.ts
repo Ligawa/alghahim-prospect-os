@@ -4,8 +4,12 @@ import { BILLING_CURRENCY, PLANS, findCustomerSubscription, isPlanKey, toSubunit
 export type ActivationResult = { ok: true; workspaceId: string } | { ok: false; reason: string }
 
 export async function activateFromReference(service: SupabaseClient, reference: string): Promise<ActivationResult> {
-  const { data: pending } = await service.from('billing_transactions').select('workspace_id, plan, status').eq('reference', reference).maybeSingle()
+  const full = await service.from('billing_transactions').select('workspace_id, plan, status, amount, provider').eq('reference', reference).maybeSingle()
+  const pending = (full.error
+    ? (await service.from('billing_transactions').select('workspace_id, plan, status, amount').eq('reference', reference).maybeSingle()).data
+    : full.data) as { workspace_id: string; plan: string; status: string; amount: number | null; provider?: string | null } | null
   if (!pending || !isPlanKey(pending.plan)) return { ok: false, reason: 'Unknown billing reference.' }
+  if (pending.provider && pending.provider !== 'paystack') return { ok: false, reason: 'This payment is handled by another provider.' }
 
   const transaction = await verifyTransaction(reference)
   if (transaction.status !== 'success') {
@@ -13,7 +17,9 @@ export async function activateFromReference(service: SupabaseClient, reference: 
     return { ok: false, reason: `Payment ${transaction.status}.` }
   }
 
-  const expectedAmount = toSubunit(PLANS[pending.plan].monthlyPrice)
+  // Compare against the amount snapshot taken at checkout so a later price
+  // change cannot strand an already-paid legacy transaction.
+  const expectedAmount = typeof pending.amount === 'number' && pending.amount > 0 ? pending.amount : toSubunit(PLANS[pending.plan].monthlyPrice)
   if (transaction.currency !== BILLING_CURRENCY || transaction.amount < expectedAmount) {
     await service.from('billing_transactions').update({ status: 'amount_mismatch', updated_at: new Date().toISOString() }).eq('reference', reference)
     return { ok: false, reason: 'Payment amount did not match the selected plan.' }
