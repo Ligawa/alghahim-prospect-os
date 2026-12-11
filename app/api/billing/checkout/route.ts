@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
+import { canManageWorkspace } from '@/lib/entitlements'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { BILLING_CURRENCY, PLANS, PaystackError, ensurePlan, initializeSubscriptionCheckout, isPlanKey, paystackConfigured, toSubunit } from '@/lib/paystack'
 import { recordAuditEvent } from '@/lib/audit'
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
 
   const service = createServiceClient()
   const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', user.id).maybeSingle()
-  if (membership?.role !== 'workspace_admin') return NextResponse.json({ error: 'Only the Workspace Owner/Admin can change the plan.' }, { status: 403 })
+  if (!canManageWorkspace(membership?.role)) return NextResponse.json({ error: 'Only the Workspace Owner/Admin can change the plan.' }, { status: 403 })
 
   const { data: current } = await service.from('workspace_subscriptions').select('plan, status').eq('workspace_id', workspaceId).maybeSingle()
   const plan = PLANS[planKey]

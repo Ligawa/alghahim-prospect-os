@@ -2,14 +2,14 @@ import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { isAdminEmail } from '@/lib/admin-auth'
 
 export async function POST(request: Request) {
   try {
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
-    const { data: platformAdmin } = await supabase.from('app_admin_roles').select('role').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle()
-    if (!platformAdmin) return NextResponse.json({ error: 'Only Super Admins can invite platform users.' }, { status: 403 })
+    if (!isAdminEmail(user.email)) return NextResponse.json({ error: 'Admin access is restricted to info@alghahim.co.ke.' }, { status: 403 })
     const { email, password, displayName, role = 'sdr', workspaceId } = await request.json()
     if (!email || !password || !displayName || !workspaceId) return NextResponse.json({ error: 'Workspace, name, email, and temporary password are required.' }, { status: 400 })
     if (!['workspace_admin', 'manager', 'sdr'].includes(role)) return NextResponse.json({ error: 'Choose a valid workspace role.' }, { status: 400 })

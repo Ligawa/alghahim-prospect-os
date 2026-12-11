@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 }
 
 const faqs = [
-  { q: 'How do I pay?', a: 'Plans are billed monthly per workspace in KES. Pay by M-Pesa from the Billing page — we send a prompt to your phone and you approve every payment with your PIN. We never charge you silently.' },
+  { q: 'How do I pay?', a: 'Plans are billed every 30 days per workspace in KES. Create your account, then pay by M-Pesa in Settings > Billing — on each due date we send a prompt to your phone and you approve it with your PIN. You get a 2-day grace period after the due date before access is suspended; paying restores access immediately.' },
   { q: 'Can I change plans later?', a: 'Yes. Workspace admins can upgrade, downgrade or cancel from the Billing page at any time.' },
   { q: 'Do you help with setup?', a: 'Every plan includes onboarding. Our team helps you import leads and connect your email and SMS sender.' },
   { q: 'Is SMS included?', a: 'SMS campaigns to Kenyan numbers are included from the Growth plan. Message delivery costs are billed by your Bird account.' },

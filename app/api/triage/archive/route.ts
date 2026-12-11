@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   if (typeof body.reason !== 'string' || !body.reason.trim()) return NextResponse.json({ error: 'A reason is required to archive from triage.' }, { status: 400 })
   if (body.reason.trim().length > 500) return NextResponse.json({ error: 'Keep the reason to 500 characters or fewer.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {

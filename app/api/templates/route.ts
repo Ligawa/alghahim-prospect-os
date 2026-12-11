@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   const templateBody = typeof body.body === 'string' ? body.body.trim() : ''
   if (!subject && !templateBody) return NextResponse.json({ error: 'A template needs a subject or a body.' }, { status: 400 })
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
   try {
     const { data, error } = await auth.service

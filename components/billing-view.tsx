@@ -57,7 +57,7 @@ const statusLabels: Record<string, string> = {
   active: 'Active',
   trial: 'Free pilot',
   grace: 'Grace period — payment due',
-  read_only: 'Read-only — payment due',
+  read_only: 'Suspended — payment due',
   'non-renewing': 'Ends at period close',
   attention: 'Payment issue',
   cancelled: 'Cancelled',
@@ -93,6 +93,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   })
   const [pendingPlan, setPendingPlan] = useState<string | null>(null)
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
+  const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [phone, setPhone] = useState('')
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
   const [paymentMessage, setPaymentMessage] = useState('')
@@ -165,11 +166,12 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       const response = await fetch('/api/billing/payhero/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId, plan: selectedPlan, phoneNumber: phone }),
+        body: JSON.stringify({ workspaceId, plan: selectedPlan, period: billingPeriod, phoneNumber: phone }),
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)
       const planName = data.plans.find((plan) => plan.key === selectedPlan)?.name ?? selectedPlan
+      if (body.scheduled) { setPaymentMessage(`Downgrade to ${planName} scheduled for ${formatDate(body.periodStart)}. Your current plan continues until then; no charge now.`); setSelectedPlan(null); mutate(); return }
       setPendingPayment({ reference: body.reference, amount: body.amount, maskedPhone: body.maskedPhone, planName })
       setPaymentMessage('')
     } catch (reason) {
@@ -250,13 +252,13 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
 
       {state === 'read_only' && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-          <span className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />This workspace is read-only because the plan period and grace window have ended. Your data is safe and exportable — pay below to reactivate instantly.</span>
+          <span className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />This workspace is suspended because the 30-day period and 2-day grace window ended unpaid. Your data is safe — pay below and access is restored immediately.</span>
           {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay {data.renewal.amount ? formatMoney(data.renewal.amount, data.currency) : ''} by M-Pesa</Button>}
         </div>
       )}
       {state === 'grace' && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-          <span>Your plan period has ended. You have full access until {formatDate(current.graceEndsAt)} — pay before then to avoid read-only mode.</span>
+          <span>Your plan period has ended. You have full access until {formatDate(current.graceEndsAt)} — pay before then to avoid suspension.</span>
           {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay by M-Pesa</Button>}
         </div>
       )}
@@ -328,6 +330,12 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         </ul>
       </section>
 
+      <div className="flex items-center gap-2" role="group" aria-label="Billing period">
+        {([['monthly', 'Every 30 days'], ['annual', 'Annual — 2 months free']] as const).map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={billingPeriod === value} onClick={() => setBillingPeriod(value)} className={`rounded-full border px-4 py-2 text-sm font-medium ${billingPeriod === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:bg-muted'}`}>{label}</button>
+        ))}
+        <span className="text-xs text-muted-foreground">Upgrades apply immediately. Downgrades take effect at period end, no charge now.</span>
+      </div>
       <section id="billing-plans" aria-label="Available plans" className="grid gap-4 lg:grid-cols-3">
         {data.plans.map((plan) => {
           const isCurrent = plan.key === current.plan && ['active', 'trial', 'grace'].includes(state)
@@ -343,7 +351,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                 <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
               </div>
               <div>
-                <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney(due?.amount ?? plan.monthlyPrice, data.currency)}</span><span className="text-sm text-muted-foreground">/ workspace / month</span></p>
+                <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney((due?.amount ?? plan.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</span><span className="text-sm text-muted-foreground">/ workspace / {billingPeriod === 'annual' ? 'year' : '30 days'}</span></p>
                 {due && due.discountPercent > 0 && (
                   <p className="mt-1 text-sm text-primary">Founding offer: {due.discountPercent}% off (normally {formatMoney(due.baseAmount, data.currency)}) for your first {data.billingConfig?.founding.discountMonths ?? 3} months, price locked for {data.billingConfig?.founding.priceLockMonths ?? 12} months.</p>
                 )}
@@ -369,7 +377,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         <section ref={confirmRef} aria-labelledby="mpesa-confirm" className="rounded-2xl border border-primary/30 bg-card p-6">
           <h3 id="mpesa-confirm" className="flex items-center gap-2 text-lg font-semibold"><Smartphone className="size-5 text-primary" />Confirm M-Pesa payment</h3>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {selected.name} plan — <strong className="text-foreground">{formatMoney(selected.priceDue?.amount ?? selected.monthlyPrice, data.currency)}</strong> for one month.
+            {selected.name} plan — <strong className="text-foreground">{formatMoney((selected.priceDue?.amount ?? selected.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</strong> for {billingPeriod === 'annual' ? 'one year (365 days)' : '30 days'}.
             We will send a payment prompt to the number below. Enter your M-Pesa PIN on your phone to confirm. Nothing is charged until you approve.
           </p>
           <label className="mt-4 block max-w-sm text-sm font-medium">

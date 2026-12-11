@@ -13,6 +13,8 @@ export type Entitlements = {
   contacts: number | null
   sequences: number | null
   monthlySms: number
+  searchesPerDay: number
+  sequenceSendsPerMonth: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
@@ -29,6 +31,8 @@ function entitlementsFor(tier: Tier): Entitlements {
     contacts: limits.contacts,
     sequences: limits.sequences,
     monthlySms: limits.monthlySms,
+    searchesPerDay: limits.searchesPerDay,
+    sequenceSendsPerMonth: limits.sequenceSendsPerMonth,
     sms: limits.sms,
     briefings: limits.briefings,
     teamTasks: limits.teamTasks,
@@ -61,6 +65,8 @@ export type ResolvedSubscription = {
   state: BillingState
   /** True once grace has passed: data stays visible/exportable, writes pause. */
   readOnly: boolean
+  /** Suspended = grace passed unpaid (Wilson, 11 Dec 2026). Same as readOnly. */
+  suspended: boolean
   periodEnd: string | null
   graceEndsAt: string | null
   trialEndsAt: string | null
@@ -71,11 +77,11 @@ const PAID_STATUSES = new Set(['active', 'attention', 'non-renewing', 'trial', '
 /**
  * Resolve what a subscription row means right now. PayHero has no
  * auto-recurring charge, so an active plan whose period has ended enters
- * the 7-day grace window automatically, then read-only. Data is never
+ * the 2-day grace window automatically, then read-only. Data is never
  * deleted for non-payment; paying reactivates immediately.
  */
 export function resolveSubscription(subscription: SubscriptionRow | null, now = new Date()): ResolvedSubscription {
-  const empty: ResolvedSubscription = { tier: 'free', state: 'free', readOnly: false, periodEnd: null, graceEndsAt: null, trialEndsAt: null }
+  const empty: ResolvedSubscription = { tier: 'free', state: 'free', readOnly: false, suspended: false, periodEnd: null, graceEndsAt: null, trialEndsAt: null }
   if (!subscription || !(subscription.plan in PLANS) || !PAID_STATUSES.has(subscription.status)) return empty
   const plan = subscription.plan as PlanKey
   const periodEnd = subscription.current_period_end ? new Date(subscription.current_period_end) : null
@@ -85,29 +91,29 @@ export function resolveSubscription(subscription: SubscriptionRow | null, now = 
     const trialEnd = trialEndsAt ? new Date(trialEndsAt) : periodEnd
     if (trialEnd && trialEnd < now) {
       const graceEnd = addDays(trialEnd, BILLING_CONFIG.graceDays)
-      if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
-      return { tier: 'free', state: 'read_only', readOnly: true, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+      if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, suspended: false, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+      return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
     }
-    return { tier: plan, state: 'trial', readOnly: false, periodEnd: periodEnd?.toISOString() ?? trialEndsAt, graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'trial', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? trialEndsAt, graceEndsAt: null, trialEndsAt }
   }
 
   if (subscription.status === 'non-renewing') {
-    if (periodEnd && periodEnd < now) return { tier: 'free', state: 'free', readOnly: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
-    return { tier: plan, state: 'non_renewing', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+    if (periodEnd && periodEnd < now) return { tier: 'free', state: 'free', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'non_renewing', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
   }
 
   if (subscription.status === 'attention') {
-    return { tier: plan, state: 'attention', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
+    return { tier: plan, state: 'attention', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
   }
 
   // active / grace / past_due / read_only: derive from the period end so a
   // missed renewal degrades gracefully even if no job has run yet.
   if (!periodEnd || periodEnd >= now) {
-    return { tier: plan, state: 'active', readOnly: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'active', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
   }
   const graceEnd = subscription.grace_ends_at ? new Date(subscription.grace_ends_at) : addDays(periodEnd, BILLING_CONFIG.graceDays)
-  if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
-  return { tier: 'free', state: 'read_only', readOnly: true, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+  if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
+  return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
 }
 
 function resolveTier(subscription: SubscriptionRow | null): Tier {
@@ -198,7 +204,7 @@ export function upgradeRequired(message: string) {
 
 export function readOnlyResponse() {
   return NextResponse.json(
-    { error: 'This workspace is read-only because the plan period and grace window have ended. Your data is safe — pay in Billing to reactivate.', readOnly: true, upgradeRequired: true },
+    { error: 'This workspace is suspended because the 30-day period and 2-day grace window have ended unpaid. Your data is safe — pay in Settings > Billing to restore access immediately.', readOnly: true, suspended: true, upgradeRequired: true },
     { status: 402 },
   )
 }
@@ -211,4 +217,26 @@ export async function billingWriteGuard(service: Service, workspaceId: string) {
   if (!['1', 'true', 'yes', 'on'].includes((process.env.PAYHERO_BILLING_ENABLED ?? '').trim().toLowerCase())) return null
   const state = await getWorkspaceBillingState(service, workspaceId)
   return state.readOnly ? readOnlyResponse() : null
+}
+
+/** Roles allowed to manage billing / workspace settings. */
+export const WORKSPACE_MANAGER_ROLES = ['owner', 'admin', 'workspace_owner', 'workspace_admin']
+export function canManageWorkspace(role: string | null | undefined): boolean {
+  return WORKSPACE_MANAGER_ROLES.includes(String(role ?? '').trim().toLowerCase())
+}
+
+/**
+ * Count-and-check a metered limit (searches/day, sequence sends/month).
+ * Backed by usage_counters (migration 202612110006); fails open before the
+ * migration is applied so nothing breaks pre-application.
+ */
+export async function checkUsageLimit(service: Service, workspaceId: string, metric: 'searches' | 'sequence_sends', limit: number, windowDays: number) {
+  const since = new Date(Date.now() - windowDays * 86_400_000).toISOString()
+  const { count, error } = await service.from('usage_counters').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).eq('metric', metric).gte('created_at', since)
+  if (error) return { allowed: true, used: 0, limit }
+  return { allowed: (count ?? 0) < limit, used: count ?? 0, limit }
+}
+export async function recordUsage(service: Service, workspaceId: string, metric: 'searches' | 'sequence_sends', quantity = 1) {
+  const rows = Array.from({ length: Math.max(1, quantity) }, () => ({ workspace_id: workspaceId, metric }))
+  await service.from('usage_counters').insert(rows)
 }

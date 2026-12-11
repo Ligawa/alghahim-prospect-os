@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { canManageWorkspace } from '@/lib/entitlements'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { isPlanKey } from '@/lib/billing-plans'
 import { PayHeroError } from '@/lib/payhero'
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
 
   const service = createServiceClient()
   const { data: membership } = await service.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', user.id).maybeSingle()
-  if (membership?.role !== 'workspace_admin') return NextResponse.json({ error: 'Only the Workspace Owner/Admin can change the plan.' }, { status: 403 })
+  if (!canManageWorkspace(membership?.role)) return NextResponse.json({ error: 'Only the Workspace Owner/Admin can change the plan.' }, { status: 403 })
 
   try {
     const result = await startPayHeroCheckout(service, {
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
       userEmail: user.email ?? null,
       customerName: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : null,
       plan,
+      period: body.period === 'annual' ? 'annual' : 'monthly',
       phoneNumber,
       origin: requestOrigin(request),
     })

@@ -65,7 +65,7 @@ describe('PayHero checkout + activation', () => {
     expect(verified).toMatchObject({ ok: true, status: 'success', plan: 'starter' })
     const subscription = db.rows('workspace_subscriptions')[0]
     expect(subscription).toMatchObject({ workspace_id: 'ws-1', plan: 'starter', status: 'active', provider: 'payhero', founding_offer: true, founding_payments_made: 1 })
-    expect(subscription.current_period_end).toBe('2027-01-11T12:00:00.000Z')
+    expect(subscription.current_period_end).toBe('2027-01-10T12:00:00.000Z')
     expect(db.rows('billing_transactions')[0]).toMatchObject({ status: 'success', mpesa_receipt: 'MPESA123', provider_fee: 15 })
     expect(sendResendEmail).toHaveBeenCalled()
   })
@@ -77,7 +77,7 @@ describe('PayHero checkout + activation', () => {
     const again = await verifyAndActivatePayHeroIntent(db.client, result.reference, { env, fetchImpl, now: new Date('2026-12-20T12:00:00Z') })
     expect(again).toMatchObject({ ok: true, duplicate: true })
     expect(db.rows('workspace_subscriptions')).toHaveLength(1)
-    expect(db.rows('workspace_subscriptions')[0].current_period_end).toBe('2027-01-11T12:00:00.000Z')
+    expect(db.rows('workspace_subscriptions')[0].current_period_end).toBe('2027-01-10T12:00:00.000Z')
     expect(db.rows('workspace_subscriptions')[0].founding_payments_made).toBe(1)
   })
 

@@ -1,20 +1,14 @@
 import { NextResponse } from 'next/server'
+import { getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { isPlanKey } from '@/lib/paystack'
 import { isResendConfigured } from '@/lib/resend'
 import { inviteExpiry, newInviteToken, requestOrigin, resolveInviteState, sendSubscriptionEmail, subscriptionLinkFor, type InviteRow } from '@/lib/onboarding'
 
-async function requireSuperAdmin() {
-  const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const { data: admin } = await supabase.from('app_admin_roles').select('role').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle()
-  return admin ? user : null
-}
 
 export async function POST(request: Request) {
-  const admin = await requireSuperAdmin()
+  const admin = await requireSuperAdminUser()
   if (!admin) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
   const body = await request.json().catch(() => null)
   const inviteId = typeof body?.inviteId === 'string' ? body.inviteId : ''

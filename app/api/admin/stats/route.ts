@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { PLANS } from '@/lib/paystack'
+import { BILLING_CONFIG, addDays } from '@/lib/billing-plans'
+import { payHeroBillingEnabled } from '@/lib/payhero-billing'
 
 const DAY = 86_400_000
 
@@ -20,7 +22,7 @@ export async function GET() {
   const [users, workspaces, subscriptions, admins, invites, audit, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, inquiries7d, pendingListings] = await Promise.all([
     listAllAuthUsers(service),
     service.from('workspaces').select('id, created_at'),
-    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end'),
+    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end, trial_ends_at, grace_ends_at'),
     count('app_admin_roles'),
     service.from('onboarding_invites').select('workspace_id, status, expires_at').in('status', ['pending', 'password_set']),
     service.from('workspace_audit_events').select('id, workspace_id, actor_id, event_type, metadata, created_at').order('created_at', { ascending: false }).limit(8),
@@ -34,6 +36,17 @@ export async function GET() {
     count('sales_inquiries', (query) => query.gte('created_at', new Date(Date.now() - 7 * DAY).toISOString())),
     count('business_listings', (query) => query.eq('status', 'pending')),
   ])
+  const [revenueRows, datasetCount, formSubmissions, lastCron] = await Promise.all([
+    service.from('billing_transactions').select('amount, status, created_at').eq('status', 'success').limit(5000),
+    count('imported_businesses'),
+    count('form_submissions'),
+    service.from('billing_reminders').select('sent_at').order('sent_at', { ascending: false }).limit(1).maybeSingle(),
+  ])
+  const revenueTotal = (revenueRows.data ?? []).reduce((sum, row) => sum + (row.amount ?? 0), 0) / 100
+  const revenue30d = (revenueRows.data ?? []).filter((row) => row.created_at >= since30).reduce((sum, row) => sum + (row.amount ?? 0), 0) / 100
+  const trials = (subscriptions.data ?? []).filter((sub) => sub.status === 'trial').length
+  const inGrace = (subscriptions.data ?? []).filter((sub) => sub.status === 'past_due' || sub.status === 'grace').length
+  const suspended = (subscriptions.data ?? []).filter((sub) => sub.status === 'read_only').length
 
   const workspaceRows = workspaces.data ?? []
   const subRows = subscriptions.data ?? []
@@ -73,7 +86,8 @@ export async function GET() {
   if (upcomingMeetings) attention.push({ tone: 'primary', label: `${upcomingMeetings} upcoming meeting${upcomingMeetings === 1 ? '' : 's'} booked`, href: '/admin/requests' })
 
   return NextResponse.json({
-    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces: live.length, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings },
+    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces: live.length, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings, revenueTotal, revenue30d, trials, inGrace, suspended, datasetBusinesses: datasetCount, formSubmissions },
+    health: { billingEnabled: payHeroBillingEnabled(), cycleDays: BILLING_CONFIG.cycleDays, graceDays: BILLING_CONFIG.graceDays, lastBillingRunAt: lastCron.data?.sent_at ?? null },
     planBreakdown, signups, recentAudit, attention,
   })
 }

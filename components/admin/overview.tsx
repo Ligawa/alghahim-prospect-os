@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import useSWR from 'swr'
-import { Activity, AlertTriangle, Building2, CalendarClock, CheckSquare, CreditCard, Mail, MessageSquare, Megaphone, Plus, Target, Users } from 'lucide-react'
+import { Activity, AlertTriangle, Building2, CalendarClock, CheckSquare, CreditCard, Inbox, Mail, MessageSquare, Megaphone, Plus, Target, Users } from 'lucide-react'
 import { Badge, EmptyState, Notice, PLAN_LABELS, PageHeader, Panel, Skeleton, StatCard, fetcher, fmtMoney, timeAgo } from '@/components/admin/ui'
 
 type Stats = {
@@ -11,6 +11,7 @@ type Stats = {
   signups: { date: string; users: number; workspaces: number }[]
   recentAudit: { id: string; event_type: string; actor_email: string | null; workspace_id: string | null; workspace_name: string | null; created_at: string }[]
   attention: { tone: 'warning' | 'danger' | 'primary'; label: string; href: string }[]
+  health?: { billingEnabled: boolean; cycleDays: number; graceDays: number; lastBillingRunAt: string | null }
 }
 
 export function eventLabel(type: string) {
@@ -56,6 +57,10 @@ export function AdminOverview() {
             <StatCard icon={Megaphone} label="Campaigns" value={t.campaigns.toLocaleString()} hint={`${t.emailEvents.toLocaleString()} email events in 30 days`} />
             <StatCard icon={MessageSquare} label="SMS this month" value={t.smsMonth.toLocaleString()} hint="Across all workspaces" />
             <StatCard icon={CheckSquare} label="Open tasks" value={t.openTasks.toLocaleString()} hint={`${t.upcomingMeetings} upcoming meeting${t.upcomingMeetings === 1 ? '' : 's'}`} />
+            <StatCard icon={CreditCard} label="Revenue collected" value={fmtMoney((t.revenueTotal ?? 0) * 100)} hint={`${fmtMoney((t.revenue30d ?? 0) * 100)} in last 30 days`} />
+            <StatCard icon={CalendarClock} label="Pilots / trials" value={t.trials ?? 0} hint={`${t.inGrace ?? 0} in grace, ${t.suspended ?? 0} suspended`} />
+            <StatCard icon={Target} label="Dataset businesses" value={(t.datasetBusinesses ?? 0).toLocaleString()} hint="East Africa imported dataset" />
+            <StatCard icon={Inbox} label="Form submissions" value={(t.formSubmissions ?? 0).toLocaleString()} hint={data?.health ? `Billing ${data.health.billingEnabled ? 'ON' : 'OFF'} · ${data.health.cycleDays}-day cycle · ${data.health.graceDays}-day grace` : undefined} />
           </>
         )}
       </div>

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { ArrowLeft, Building2, CreditCard, FolderOpen, Inbox, LayoutDashboard, ScrollText, Settings, ShieldCheck, Users } from 'lucide-react'
+import { ArrowLeft, BarChart3, Building2, CreditCard, FolderOpen, Inbox, LayoutDashboard, ScrollText, Settings, ShieldCheck, UserCog, Users } from 'lucide-react'
 
 const NAV = [
   { group: 'Platform', items: [
@@ -12,6 +12,8 @@ const NAV = [
     { href: '/admin/workspaces', label: 'Workspaces', icon: Building2 },
     { href: '/admin/users', label: 'Users & roles', icon: Users },
     { href: '/admin/billing', label: 'Billing & plans', icon: CreditCard },
+    { href: '/admin/analytics', label: 'Analytics & exports', icon: BarChart3 },
+    { href: '/admin/team', label: 'Admin team', icon: UserCog },
   ] },
   { group: 'Operations', items: [
     { href: '/admin/requests', label: 'Requests & demos', icon: Inbox },

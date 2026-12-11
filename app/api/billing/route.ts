@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { BILLING_CONFIG, BILLING_CURRENCY, PLANS, isPlanKey, planPriceFor } from '@/lib/billing-plans'
 import { paystackConfigured } from '@/lib/paystack'
-import { getSubscriptionRow, getWorkspaceEntitlements, getWorkspaceUsage, resolveSubscription } from '@/lib/entitlements'
+import {getSubscriptionRow, getWorkspaceEntitlements, getWorkspaceUsage, resolveSubscription, canManageWorkspace } from '@/lib/entitlements'
 import { getPayHeroConfig, maskPhone, payHeroConfigured } from '@/lib/payhero'
 import { foundingWorkspacesCount } from '@/lib/payhero-billing'
 
@@ -65,7 +65,7 @@ export async function GET(request: Request) {
     webhookUrl: process.env.PAYSTACK_WEBHOOK_URL ?? `${new URL(request.url).origin}/api/billing/webhook`,
     webhookFromEnv: Boolean(process.env.PAYSTACK_WEBHOOK_URL),
     currency: BILLING_CURRENCY,
-    canManage: membership.role === 'workspace_admin',
+    canManage: canManageWorkspace(membership.role),
     plans: Object.values(PLANS).map((plan) => ({
       ...plan,
       priceDue: planPriceFor(plan.key, { founding: foundingEligible, foundingPaymentsMade }),

@@ -182,7 +182,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')?.trim() ?? ''
   if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   try {

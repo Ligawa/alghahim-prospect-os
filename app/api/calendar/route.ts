@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Enter a title, valid event type, and event duration between 1 minute and 8 hours.' }, { status: 400 })
   }
 
-  const auth = await authorizeWorkspace(workspaceId)
+  const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
   const { data, error } = await auth.service
