@@ -26,6 +26,7 @@ type Ticket = {
   requester_email?: string | null
   category?: string | null
   source?: string | null
+  ticket_number?: string | null
   crm_companies?: { name: string } | { name: string }[] | null
 }
 
@@ -270,7 +271,7 @@ export function SupportWorkspace({
             const companyRelation = Array.isArray(ticket.crm_companies) ? ticket.crm_companies[0] : ticket.crm_companies
             return <article key={ticket.id} className="grid gap-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><h4 className="font-medium">{ticket.title}</h4><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${priorityTones[ticket.priority]}`}>{ticket.priority}</span></div>
+                <div className="flex flex-wrap items-center gap-2">{ticket.ticket_number && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-bold text-orange-900 dark:bg-orange-950 dark:text-orange-100">{ticket.ticket_number}</span>}<h4 className="font-medium">{ticket.title}</h4><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${priorityTones[ticket.priority]}`}>{ticket.priority}</span></div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {ticket.requester_name
                     ? `${ticket.requester_name}${ticket.requester_email ? ` (${ticket.requester_email})` : ''}${ticket.category ? ` · ${ticket.category}` : ''}${ticket.source ? ` · via ${ticket.source.replace('_', ' ')}` : ''}`

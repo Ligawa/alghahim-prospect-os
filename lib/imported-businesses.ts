@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeWebsite, sanitizeSearchTerm, searchLocationTerms } from '@/lib/directory'
 import {
   countFilterOptions,
+  mergeExactCountryCounts,
   narrowFilterRows,
   type DatasetFilterOptions,
   type DatasetFilterRow,
@@ -137,5 +138,42 @@ export async function getDatasetFilterOptions(
   }
   // Defensive second pass through the pure narrowing helper: the scan was
   // already filtered server-side, so this is normally a no-op.
-  return countFilterOptions(narrowFilterRows(rows, narrow))
+  const options = countFilterOptions(narrowFilterRows(rows, narrow))
+  // Country counts are always full-dataset totals with exact head counts
+  // per country (11 Dec 2026: a narrowed scan showed "Kenya (2,040)" —
+  // the Nairobi subset — as Kenya's total, and scan-derived counts could
+  // drift from the table while a bulk import was running).
+  const countryRows = narrow.country || narrow.region
+    ? await scanAllCountryRows(service)
+    : rows
+  const discovered = countFilterOptions(countryRows).countries
+  const exact = new Map<string, number>()
+  await Promise.all(discovered.map(async (option) => {
+    const { count } = await service
+      .from('imported_businesses')
+      .select('id', { count: 'exact', head: true })
+      .ilike('country', option.value)
+      .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+    if (typeof count === 'number') exact.set(option.value.toLowerCase(), count)
+  }))
+  options.countries = mergeExactCountryCounts(discovered, exact)
+  return options
+}
+
+/** Country column for the whole dataset, paged sequentially by id. */
+async function scanAllCountryRows(service: SupabaseClient): Promise<DatasetFilterRow[]> {
+  const rows: DatasetFilterRow[] = []
+  for (let page = 0; ; page++) {
+    const { data, error } = await service
+      .from('imported_businesses')
+      .select('country')
+      .order('id', { ascending: true })
+      .range(page * FILTER_OPTION_SCAN_PAGE_SIZE, (page + 1) * FILTER_OPTION_SCAN_PAGE_SIZE - 1)
+      .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+    if (error) throw new Error('East Africa dataset filter options failed.')
+    const batch = (data ?? []) as { country: string | null }[]
+    rows.push(...batch.map((row) => ({ category: null, country: row.country, region: null, city: null })))
+    if (batch.length < FILTER_OPTION_SCAN_PAGE_SIZE) break
+  }
+  return rows
 }

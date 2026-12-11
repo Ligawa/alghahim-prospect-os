@@ -121,7 +121,7 @@ export function BookingPagesWorkspace({ workspaceId }: { workspaceId: string | n
     void load()
   }
 
-  if (!workspaceId) return <p className="p-6 text-sm text-muted-foreground">Select a workspace first.</p>
+  if (!workspaceId) return <p className="p-6 text-sm text-muted-foreground">Loading your workspace…</p>
   if (loading) return <div className="flex justify-center p-10"><Loader2 className="animate-spin" /></div>
 
   const publicUrl = page ? `${window.location.origin}/book/${page.slug}` : ''

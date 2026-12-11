@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { billingWriteGuard, getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { reconcileCampaigns, type SequenceSummary } from '@/lib/campaign-sequence-reconcile'
 
 export async function GET() {
   const supabase = await createServerClient()
@@ -11,7 +12,35 @@ export async function GET() {
   const workspaceIds = (memberships ?? []).map((membership) => membership.workspace_id)
   const { data, error } = await supabase.from('campaigns').select('id, workspace_id, name, status, channel, description, created_at, updated_at, campaign_steps(id, step_order, delay_days, subject, body, send_window_start, send_window_end), campaign_enrollments(id, lead_id, status, current_step, next_send_at)').in('workspace_id', workspaceIds.length ? workspaceIds : ['00000000-0000-0000-0000-000000000000']).order('updated_at', { ascending: false })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ campaigns: data ?? [] })
+  // Sequences are the source of truth for sequence outreach: annotate a
+  // same-named campaign mirror with the sequence's real figures so the
+  // two views never contradict each other.
+  const service = createServiceClient()
+  const { data: sequenceRows } = await service
+    .from('sequences')
+    .select('id, name, workspace_id, status')
+    .eq('user_id', user.id)
+    .in('workspace_id', workspaceIds.length ? workspaceIds : ['00000000-0000-0000-0000-000000000000'])
+  const sequenceIds = (sequenceRows ?? []).map((row) => row.id as string)
+  const enrolled = new Map<string, number>()
+  const sent = new Map<string, number>()
+  if (sequenceIds.length) {
+    const [{ data: enrollments }, { data: events }] = await Promise.all([
+      service.from('sequence_enrollments').select('sequence_id').in('sequence_id', sequenceIds),
+      service.from('sequence_events').select('sequence_id, event_type').in('sequence_id', sequenceIds).eq('event_type', 'sent'),
+    ])
+    for (const row of enrollments ?? []) enrolled.set(row.sequence_id as string, (enrolled.get(row.sequence_id as string) ?? 0) + 1)
+    for (const row of events ?? []) sent.set(row.sequence_id as string, (sent.get(row.sequence_id as string) ?? 0) + 1)
+  }
+  const summaries: SequenceSummary[] = (sequenceRows ?? []).map((row) => ({
+    id: row.id as string,
+    name: row.name as string,
+    workspace_id: row.workspace_id as string | null,
+    status: row.status as string,
+    enrolled: enrolled.get(row.id as string) ?? 0,
+    sent: sent.get(row.id as string) ?? 0,
+  }))
+  return NextResponse.json({ campaigns: reconcileCampaigns(data ?? [], summaries) })
 }
 
 export async function POST(request: Request) {

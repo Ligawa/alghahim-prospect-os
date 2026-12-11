@@ -83,11 +83,23 @@ export async function GET(request: Request) {
   // Opportunistic missed-chat sweep (no cron): a waiting visitor past
   // the window gets a follow-up task + email-if-given.
   if (availability.active) await processMissedChats(service, workspaceId, { sendVisitorEmail: missedEmail })
-  const { data: conversation } = await service
-    .from('live_chat_conversations')
-    .select('id, workspace_id, status, outcome')
-    .eq('id', conversationId)
-    .maybeSingle()
+  let conversation: { id: string; workspace_id: string; status: string; outcome: string | null; agent_typing_at?: string | null } | null = null
+  {
+    const withTyping = await service
+      .from('live_chat_conversations')
+      .select('id, workspace_id, status, outcome, agent_typing_at')
+      .eq('id', conversationId)
+      .maybeSingle()
+    if (!withTyping.error) conversation = withTyping.data
+    else {
+      const basic = await service
+        .from('live_chat_conversations')
+        .select('id, workspace_id, status, outcome')
+        .eq('id', conversationId)
+        .maybeSingle()
+      conversation = basic.data
+    }
+  }
   if (!conversationInWorkspace(conversation, workspaceId)) {
     return NextResponse.json({ error: 'Conversation not found.' }, { status: 404, headers: CORS })
   }
@@ -102,7 +114,12 @@ export async function GET(request: Request) {
   if (since) query = query.gt('created_at', since)
   const { data: messages } = await query
   return NextResponse.json(
-    { status: conversation!.status, outcome: conversation!.outcome, message: availability.message, messages: messages ?? [] },
+    {
+      status: conversation!.status, outcome: conversation!.outcome, message: availability.message, messages: messages ?? [],
+      // Agent typing heartbeat (fresh < 6s). False until migration
+      // 202612110008 adds the column — never an error for the visitor.
+      agentTyping: Boolean(conversation!.agent_typing_at && Date.now() - Date.parse(conversation!.agent_typing_at) < 6000),
+    },
     { headers: CORS },
   )
 }
@@ -112,6 +129,17 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({})) as Record<string, unknown>
   const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId : ''
   if (!UUID.test(workspaceId)) return NextResponse.json({ error: 'Invalid workspace.' }, { status: 400, headers: CORS })
+  // Visitor typing heartbeat: lightweight, its own generous limit, and
+  // best-effort — a missing column (pre-migration) is a silent no-op.
+  if (body.action === 'typing') {
+    const typingConversationId = typeof body.conversationId === 'string' ? body.conversationId : ''
+    if (!UUID.test(typingConversationId)) return NextResponse.json({ error: 'Invalid conversation.' }, { status: 400, headers: CORS })
+    if (rateLimited(`${clientKey(request, workspaceId)}:typing`, 60)) return NextResponse.json({ ok: true }, { headers: CORS })
+    await createServiceClient().from('live_chat_conversations')
+      .update({ visitor_typing_at: new Date().toISOString() })
+      .eq('id', typingConversationId).eq('workspace_id', workspaceId)
+    return NextResponse.json({ ok: true }, { headers: CORS })
+  }
   if (rateLimited(clientKey(request, workspaceId))) {
     return NextResponse.json({ error: 'Too many messages. Please wait a minute.' }, { status: 429, headers: CORS })
   }

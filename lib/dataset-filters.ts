@@ -192,6 +192,23 @@ export function countFilterOptions(rows: DatasetFilterRow[], limit = 200): Datas
  * no rows for. The narrowed lists come from the server; this keeps the
  * panel state consistent with them.
  */
+/**
+ * Pair country labels with exact database counts (11 Dec 2026 live check:
+ * country labels/counts appeared shifted, and a narrowed scan reported
+ * the filtered subset as the country's total). The scan only discovers
+ * which countries exist; each count comes from an exact head-count query
+ * for that country, so a label can never carry another country's number
+ * and totals tally with the live table whatever its size.
+ */
+export function mergeExactCountryCounts(
+  discovered: FilterOption[],
+  exactCounts: Map<string, number>,
+): FilterOption[] {
+  return discovered
+    .map((option) => ({ value: option.value, count: exactCounts.get(option.value.toLowerCase()) ?? option.count }))
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+}
+
 export function pruneFiltersToOptions(filters: DatasetFilters, options: DatasetFilterOptions): DatasetFilters {
   const offered = (list: FilterOption[], value?: string) => {
     if (!value) return false

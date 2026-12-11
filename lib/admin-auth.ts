@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { User } from '@supabase/supabase-js'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { isAdminEmail } from '@/lib/admin-identity'
+import { resolveSessionUser } from '@/lib/session-user'
 
 export { ADMIN_EMAIL, isAdminEmail } from '@/lib/admin-identity'
 
@@ -27,7 +28,7 @@ export function adminRoleCan(role: AdminRole, scope: string): boolean {
 
 export async function getAdminAccess(): Promise<{ user: User; role: AdminRole } | null> {
   const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = (await resolveSessionUser(supabase.auth)) as User | null
   if (!user) return null
   if (isAdminEmail(user.email)) return { user, role: 'owner' }
   const { data } = await createServiceClient().from('admin_team_members').select('role').eq('user_id', user.id).maybeSingle()

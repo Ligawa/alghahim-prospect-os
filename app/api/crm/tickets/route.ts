@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { emitWorkflowEvent } from '@/lib/workflows'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { insertTicketWithNumber, parseTicketNumber } from '@/lib/ticket-number'
 
 const TICKET_STATUSES = new Set(['open', 'in_progress', 'waiting', 'resolved'])
 const TICKET_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent'])
@@ -40,11 +41,27 @@ export async function GET(request: Request) {
   const baseColumns = 'id, company_id, contact_id, title, description, status, priority, owner_id, created_by, created_at, updated_at, crm_companies(name), crm_contacts(name)'
   const first = await auth.service
     .from('crm_tickets')
-    .select(`${baseColumns}, requester_name, requester_email, category, source`)
+    .select(`${baseColumns}, requester_name, requester_email, category, source, ticket_number`)
     .eq('workspace_id', workspaceId)
     .order('updated_at', { ascending: false })
     .limit(250)
   if (first.error && (first.error.code === '42703' || first.error.code === 'PGRST204')) {
+    // Pre-migration 202612110008: ticket_number does not exist yet; the
+    // number is parsed from the description footer instead.
+    const withRequester = await auth.service
+      .from('crm_tickets')
+      .select(`${baseColumns}, requester_name, requester_email, category, source`)
+      .eq('workspace_id', workspaceId)
+      .order('updated_at', { ascending: false })
+      .limit(250)
+    if (!withRequester.error) {
+      return NextResponse.json({
+        tickets: (withRequester.data ?? []).map((ticket: Record<string, unknown>) => ({
+          ...ticket,
+          ticket_number: parseTicketNumber(ticket.description as string | null),
+        })),
+      })
+    }
     // Pre-migration 202612110007: requester columns do not exist yet.
     const fallback = await auth.service
       .from('crm_tickets')
@@ -53,12 +70,22 @@ export async function GET(request: Request) {
       .order('updated_at', { ascending: false })
       .limit(250)
     if (fallback.error) return crmModuleError(fallback.error)
-    return NextResponse.json({ tickets: fallback.data ?? [] })
+    return NextResponse.json({
+      tickets: (fallback.data ?? []).map((ticket: Record<string, unknown>) => ({
+        ...ticket,
+        ticket_number: parseTicketNumber(ticket.description as string | null),
+      })),
+    })
   }
   const { data, error } = first
   if (error) return crmModuleError(error)
 
-  return NextResponse.json({ tickets: data ?? [] })
+  return NextResponse.json({
+    tickets: (data ?? []).map((ticket: Record<string, unknown>) => ({
+      ...ticket,
+      ticket_number: (ticket.ticket_number as string | null) ?? parseTicketNumber(ticket.description as string | null),
+    })),
+  })
 }
 
 export async function POST(request: Request) {
@@ -127,9 +154,7 @@ export async function POST(request: Request) {
     .single()
   if (companyError) return crmModuleError(companyError)
 
-  const { data: ticket, error } = await auth.service
-    .from('crm_tickets')
-    .insert({
+  const { ticket: inserted, ticketNumber, error } = await insertTicketWithNumber(auth.service, {
       workspace_id: workspaceId,
       company_id: company.id,
       contact_id: contactId,
@@ -140,9 +165,8 @@ export async function POST(request: Request) {
       owner_id: auth.user.id,
       created_by: auth.user.id,
     })
-    .select('id, company_id, contact_id, title, description, status, priority, owner_id, created_by, created_at, updated_at')
-    .single()
-  if (error) return crmModuleError(error)
+  if (error || !inserted) return crmModuleError(error ?? {})
+  const ticket = { ...inserted, company_id: company.id, contact_id: contactId, title, description, priority, status: 'open', owner_id: auth.user.id, created_by: auth.user.id, ticket_number: ticketNumber }
 
   const automationWarnings: string[] = []
   const { error: activityError } = await auth.service.from('crm_activities').insert({

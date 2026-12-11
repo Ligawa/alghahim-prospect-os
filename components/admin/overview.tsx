@@ -11,7 +11,7 @@ type Stats = {
   signups: { date: string; users: number; workspaces: number }[]
   recentAudit: { id: string; event_type: string; actor_email: string | null; workspace_id: string | null; workspace_name: string | null; created_at: string }[]
   attention: { tone: 'warning' | 'danger' | 'primary'; label: string; href: string }[]
-  health?: { billingEnabled: boolean; cycleDays: number; graceDays: number; lastBillingRunAt: string | null }
+  health?: { billingEnabled: boolean; cycleDays: number; graceDays: number; lastBillingRunAt: string | null; wallet?: { availableBalance: number; currency: string; lowFloat: boolean; thresholdKes: number } | null; walletError?: string | null }
 }
 
 export function eventLabel(type: string) {
@@ -30,6 +30,9 @@ export function AdminOverview() {
         <Link href="/admin/workspaces/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"><Plus className="size-4" />New workspace</Link>
       } />
       {error && <Notice tone="danger">{error.message}</Notice>}
+      {data?.health?.wallet?.lowFloat && <Notice tone="danger">PayHero service wallet float is low: {data.health.wallet.currency} {data.health.wallet.availableBalance.toLocaleString()} (warning below {data.health.wallet.currency} {data.health.wallet.thresholdKes.toLocaleString()}). Top up the prepaid wallet or M-Pesa collections may fail.</Notice>}
+      {data?.health?.wallet && !data.health.wallet.lowFloat && <Notice tone="primary">PayHero service wallet float: {data.health.wallet.currency} {data.health.wallet.availableBalance.toLocaleString()}.</Notice>}
+      {data?.health && !data.health.wallet && <Notice tone="warning">PayHero service wallet float unavailable{data.health.walletError ? `: ${data.health.walletError}` : '.'}</Notice>}
 
       {data && data.attention.length > 0 && (
         <Panel title="Needs your attention" icon={AlertTriangle} description="Items that may require a manual action.">
@@ -56,7 +59,7 @@ export function AdminOverview() {
             <StatCard icon={Target} label="Saved prospects" value={t.savedLeads.toLocaleString()} hint={`${t.leads.toLocaleString()} leads in database`} />
             <StatCard icon={Megaphone} label="Campaigns" value={t.campaigns.toLocaleString()} hint={`${t.emailEvents.toLocaleString()} email events in 30 days`} />
             <StatCard icon={MessageSquare} label="SMS this month" value={t.smsMonth.toLocaleString()} hint="Across all workspaces" />
-            <StatCard icon={CheckSquare} label="Open tasks" value={t.openTasks.toLocaleString()} hint={`${t.upcomingMeetings} upcoming meeting${t.upcomingMeetings === 1 ? '' : 's'}`} />
+            <StatCard icon={CheckSquare} label="Open tasks (all workspaces)" value={t.openTasks.toLocaleString()} hint={`${t.upcomingMeetings} upcoming meeting${t.upcomingMeetings === 1 ? '' : 's'}`} />
             <StatCard icon={CreditCard} label="Revenue collected" value={fmtMoney((t.revenueTotal ?? 0) * 100)} hint={`${fmtMoney((t.revenue30d ?? 0) * 100)} in last 30 days`} />
             <StatCard icon={CalendarClock} label="Pilots / trials" value={t.trials ?? 0} hint={`${t.inGrace ?? 0} in grace, ${t.suspended ?? 0} suspended`} />
             <StatCard icon={Target} label="Dataset businesses" value={(t.datasetBusinesses ?? 0).toLocaleString()} hint="East Africa imported dataset" />

@@ -4,6 +4,7 @@ import { PLANS } from '@/lib/paystack'
 import { BILLING_CONFIG, addDays } from '@/lib/billing-plans'
 import { payHeroBillingEnabled } from '@/lib/payhero-billing'
 import { planBreakdownKey, resolveSubscription } from '@/lib/entitlements'
+import { getPayHeroConfig, getServiceWalletBalance, payHeroConfigured } from '@/lib/payhero'
 
 const DAY = 86_400_000
 
@@ -32,8 +33,15 @@ export async function GET() {
     count('campaigns'),
     count('email_events', (query) => query.gte('created_at', since30)),
     count('sms_messages', (query) => query.gte('created_at', monthStart)),
-    count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed')),
-    count('meeting_requests', (query) => query.eq('status', 'confirmed').gte('starts_at', new Date().toISOString())),
+    count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed').neq('status', 'cancelled')),
+    // Upcoming meetings live in two tables: legacy meeting_requests and
+    // Phase 3 booking-page meeting_bookings (11 Dec 2026: Admin showed
+    // 0 upcoming despite 5 future bookings because only the legacy
+    // table was counted).
+    Promise.all([
+      count('meeting_requests', (query) => query.eq('status', 'confirmed').gte('starts_at', new Date().toISOString())),
+      count('meeting_bookings', (query) => query.eq('status', 'booked').gte('meeting_date', new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' }))),
+    ]).then(([legacy, bookings]) => legacy + bookings),
     count('sales_inquiries', (query) => query.gte('created_at', new Date(Date.now() - 7 * DAY).toISOString())),
     count('business_listings', (query) => query.eq('status', 'pending')),
   ])
@@ -92,10 +100,27 @@ export async function GET() {
   if (pendingListings) attention.push({ tone: 'primary', label: `${pendingListings} directory listing${pendingListings === 1 ? '' : 's'} awaiting review`, href: '/admin/directory' })
   if (inquiries7d) attention.push({ tone: 'primary', label: `${inquiries7d} new sales inquir${inquiries7d === 1 ? 'y' : 'ies'} this week`, href: '/admin/requests' })
   if (upcomingMeetings) attention.push({ tone: 'primary', label: `${upcomingMeetings} upcoming meeting${upcomingMeetings === 1 ? '' : 's'} booked`, href: '/admin/requests' })
+  // PayHero service-wallet float on the Overview too (11 Dec 2026: the
+  // warning only existed on Admin Billing, so a low float was invisible
+  // where Wilson actually looks). Honest unavailable state on failure.
+  const payHeroConfig = getPayHeroConfig()
+  let wallet: { availableBalance: number; currency: string; lowFloat: boolean; thresholdKes: number } | null = null
+  let walletError: string | null = null
+  if (payHeroConfig.enabled && payHeroConfigured()) {
+    try {
+      const balance = await getServiceWalletBalance()
+      wallet = { availableBalance: balance.availableBalance, currency: balance.currency, lowFloat: balance.availableBalance < payHeroConfig.lowFloatThresholdKes, thresholdKes: payHeroConfig.lowFloatThresholdKes }
+    } catch (error) {
+      walletError = error instanceof Error ? error.message : 'Could not read the PayHero service wallet.'
+    }
+  } else {
+    walletError = 'PayHero wallet balance unavailable — billing is not configured.'
+  }
+  if (wallet?.lowFloat) attention.push({ tone: 'danger', label: `PayHero service wallet float is low: ${wallet.currency} ${wallet.availableBalance.toLocaleString()} — top up or M-Pesa collections may fail`, href: '/admin/billing' })
 
   return NextResponse.json({
     totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings, revenueTotal, revenue30d, trials, inGrace, suspended, datasetBusinesses: datasetCount, formSubmissions },
-    health: { billingEnabled: payHeroBillingEnabled(), cycleDays: BILLING_CONFIG.cycleDays, graceDays: BILLING_CONFIG.graceDays, lastBillingRunAt: lastCron.data?.sent_at ?? null },
+    health: { billingEnabled: payHeroBillingEnabled(), cycleDays: BILLING_CONFIG.cycleDays, graceDays: BILLING_CONFIG.graceDays, lastBillingRunAt: lastCron.data?.sent_at ?? null, wallet, walletError },
     planBreakdown, signups, recentAudit, attention,
   })
 }

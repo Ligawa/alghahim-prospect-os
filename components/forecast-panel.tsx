@@ -47,6 +47,13 @@ export function ForecastPanel({ workspaceId }: { workspaceId: string | null }) {
   }, [workspaceId])
 
   useEffect(() => { void load() }, [load])
+  // Stage moves dispatch crm-dashboard-refresh; without listening the
+  // forecast table showed pre-move figures until reload (11 Dec).
+  useEffect(() => {
+    const refresh = () => { void load() }
+    window.addEventListener('crm-dashboard-refresh', refresh)
+    return () => window.removeEventListener('crm-dashboard-refresh', refresh)
+  }, [load])
 
   if (!workspaceId || loading) return null
   if (error || !forecast) return <p className="text-sm text-muted-foreground">{error || 'Forecast unavailable.'}</p>

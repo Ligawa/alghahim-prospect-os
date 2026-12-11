@@ -2,10 +2,11 @@ import Script from 'next/script'
 import { MediaManager } from '@/components/media-manager'
 import { LandingPage } from '@/components/marketing/landing-page'
 import { createServerClient } from '@/lib/supabase/server'
+import { resolveSessionUser } from '@/lib/session-user'
 
 export default async function Page() {
   const supabase = await createServerClient()
-  const { data: { user } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }))
+  const user = await resolveSessionUser(supabase.auth)
   if (user) return <MediaManager />
   // Support chat on the public homepage, bottom-left (Wilson, 11 Dec
   // 2026). Renders nothing until live chat is enabled with a named

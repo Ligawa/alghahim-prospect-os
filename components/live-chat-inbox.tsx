@@ -23,6 +23,8 @@ type Conversation = {
   last_message_at: string
   assigned_to?: string | null
   escalated_at?: string | null
+  ticket_number?: string | null
+  visitor_typing_at?: string | null
 }
 type TeamMember = { userId: string; role: string; name: string }
 type Message = { id: string; sender: 'visitor' | 'agent' | 'system'; body: string; created_at: string }
@@ -43,6 +45,10 @@ type InboxData = {
   migrationApplied: boolean
 }
 
+export function isVisitorTyping(conversation: { visitor_typing_at?: string | null } | null | undefined, now = Date.now()): boolean {
+  return Boolean(conversation?.visitor_typing_at && now - Date.parse(conversation.visitor_typing_at) < 6000)
+}
+
 const inputClass = 'w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
@@ -58,6 +64,7 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
   const [transferTo, setTransferTo] = useState('')
   const seenChats = useRef<Map<string, string> | null>(null)
   const seenMessages = useRef<Set<string> | null>(null)
+  const lastTypingSent = useRef(0)
 
   const load = useCallback(async (conversationId?: string | null) => {
     if (!workspaceId) return
@@ -95,7 +102,7 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
   useEffect(() => { void load(selected) }, [load, selected])
   // Poll so visitor messages arrive without a manual refresh.
   useEffect(() => {
-    const timer = setInterval(() => { void load(selected) }, 5_000)
+    const timer = setInterval(() => { void load(selected) }, 3_000)
     return () => clearInterval(timer)
   }, [load, selected])
 
@@ -120,7 +127,19 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
         } : prev)
         setAlert(payload.action === 'claim' ? 'Chat claimed by you.' : 'Chat reassigned.')
       }
-      if (payload.action === 'create_ticket') setAlert('Support ticket created from this chat.')
+      if (payload.action === 'create_ticket') {
+        const number = typeof body.ticketNumber === 'string' ? body.ticketNumber : null
+        setAlert(number
+          ? `Ticket ${number} issued${body.emailSent ? ' — confirmation emailed to the visitor.' : body.alreadyIssued ? ' (already issued for this chat).' : ' — shown in the chat; no visitor email to send to.'}`
+          : 'Support ticket created from this chat.')
+        if (number && selected) {
+          setData((prev) => prev ? {
+            ...prev,
+            conversations: prev.conversations.map((c) =>
+              c.id === selected ? { ...c, ticket_number: number } : c),
+          } : prev)
+        }
+      }
       await load(selected)
     } finally {
       setBusy(false)
@@ -215,13 +234,22 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                       onClick={() => setSelected(conversation.id)}
                       className={`w-full rounded-xl border px-3 py-2.5 text-left text-sm ${selected === conversation.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted'}`}
                     >
+                      <span aria-hidden="true" className="mr-2 inline-flex size-7 items-center justify-center rounded-full bg-orange-100 align-middle text-xs font-bold text-orange-900 dark:bg-orange-950 dark:text-orange-100">
+                        {(conversation.visitor_name ?? conversation.visitor_email ?? 'A').trim().charAt(0).toUpperCase()}
+                      </span>
                       <span className="font-medium">{conversation.visitor_name ?? conversation.visitor_email ?? 'Anonymous visitor'}</span>
+                      {isVisitorTyping(conversation) && (
+                        <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+                          typing<span className="animate-pulse">…</span>
+                        </span>
+                      )}
                       <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs capitalize">{conversation.status}</span>
                       <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-900 dark:bg-orange-950 dark:text-orange-100">
                         {conversation.assigned_to
                           ? `Claimed by ${(data.team ?? []).find((m) => m.userId === conversation.assigned_to)?.name ?? 'team member'}${conversation.escalated_at ? ' · escalated' : ''}`
                           : 'Unclaimed'}
                       </span>
+                      {conversation.ticket_number && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-900 dark:bg-orange-950 dark:text-orange-100">{conversation.ticket_number}</span>}
                       {conversation.outcome && <span className="ml-2 text-xs text-muted-foreground">{conversation.outcome.replaceAll('_', ' ')}</span>}
                       <span className="block text-xs text-muted-foreground">
                         {conversation.visitor_email ?? 'No email given'} · {new Date(conversation.last_message_at).toLocaleString()}
@@ -235,7 +263,11 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
         </section>
 
         <section className="rounded-2xl border border-border bg-card p-5">
-          <h3 className="font-semibold">Transcript</h3>
+          <h3 className="font-semibold">
+            {selectedConversation
+              ? `Chat with ${selectedConversation.visitor_name ?? selectedConversation.visitor_email ?? 'anonymous visitor'}`
+              : 'Transcript'}
+          </h3>
           {!selected
             ? <p className="mt-3 text-sm text-muted-foreground">Choose a conversation. Transcripts are visible only to this workspace.</p>
             : (
@@ -243,6 +275,11 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                 <p role="status" className={`rounded-xl px-3 py-2 text-sm font-medium ${claim.claimed ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'bg-orange-50 text-orange-900 dark:bg-orange-950 dark:text-orange-100'}`}>
                   {claim.label}{selectedConversation?.escalated_at ? ' · escalated' : ''}
                 </p>
+                {selectedConversation?.ticket_number && (
+                  <p role="status" className="rounded-xl bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-900 dark:bg-orange-950 dark:text-orange-100">
+                    Ticket {selectedConversation.ticket_number} issued for this chat
+                  </p>
+                )}
                 <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
                   {data.messages.map((message) => (
                     <div
@@ -261,6 +298,16 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                       </span>
                     </div>
                   ))}
+                  {isVisitorTyping(selectedConversation) && (
+                    <div role="status" className="flex items-center gap-2 self-start rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+                      Visitor is typing
+                      <span className="flex gap-1" aria-hidden="true">
+                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600" />
+                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:150ms]" />
+                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:300ms]" />
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {claim.showClaimButton && (
@@ -277,10 +324,21 @@ export function LiveChatInbox({ workspaceId }: { workspaceId: string | null }) {
                     onClick={() => void act({ action: 'transfer', toUserId: transferTo })}>Refer</Button>
                   <Button size="sm" variant="outline" disabled={busy}
                     onClick={() => void act({ action: 'escalate' })}>Escalate</Button>
-                  <Button size="sm" variant="outline" disabled={busy}
-                    onClick={() => void act({ action: 'create_ticket' })}>Create ticket from chat</Button>
+                  {!selectedConversation?.ticket_number && (
+                    <Button size="sm" variant="outline" disabled={busy}
+                      onClick={() => void act({ action: 'create_ticket' })}>Create ticket from chat</Button>
+                  )}
                 </div>
-                <textarea className={inputClass} rows={3} value={reply} onChange={(e) => setReply(e.target.value)}
+                <textarea className={inputClass} rows={3} value={reply} onChange={(e) => {
+                    setReply(e.target.value)
+                    if (workspaceId && selected && Date.now() - lastTypingSent.current > 2500) {
+                      lastTypingSent.current = Date.now()
+                      void fetch('/api/live-chat', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ workspaceId, conversationId: selected, action: 'typing' }),
+                      }).catch(() => {})
+                    }
+                  }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && reply.trim()) { e.preventDefault(); void act({ action: 'reply', body: reply }); setReply('') } }}
                   placeholder="Reply as a human — Enter to send, Shift+Enter for a new line." />
                 <div className="flex flex-wrap gap-2">

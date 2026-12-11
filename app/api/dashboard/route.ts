@@ -5,6 +5,7 @@ import { isUuid } from '@/lib/uuid'
 import { normaliseOutcomeLeadIds, withProbabilityFallback } from '@/lib/lead-outcomes'
 import { loadSavedProspects } from '@/lib/saved-prospects'
 import { loadRecentActivity } from '@/lib/activity-events'
+import { resolveSessionUser } from '@/lib/session-user'
 
 function workspaceSlug(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
 
@@ -21,7 +22,7 @@ export async function GET() {
     const requestHeaders = await headers()
     const domainSlug = requestHeaders.get('x-workspace-slug')
     const supabase = await createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await resolveSessionUser(supabase.auth)
     if (!user) return NextResponse.json({ error: 'Sign in to load dashboard data.' }, { status: 401 })
     const { data: membership } = domainSlug ? await supabase.from('workspace_members').select('workspace_id, workspaces!inner(id, name)').eq('user_id', user.id).limit(100) : await supabase.from('workspace_members').select('workspace_id').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1)
     const domainMembership = Array.isArray(membership) ? membership.find((item) => workspaceSlug(String((item as { workspaces?: { name?: string } }).workspaces?.name ?? '')) === domainSlug) : null
