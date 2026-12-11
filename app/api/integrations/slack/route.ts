@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
-import { normalizeAlerts, slackConfigured, summarizeSlack } from '@/lib/slack-integration'
+import { normalizeAlerts, slackConfigured, slackSigningConfigured, summarizeSlack } from '@/lib/slack-integration'
 import { authorizeSlackUser, findSlack, slackApi } from '@/lib/slack-server'
 import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 import { originOf } from '@/lib/marketing'
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const auth = await authorizeSlackUser(workspaceId)
   if ('response' in auth) return auth.response
   const { row, migrationRequired } = await findSlack(auth.service, workspaceId!)
-  const status = summarizeSlack({ configured: slackConfigured(), row, origin: originOf(request), migrationRequired })
+  const status = summarizeSlack({ configured: slackConfigured(), signingConfigured: slackSigningConfigured(), row, origin: originOf(request), migrationRequired })
   let channels: { id: string; name: string; isPrivate: boolean }[] = []
   if (status.status === 'connected') {
     const { data } = await auth.service.from('workspace_slack_connections').select('access_token_encrypted').eq('workspace_id', workspaceId!).maybeSingle()

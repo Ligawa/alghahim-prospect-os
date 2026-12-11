@@ -9,11 +9,19 @@ export type SlackAlerts = Record<SlackAlertType, boolean>
 export const DEFAULT_SLACK_ALERTS: SlackAlerts = { lead: true, booking: true, payment: true, ticket: true }
 
 export function slackConfigured(env: Record<string, string | undefined> = process.env) {
-  return Boolean(env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET && env.SLACK_SIGNING_SECRET)
+  return Boolean(env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET)
+}
+export function slackSigningConfigured(env: Record<string, string | undefined> = process.env) {
+  return Boolean(env.SLACK_SIGNING_SECRET)
 }
 export function slackSetupMessage(env: Record<string, string | undefined> = process.env) {
   return slackConfigured(env) ? null
-    : 'Slack is setup-required: add SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET in Vercel (Production, Preview, Development), then redeploy.'
+    : 'Slack is setup-required: add SLACK_CLIENT_ID and SLACK_CLIENT_SECRET in Vercel (Production, Preview, Development), then redeploy.'
+}
+export function slackWarningMessage(env: Record<string, string | undefined> = process.env) {
+  return slackConfigured(env) && !slackSigningConfigured(env)
+    ? 'SLACK_SIGNING_SECRET is not set — connecting, channel choice and test alerts still work; add it in Vercel to enable verified Slack webhooks.'
+    : null
 }
 export function slackRedirectUri(origin: string) { return `${origin.replace(/\/$/, '')}${SLACK_CALLBACK_PATH}` }
 export function slackAuthUrl(input: { clientId: string; origin: string; state: string }) {
@@ -29,8 +37,8 @@ export function slackAlertText(type: SlackAlertType | 'test', detail: string) {
   return `:bell: *Prospect OS — ${label}*\n${detail}`.slice(0, 3000)
 }
 export type SlackRow = { team_id: string; team_name: string | null; channel_id: string | null; channel_name: string | null; scopes: string[] | null; alerts: unknown; created_at: string } | null
-export function summarizeSlack(input: { configured: boolean; row: SlackRow; origin: string; migrationRequired?: boolean }) {
-  const base = { configured: input.configured, setupMessage: input.configured ? null : slackSetupMessage({}), redirectUri: slackRedirectUri(input.origin), alerts: normalizeAlerts(input.row?.alerts) }
+export function summarizeSlack(input: { configured: boolean; row: SlackRow; origin: string; migrationRequired?: boolean; signingConfigured?: boolean }) {
+  const base = { configured: input.configured, setupMessage: input.configured ? null : slackSetupMessage({}), warningMessage: input.configured && input.signingConfigured === false ? slackWarningMessage({ SLACK_CLIENT_ID: 'x', SLACK_CLIENT_SECRET: 'x' }) : null, redirectUri: slackRedirectUri(input.origin), alerts: normalizeAlerts(input.row?.alerts) }
   if (!input.configured) return { ...base, status: 'setup_required' as const, teamName: null, channelId: null, channelName: null }
   if (input.migrationRequired) return { ...base, status: 'migration_required' as const, setupMessage: 'Apply migration 202612110014_workspace_slack_connections.sql, then reconnect.', teamName: null, channelId: null, channelName: null }
   if (!input.row) return { ...base, status: 'not_connected' as const, teamName: null, channelId: null, channelName: null }

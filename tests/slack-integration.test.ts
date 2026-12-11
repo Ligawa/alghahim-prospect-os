@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeAlerts, slackAuthUrl, slackConfigured, slackAlertText, summarizeSlack } from '../lib/slack-integration'
+import { normalizeAlerts, slackAuthUrl, slackConfigured, slackSigningConfigured, slackWarningMessage, slackAlertText, summarizeSlack } from '../lib/slack-integration'
 describe('slack', () => {
-  it('requires all three env vars', () => {
-    expect(slackConfigured({ SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b' })).toBe(false)
-    expect(slackConfigured({ SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b', SLACK_SIGNING_SECRET: 'c' })).toBe(true)
+  it('connects with client id/secret only; signing secret optional warning', () => {
+    expect(slackConfigured({ SLACK_CLIENT_ID: 'a' })).toBe(false)
+    expect(slackConfigured({ SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b' })).toBe(true)
+    expect(slackSigningConfigured({})).toBe(false)
+    expect(slackWarningMessage({ SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b' })).toContain('still work')
+    expect(slackWarningMessage({ SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b', SLACK_SIGNING_SECRET: 'c' })).toBeNull()
+    expect(summarizeSlack({ configured: true, signingConfigured: false, row: null, origin: 'https://x' })).toMatchObject({ status: 'not_connected', warningMessage: expect.stringContaining('SLACK_SIGNING_SECRET') })
   })
   it('auth url has scopes and redirect', () => {
     const u = slackAuthUrl({ clientId: 'x', origin: 'https://prospect.alghahim.co.ke/', state: 's' })

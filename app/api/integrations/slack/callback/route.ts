@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const done = (s: string, d?: string) => NextResponse.redirect(`${origin}/?${new URLSearchParams({ view: 'Settings', slack: s, ...(d ? { detail: d } : {}) })}`)
   const q = new URL(request.url).searchParams
   if (q.get('error')) return done('error', 'Slack access was not granted.')
-  if (!slackConfigured()) return done('setup_required', 'Add SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET in Vercel, then redeploy.')
+  if (!slackConfigured()) return done('setup_required', 'Add SLACK_CLIENT_ID and SLACK_CLIENT_SECRET in Vercel, then redeploy.')
   const state = verifyState(q.get('state')); const code = q.get('code')
   if (!state || state.p !== 'slack' || !code) return done('error', 'The connection request expired. Please try again.')
   const supabase = await createServerClient()
