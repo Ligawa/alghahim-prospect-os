@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { emitWorkflowEvent } from '@/lib/workflows'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
-import { insertTicketWithNumber, parseTicketNumber } from '@/lib/ticket-number'
+import { ensureTicketNumbers, insertTicketWithNumber, parseTicketNumber } from '@/lib/ticket-number'
 
 const TICKET_STATUSES = new Set(['open', 'in_progress', 'waiting', 'resolved'])
 const TICKET_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent'])
@@ -56,10 +56,11 @@ export async function GET(request: Request) {
       .limit(250)
     if (!withRequester.error) {
       return NextResponse.json({
-        tickets: (withRequester.data ?? []).map((ticket: Record<string, unknown>) => ({
+        tickets: await ensureTicketNumbers(auth.service, (withRequester.data ?? []).map((ticket: Record<string, unknown>) => ({
           ...ticket,
+          id: ticket.id as string,
           ticket_number: parseTicketNumber(ticket.description as string | null),
-        })),
+        }))),
       })
     }
     // Pre-migration 202612110007: requester columns do not exist yet.
@@ -71,20 +72,24 @@ export async function GET(request: Request) {
       .limit(250)
     if (fallback.error) return crmModuleError(fallback.error)
     return NextResponse.json({
-      tickets: (fallback.data ?? []).map((ticket: Record<string, unknown>) => ({
+      tickets: await ensureTicketNumbers(auth.service, (fallback.data ?? []).map((ticket: Record<string, unknown>) => ({
         ...ticket,
+        id: ticket.id as string,
         ticket_number: parseTicketNumber(ticket.description as string | null),
-      })),
+      }))),
     })
   }
   const { data, error } = first
   if (error) return crmModuleError(error)
 
+  // Old tickets predate numbering: backfill + persist so the queue
+  // always shows a TKT number (Wilson, 11 Dec 2026).
   return NextResponse.json({
-    tickets: (data ?? []).map((ticket: Record<string, unknown>) => ({
+    tickets: await ensureTicketNumbers(auth.service, (data ?? []).map((ticket: Record<string, unknown>) => ({
       ...ticket,
+      id: ticket.id as string,
       ticket_number: (ticket.ticket_number as string | null) ?? parseTicketNumber(ticket.description as string | null),
-    })),
+    }))),
   })
 }
 

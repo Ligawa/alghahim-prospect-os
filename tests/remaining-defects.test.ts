@@ -71,7 +71,7 @@ describe('campaigns reconcile with sequences', () => {
   it('same-named campaign mirror carries sequence figures', () => {
     const [campaign] = reconcileCampaigns(
       [{ name: 'Phase 2 final live test', workspace_id: 'w1', status: 'draft' }],
-      [{ id: 's1', name: 'phase 2 final live test', workspace_id: 'w1', status: 'active', enrolled: 5, sent: 8 }],
+      [{ id: 's1', name: 'phase 2 final live test', workspace_id: 'w1', status: 'active', enrolled: 5, sent: 8, steps: 3 }],
     )
     expect(campaign.displayStatus).toBe('active')
     expect(campaign.linkedSequence?.enrolled).toBe(5)

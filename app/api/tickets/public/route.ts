@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isHoneypotFilled, validatePublicTicket, type PublicTicketInput } from '@/lib/tickets'
 import { buildTicketEmail, insertTicketWithNumber } from '@/lib/ticket-number'
-import { sendResendEmail } from '@/lib/resend'
+import { sendChatEmail } from '@/lib/chat-email'
 
 export const dynamic = 'force-dynamic'
 
@@ -124,10 +124,7 @@ export async function POST(request: Request) {
     ticketNumber, workspaceName: name, requesterName: ticket.name,
     title: ticket.subject, source: 'public',
   })
-  const sent = await sendResendEmail(
-    { from: 'Alghahim Africa <prospects@alghahim.co.ke>', to: [ticket.email], subject: email.subject, html: email.html, text: email.text },
-    `ticket-number-${ticketNumber}`,
-  )
+  const sent = await sendChatEmail(ticket.email, email, `ticket-number-${ticketNumber}`)
   if (!sent.ok) console.error('[public-tickets] ticket email failed', sent.error)
 
   return NextResponse.json(

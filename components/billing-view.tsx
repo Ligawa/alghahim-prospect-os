@@ -6,15 +6,15 @@ import { AlertTriangle, Check, CreditCard, Download, ExternalLink, Loader2, Rece
 import { Button } from '@/components/ui/button'
 
 type PriceDue = { amount: number; baseAmount: number; discountPercent: number }
-type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[]; priceDue?: PriceDue }
+type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[]; priceDue?: PriceDue; limits?: { seats: number; workspaces: number; contacts: number | null; sequences: number | null; monthlySms: number; searchesPerDay: number; sequenceSendsPerMonth: number } }
 type Subscription = {
   plan: string; status: string; state?: string; readOnly?: boolean; currentPeriodEnd: string | null
   graceEndsAt?: string | null; trialEndsAt?: string | null; provider?: string | null
   billingPhoneMasked?: string | null; foundingOffer?: boolean; priceLockUntil?: string | null; manageable: boolean
 }
 type Transaction = { reference: string; plan: string; amount: number; currency: string; status: string; created_at: string; provider?: string | null; mpesa_receipt?: string | null; period_end?: string | null; purpose?: string | null; discount_percent?: number | null }
-type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; contacts?: number | null; sequences?: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
-type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts?: number; sequences?: number; workspaces: number }
+type Entitlements = { label: string; seats: number; workspaces: number; savedLeads: number | null; contacts?: number | null; sequences?: number | null; monthlySms: number; searchesPerDay?: number; sequenceSendsPerMonth?: number; sms: boolean; briefings: boolean; teamTasks: boolean }
+type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts?: number; sequences?: number; workspaces: number; searchesToday?: number; sequenceSends30Days?: number }
 type BillingData = {
   configured: boolean
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
@@ -353,6 +353,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
               {current.priceLockUntil && ` · Price locked until ${formatDate(current.priceLockUntil)}`}
             </p>
             {current.status === 'attention' && <p className="mt-2 text-sm text-destructive">Your last renewal failed. Update your payment method to keep the plan active.</p>}
+            <p className="mt-2 text-sm text-muted-foreground">Billing cycle: every 30 days. If payment is late you keep full access for a 2-day grace period after the due date; after that access is suspended until payment, and paying restores it immediately. Your data is never deleted.</p>
           </div>
         </div>
         {data.canManage && current.manageable && (
@@ -372,6 +373,8 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
           <UsageMeter label="Team seats" used={data.usage.seats} limit={data.entitlements.seats} softWarnPercent={softWarn} />
           <UsageMeter label="SMS sent this month" used={data.usage.smsThisMonth} limit={data.entitlements.monthlySms} softWarnPercent={softWarn} />
           <UsageMeter label="Workspaces you own" used={data.usage.workspaces} limit={data.entitlements.workspaces} softWarnPercent={softWarn} />
+          <UsageMeter label="Prospect searches today" used={data.usage.searchesToday ?? 0} limit={data.entitlements.searchesPerDay ?? null} softWarnPercent={softWarn} />
+          <UsageMeter label="Sequence sends (30 days)" used={data.usage.sequenceSends30Days ?? 0} limit={data.entitlements.sequenceSendsPerMonth ?? null} softWarnPercent={softWarn} />
         </div>
         <ul className="mt-5 flex flex-wrap gap-2 text-sm">
           {[
@@ -447,6 +450,14 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
               <ul className="flex flex-1 flex-col gap-2.5">
                 {plan.features.map((feature) => <li key={feature} className="flex items-start gap-2 text-sm"><Check className="mt-0.5 size-4 shrink-0 text-primary" />{feature}</li>)}
               </ul>
+              {plan.limits && (
+                <dl className="grid grid-cols-2 gap-2 rounded-xl bg-muted/60 p-3 text-xs">
+                  <div><dt className="text-muted-foreground">Searches / day</dt><dd className="font-semibold">{plan.limits.searchesPerDay.toLocaleString()}</dd></div>
+                  <div><dt className="text-muted-foreground">Sequence sends / 30 days</dt><dd className="font-semibold">{plan.limits.sequenceSendsPerMonth.toLocaleString()}</dd></div>
+                  <div><dt className="text-muted-foreground">Saved prospects</dt><dd className="font-semibold">{plan.limits.contacts === null ? 'Unlimited' : plan.limits.contacts.toLocaleString()}</dd></div>
+                  <div><dt className="text-muted-foreground">Seats · Sequences</dt><dd className="font-semibold">{plan.limits.seats} · {plan.limits.sequences ?? 'Unlimited'}</dd></div>
+                </dl>
+              )}
               <Button
                 variant={featured ? 'default' : 'outline'}
                 disabled={!data.canManage || pendingPlan !== null || Boolean(pendingPayment) || (payHeroEnabled ? !data.payhero?.configured : !data.configured)}

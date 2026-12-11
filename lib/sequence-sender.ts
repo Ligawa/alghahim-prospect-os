@@ -39,6 +39,7 @@ import {
 } from '@/lib/sequences'
 import { emitWorkflowEvent } from '@/lib/workflows'
 import { recordActivityEvent } from '@/lib/activity-events'
+import { checkOutreachProtection, recordOutreachClaim } from '@/lib/outreach-protection'
 
 type Service = ReturnType<typeof createServiceClient>
 
@@ -121,7 +122,7 @@ async function sendEmailStep(
   step: StepRow,
   sequence: SequenceRow,
   variant: 'A' | 'B',
-): Promise<'sent' | 'skipped' | 'bounced' | 'failed'> {
+) : Promise<'sent' | 'skipped' | 'bounced' | 'failed' | 'blocked'> {
   const { data: preference } = await supabase
     .from('contact_preferences')
     .select('email_status')
@@ -162,6 +163,24 @@ async function sendEmailStep(
   if (!contact?.email_verified) {
     await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: 'email', reason: 'email not verified' })
     return 'skipped'
+  }
+  // Duplicate-outreach protection at send time too: another workspace
+  // may have contacted this business since enrolment, or it opted out.
+  const [decision] = await checkOutreachProtection(supabase, {
+    leadIds: [enrollment.lead_id],
+    workspaceId: sequence.workspace_id,
+    sequenceId: enrollment.sequence_id,
+    confirmDuplicates: true,
+  }).catch(() => [{ allowed: true, message: null }])
+  if (decision && !decision.allowed) {
+    await recordEvent(supabase, enrollment, 'skipped', variant, {
+      step: enrollment.current_step, channel: 'email',
+      reason: 'duplicate_outreach_protection', message: decision.message,
+    })
+    await supabase.from('sequence_enrollments')
+      .update({ status: 'paused', next_send_at: null, updated_at: new Date().toISOString() })
+      .eq('id', enrollment.id)
+    return 'blocked'
   }
   const workspaceId = sequence.workspace_id
   if (!workspaceId) {
@@ -238,6 +257,11 @@ async function sendEmailStep(
       actorId: enrollment.user_id,
       details: { sequence_id: enrollment.sequence_id, enrollment_id: enrollment.id, step: enrollment.current_step },
     })
+    await recordOutreachClaim(supabase, {
+      leadId: enrollment.lead_id, company: lead?.company ?? null, emails: [email],
+      phone: lead?.phone ?? null, website: lead?.website ?? null,
+      workspaceId: sequence.workspace_id, sequenceId: enrollment.sequence_id,
+    }).catch(() => undefined)
     return 'sent'
   } catch (sendError) {
     console.error('[sequence] email failed', sendError)
@@ -391,6 +415,9 @@ export async function processDueSequenceSteps(
       } else if (outcome === 'failed') {
         // Do not advance: the step stays due and retries next run.
         result.failed++
+      } else if (outcome === 'blocked') {
+        // Paused by duplicate-outreach protection; never advances.
+        result.skipped++
       }
       // 'bounced' marks the enrollment itself; nothing further to advance.
     } else {

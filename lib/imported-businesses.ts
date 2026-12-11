@@ -40,10 +40,19 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
   if (filters.hasContactPerson === true) search = search.not('contact_person', 'is', null).neq('contact_person', '')
   else if (filters.hasContactPerson === false) search = search.or('contact_person.is.null,contact_person.eq.')
 
-  const { data, error } = await search
+  // Quarantined rows (dataset cleaning) never surface in prospecting.
+  // Pre-migration the column does not exist: retry without the filter.
+  let { data, error } = await search
+    .is('quarantine_reason', null)
     .order('business_name', { ascending: true })
     .limit(limit)
     .abortSignal(AbortSignal.timeout(6000))
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ;({ data, error } = await search
+      .order('business_name', { ascending: true })
+      .limit(limit)
+      .abortSignal(AbortSignal.timeout(6000)))
+  }
 
   if (error) {
     console.error('[v0] imported business search failed', { code: error.code, message: error.message })

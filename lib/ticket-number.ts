@@ -54,7 +54,10 @@ export function buildTicketEmail(input: TicketEmailInput): { subject: string; ht
     '',
     'Please quote your ticket number in any follow-up so we can find your request quickly. We will reply to this email address.',
     '',
-    `— ${workspace} (via Prospect OS)`,
+    'Warm regards,',
+    'The Alghahim Africa team',
+    '',
+    'Reply to this email any time — it reaches us at info@alghahim.co.ke.',
   ].join('\n')
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#fff7ed;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#111827">
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #fed7aa;border-radius:20px;overflow:hidden">
@@ -73,7 +76,7 @@ export function buildTicketEmail(input: TicketEmailInput): { subject: string; ht
         <tr><td style="padding:8px 0;color:#6b7280;width:110px">Subject</td><td style="padding:8px 0;font-weight:600">${escapeHtml(input.title)}</td></tr>
         <tr><td style="padding:8px 0;color:#6b7280">Status</td><td style="padding:8px 0">Open — our team will reply to this email address.</td></tr>
       </table>
-      <p style="margin:20px 0 0;color:#6b7280;font-size:13px">Powered by Prospect OS · ${escapeHtml(workspace)}</p>
+      <p style="margin:20px 0 0;color:#6b7280;font-size:13px">Just reply to this email if you need anything else — it reaches us at info@alghahim.co.ke.</p>
     </div>
   </div>
 </body></html>`
@@ -103,9 +106,10 @@ export async function insertTicketWithNumber(
     if (code === '23505') { ticketNumber = generateTicketNumber(); continue }
     if (code === '42703' || code === 'PGRST204') {
       const description = `${typeof row.description === 'string' ? row.description : ''}\n\nTicket number: ${ticketNumber}`.trim()
+      const { conversation_id: _conversationId, ...legacyRow } = row
       const fallback = (await service
         .from('crm_tickets')
-        .insert({ ...row, description })
+        .insert({ ...legacyRow, description })
         .select('id')
         .single()) as InsertResult
       return { ticket: fallback.data, ticketNumber, error: fallback.error }
@@ -113,4 +117,54 @@ export async function insertTicketWithNumber(
     return { ticket: null, ticketNumber, error: result.error }
   }
   return { ticket: null, ticketNumber, error: { message: 'Could not allocate a unique ticket number.' } }
+}
+
+export type TicketRowLike = {
+  id: string
+  ticket_number?: string | null
+  description?: string | null
+  [key: string]: unknown
+}
+
+/**
+ * Backfill numbers for tickets created before ticket numbering
+ * (Wilson, 11 Dec 2026 re-verify: old queue tickets showed no number
+ * and the existing chat ticket had no banner). Assigns and persists a
+ * unique TKT number to every row missing one; rows whose number only
+ * exists in the description footer are promoted to the column.
+ * Best-effort per row: a failure leaves that row unchanged.
+ */
+export async function ensureTicketNumbers<T extends TicketRowLike>(
+  service: { from: (table: string) => any },
+  tickets: T[],
+): Promise<T[]> {
+  const result: T[] = []
+  for (const ticket of tickets) {
+    const existing = ticket.ticket_number ?? parseTicketNumber(ticket.description)
+    if (existing) {
+      if (!ticket.ticket_number) {
+        await service.from('crm_tickets').update({ ticket_number: existing })
+          .eq('id', ticket.id).is('ticket_number', null)
+      }
+      result.push({ ...ticket, ticket_number: existing })
+      continue
+    }
+    let assigned: string | null = null
+    for (let attempt = 0; attempt < 5 && !assigned; attempt++) {
+      const candidate = generateTicketNumber()
+      const { error } = await service.from('crm_tickets')
+        .update({ ticket_number: candidate })
+        .eq('id', ticket.id).is('ticket_number', null)
+      if (!error) assigned = candidate
+      else if (error.code !== '23505') break
+    }
+    result.push({ ...ticket, ticket_number: assigned })
+  }
+  return result
+}
+
+/** System-note text that proves a chat ticket exists even without a number. */
+export function chatTicketAlreadyCreated(bodies: (string | null | undefined)[]): boolean {
+  return bodies.some((body) =>
+    /support ticket has been created from this chat|ticket TKT-[A-Z0-9]{6} has been issued/i.test(body ?? ''))
 }

@@ -18,17 +18,20 @@ export async function GET() {
   const service = createServiceClient()
   const { data: sequenceRows } = await service
     .from('sequences')
-    .select('id, name, workspace_id, status')
+    .select('id, name, workspace_id, status, description, created_at, updated_at')
     .eq('user_id', user.id)
     .in('workspace_id', workspaceIds.length ? workspaceIds : ['00000000-0000-0000-0000-000000000000'])
   const sequenceIds = (sequenceRows ?? []).map((row) => row.id as string)
   const enrolled = new Map<string, number>()
   const sent = new Map<string, number>()
+  const steps = new Map<string, number>()
   if (sequenceIds.length) {
-    const [{ data: enrollments }, { data: events }] = await Promise.all([
+    const [{ data: enrollments }, { data: events }, { data: stepRows }] = await Promise.all([
       service.from('sequence_enrollments').select('sequence_id').in('sequence_id', sequenceIds),
       service.from('sequence_events').select('sequence_id, event_type').in('sequence_id', sequenceIds).eq('event_type', 'sent'),
+      service.from('sequence_steps').select('sequence_id').in('sequence_id', sequenceIds),
     ])
+    for (const row of stepRows ?? []) steps.set(row.sequence_id as string, (steps.get(row.sequence_id as string) ?? 0) + 1)
     for (const row of enrollments ?? []) enrolled.set(row.sequence_id as string, (enrolled.get(row.sequence_id as string) ?? 0) + 1)
     for (const row of events ?? []) sent.set(row.sequence_id as string, (sent.get(row.sequence_id as string) ?? 0) + 1)
   }
@@ -39,6 +42,10 @@ export async function GET() {
     status: row.status as string,
     enrolled: enrolled.get(row.id as string) ?? 0,
     sent: sent.get(row.id as string) ?? 0,
+    steps: steps.get(row.id as string) ?? 0,
+    description: (row.description as string | null) ?? null,
+    created_at: (row.created_at as string | null) ?? null,
+    updated_at: (row.updated_at as string | null) ?? null,
   }))
   return NextResponse.json({ campaigns: reconcileCampaigns(data ?? [], summaries) })
 }

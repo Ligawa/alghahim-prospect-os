@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { sendResendEmail } from '@/lib/resend'
+import { buildMissedChatEmail, sendChatEmail } from '@/lib/chat-email'
 import { emitChatEvent } from '@/lib/workflows'
 import { recordActivityEvent } from '@/lib/activity-events'
 import {
@@ -46,12 +46,10 @@ function clientKey(request: Request, workspaceId: string) {
   return `${workspaceId}:${ip}`
 }
 
-const SENDER = 'Alghahim Africa <prospects@alghahim.co.ke>'
 async function missedEmail(input: { to: string; workspaceName: string | null; conversationId: string }) {
-  const name = input.workspaceName ?? 'The team'
-  const text = `Thanks for your website chat message to ${name}. Sorry we missed you — a person will reply to this email address as soon as they can.`
-  await sendResendEmail(
-    { from: SENDER, to: [input.to], subject: `Sorry we missed your chat — ${name}`, html: `<p>${text}</p>`, text },
+  await sendChatEmail(
+    input.to,
+    buildMissedChatEmail({ workspaceName: input.workspaceName }),
     `live-chat-missed-${input.conversationId}`,
   )
 }
@@ -72,7 +70,7 @@ export async function GET(request: Request) {
   const availability = chatAvailability(settings)
   if (!conversationId) {
     return NextResponse.json(
-      { enabled: availability.active, withinHours: availability.withinHours, message: availability.message, workspaceName, answererName: settings.answererName, replyWithinMinutes: settings.replyWithinMinutes },
+      { enabled: availability.active, withinHours: availability.withinHours, message: availability.message, workspaceName, answererName: settings.answererName, replyWithinMinutes: settings.replyWithinMinutes, hours: settings.hours },
       { headers: CORS },
     )
   }

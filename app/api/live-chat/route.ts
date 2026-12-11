@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { recordAuditEvent } from '@/lib/audit'
-import { sendResendEmail } from '@/lib/resend'
+import { buildChatClosingEmail, buildMissedChatEmail, sendChatEmail } from '@/lib/chat-email'
 import { recordActivityEvent } from '@/lib/activity-events'
-import { buildTicketEmail, insertTicketWithNumber, parseTicketNumber } from '@/lib/ticket-number'
+import { buildTicketEmail, chatTicketAlreadyCreated, ensureTicketNumbers, insertTicketWithNumber, parseTicketNumber } from '@/lib/ticket-number'
 import {
   LIVE_CHAT_OUTCOMES,
   chatAvailability,
@@ -27,13 +27,10 @@ export const dynamic = 'force-dynamic'
  * default off and enabling requires a named answerer.
  */
 const ADMIN_ROLES = new Set(['workspace_admin', 'workspace_owner', 'admin', 'owner'])
-const SENDER = 'Alghahim Africa <prospects@alghahim.co.ke>'
-
 async function missedEmail(input: { to: string; workspaceName: string | null; conversationId: string }) {
-  const name = input.workspaceName ?? 'The team'
-  const text = `Thanks for your website chat message to ${name}. Sorry we missed you — a person will reply to this email address as soon as they can.`
-  await sendResendEmail(
-    { from: SENDER, to: [input.to], subject: `Sorry we missed your chat — ${name}`, html: `<p>${text}</p>`, text },
+  await sendChatEmail(
+    input.to,
+    buildMissedChatEmail({ workspaceName: input.workspaceName }),
     `live-chat-missed-${input.conversationId}`,
   )
 }
@@ -102,13 +99,50 @@ export async function GET(request: Request) {
     .select('conversation_id, body')
     .eq('workspace_id', workspaceId)
     .eq('sender', 'system')
-    .ilike('body', '%TKT-%')
+    .or('body.ilike.%TKT-%,body.ilike.%support ticket has been created%')
     .limit(500)
+  const notesByConversation = new Map<string, string[]>()
   for (const note of ticketNotes ?? []) {
+    const bodies = notesByConversation.get(note.conversation_id) ?? []
+    bodies.push(note.body)
+    notesByConversation.set(note.conversation_id, bodies)
     const number = parseTicketNumber(note.body)
     if (number && !ticketByConversation.has(note.conversation_id)) {
       ticketByConversation.set(note.conversation_id, number)
     }
+  }
+  // Legacy chat tickets (created before numbering): the conversation
+  // has a "ticket created" system note but no number and no link, so
+  // the Create button wrongly stayed visible. Find the unlinked
+  // Chat ticket, backfill its number, link both ways, and the banner
+  // replaces the button (Wilson, 11 Dec 2026 re-verify).
+  const { data: workspaceTickets } = await auth.service
+    .from('crm_tickets')
+    .select('id, title, description, ticket_number, conversation_id, created_at')
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: true })
+    .limit(250)
+  const numberedTickets = await ensureTicketNumbers(auth.service as never, (workspaceTickets ?? []).map((ticket: Record<string, unknown>) => ({
+    ...ticket, id: ticket.id as string,
+    ticket_number: (ticket.ticket_number as string | null) ?? parseTicketNumber(ticket.description as string | null),
+  })))
+  const unlinkedChatTickets = (numberedTickets as Record<string, unknown>[]).filter((ticket) =>
+    !ticket.conversation_id && /^chat:/i.test(String(ticket.title ?? '')))
+  for (const conversation of conversations ?? []) {
+    const row = conversation as Record<string, unknown>
+    if (row.ticket_number || ticketByConversation.has(row.id as string)) continue
+    const linked = (numberedTickets as Record<string, unknown>[]).find((ticket) => ticket.conversation_id === row.id)
+      ?? (row.ticket_id ? (numberedTickets as Record<string, unknown>[]).find((ticket) => ticket.id === row.ticket_id) : undefined)
+    const legacy = linked ?? (chatTicketAlreadyCreated(notesByConversation.get(row.id as string) ?? [])
+      ? unlinkedChatTickets.shift()
+      : undefined)
+    if (!legacy?.ticket_number) continue
+    ticketByConversation.set(row.id as string, legacy.ticket_number as string)
+    await auth.service.from('crm_tickets')
+      .update({ conversation_id: row.id }).eq('id', legacy.id).is('conversation_id', null)
+    await auth.service.from('live_chat_conversations')
+      .update({ ticket_id: legacy.id, ticket_number: legacy.ticket_number })
+      .eq('id', row.id).eq('workspace_id', workspaceId)
   }
   const conversationsWithTickets = (conversations ?? []).map((conversation: Record<string, unknown>) => ({
     ...conversation,
@@ -179,9 +213,32 @@ export async function POST(request: Request) {
     if (!(LIVE_CHAT_OUTCOMES as readonly string[]).includes(outcome)) {
       return NextResponse.json({ error: 'Choose a one-line outcome: answered, converted to prospect, or spam.' }, { status: 400 })
     }
+    const wasClosed = conversation.status === 'closed'
     await auth.service.from('live_chat_conversations')
       .update({ status: 'closed', outcome, closed_at: nowIso })
       .eq('id', conversationId).eq('workspace_id', workspaceId)
+    // Answered chat ends with a proper thank-you — never "sorry we
+    // missed you" (Wilson, 11 Dec 2026). Spam gets no email; the
+    // idempotency key + wasClosed guard stop repeats.
+    if (!wasClosed && outcome !== 'spam' && conversation.visitor_email?.trim()) {
+      try {
+        const { data: workspace } = await auth.service.from('workspaces')
+          .select('name, company_name').eq('id', workspaceId).maybeSingle()
+        const { data: linked } = await auth.service.from('live_chat_conversations')
+          .select('ticket_number').eq('id', conversationId).maybeSingle()
+        await sendChatEmail(
+          conversation.visitor_email.trim(),
+          buildChatClosingEmail({
+            workspaceName: workspace?.company_name ?? workspace?.name ?? null,
+            visitorName: conversation.visitor_name,
+            ticketNumber: (linked?.ticket_number as string | null) ?? null,
+          }),
+          `live-chat-closed-${conversationId}`,
+        )
+      } catch (reason) {
+        console.error('[live-chat] closing email failed', reason)
+      }
+    }
     if (conversation.prospect_lead_id) {
       await recordActivityEvent(auth.service, {
         leadId: conversation.prospect_lead_id,
@@ -274,6 +331,49 @@ export async function POST(request: Request) {
     if (existingNumber) {
       return NextResponse.json({ ok: true, ticketNumber: existingNumber, alreadyIssued: true })
     }
+    // Legacy ticket without a number: backfill + link + email instead
+    // of creating a duplicate.
+    const { data: allNotes } = await auth.service.from('live_chat_messages')
+      .select('body').eq('conversation_id', conversationId)
+      .eq('workspace_id', workspaceId).eq('sender', 'system').limit(50)
+    if (chatTicketAlreadyCreated((allNotes ?? []).map((note) => note.body))) {
+      const { data: legacyRows } = await auth.service.from('crm_tickets')
+        .select('id, title, description, ticket_number, conversation_id')
+        .eq('workspace_id', workspaceId)
+        .or(`conversation_id.eq.${conversationId},title.ilike.Chat:%`)
+        .order('created_at', { ascending: true }).limit(50)
+      const legacy = (legacyRows ?? []).find((row: Record<string, unknown>) =>
+        row.conversation_id === conversationId || !row.conversation_id)
+      if (legacy) {
+        const [numbered] = await ensureTicketNumbers(auth.service, [{
+          ...legacy, id: legacy.id as string,
+          ticket_number: (legacy.ticket_number as string | null) ?? parseTicketNumber(legacy.description as string | null),
+        }])
+        const ticketNumber = numbered.ticket_number as string
+        await auth.service.from('crm_tickets')
+          .update({ conversation_id: conversationId }).eq('id', legacy.id)
+        await auth.service.from('live_chat_conversations')
+          .update({ ticket_id: legacy.id, ticket_number: ticketNumber })
+          .eq('id', conversationId).eq('workspace_id', workspaceId)
+        const visitorEmail = conversation.visitor_email?.trim() || null
+        await systemNote(`Ticket ${ticketNumber} has been issued for this chat.${visitorEmail ? ` A confirmation has been emailed to ${visitorEmail} —` : ''} please quote ${ticketNumber} in any follow-up.`)
+        let emailSent = false
+        if (visitorEmail) {
+          const { data: workspace } = await auth.service.from('workspaces')
+            .select('name, company_name').eq('id', workspaceId).maybeSingle()
+          const email = buildTicketEmail({
+            ticketNumber,
+            workspaceName: workspace?.company_name ?? workspace?.name ?? null,
+            requesterName: conversation.visitor_name,
+            title: String(legacy.title ?? 'Support ticket'),
+            source: 'chat',
+          })
+          const sent = await sendChatEmail(visitorEmail, email, `ticket-number-${ticketNumber}`)
+          emailSent = sent.ok
+        }
+        return NextResponse.json({ ok: true, ticketId: legacy.id, ticketNumber, emailSent, alreadyIssued: true })
+      }
+    }
     const { data: transcript } = await auth.service.from('live_chat_messages')
       .select('sender, body, created_at').eq('conversation_id', conversationId)
       .eq('workspace_id', workspaceId).order('created_at', { ascending: true }).limit(100)
@@ -296,6 +396,7 @@ export async function POST(request: Request) {
       category: 'General',
       source: 'internal',
       consent_at: nowIso,
+      conversation_id: conversationId,
     })
     if (error || !ticket) return lifecycleError(error)
     // Link conversation -> ticket when the columns exist (best effort).
@@ -317,10 +418,7 @@ export async function POST(request: Request) {
         title,
         source: 'chat',
       })
-      const sent = await sendResendEmail(
-        { from: SENDER, to: [visitorEmail], subject: email.subject, html: email.html, text: email.text },
-        `ticket-number-${ticketNumber}`,
-      )
+      const sent = await sendChatEmail(visitorEmail, email, `ticket-number-${ticketNumber}`)
       emailSent = sent.ok
       if (!sent.ok) console.error('[live-chat] ticket email failed', sent.error)
     }
