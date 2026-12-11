@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
+import { getOwnerAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { isPlanKey } from '@/lib/paystack'

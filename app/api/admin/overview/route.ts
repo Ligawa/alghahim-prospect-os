@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
+import { getOwnerAdmin, getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 
@@ -25,7 +25,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const user = await requireSuperAdminUser()
+  const user = await getOwnerAdmin()
   if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
   const body = await request.json()
   const name = String(body.name ?? '').trim()

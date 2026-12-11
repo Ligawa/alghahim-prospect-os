@@ -3,7 +3,7 @@ import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { recordAuditEvent } from '@/lib/audit'
 
 export async function GET() {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('users')
   if ('error' in auth) return auth.error
   const { service } = auth
 
@@ -40,7 +40,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { service, user } = auth
   const body = await request.json().catch(() => ({}))

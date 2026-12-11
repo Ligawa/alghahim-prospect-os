@@ -19,7 +19,7 @@ const INTEGRATIONS = [
 ]
 
 export async function GET() {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { service } = auth
 

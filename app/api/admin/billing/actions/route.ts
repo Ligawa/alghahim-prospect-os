@@ -12,7 +12,7 @@ import { startPayHeroCheckout } from '@/lib/payhero-billing'
 const ACTIONS = ['grant_pilot', 'extend_pilot', 'end_pilot', 'convert_pilot_comp', 'convert_pilot_stk', 'extend_grace', 'mark_paid', 'suspend', 'reactivate'] as const
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi('billing')
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { service, user } = auth
   const body = await request.json().catch(() => ({}))

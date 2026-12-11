@@ -10,7 +10,7 @@ export async function GET() {
   return NextResponse.json({ codes: data ?? [] })
 }
 export async function POST(request: Request) {
-  const admin = await requireAdminApi('billing')
+  const admin = await requireAdminApi('owner')
   if ('error' in admin) return admin.error
   const body = await request.json().catch(() => ({}))
   const discount = Number(body.discountPercent)
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   return NextResponse.json({ code: data })
 }
 export async function PATCH(request: Request) {
-  const admin = await requireAdminApi('billing')
+  const admin = await requireAdminApi('owner')
   if ('error' in admin) return admin.error
   const body = await request.json().catch(() => ({}))
   if (!body.id || typeof body.active !== 'boolean') return NextResponse.json({ error: 'Code id and active state required.' }, { status: 400 })

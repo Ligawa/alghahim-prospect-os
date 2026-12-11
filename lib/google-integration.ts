@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { serverSecret } from '@/lib/server-secret'
 
 /**
  * Per-user Google connect (Wilson, 11 Dec 2026).
@@ -57,19 +58,19 @@ export function googleAuthUrl(input: { clientId: string; origin: string; state: 
 }
 
 /* Signed, expiring OAuth state binding workspace + user. */
-const stateKey = crypto.createHash('sha256')
-  .update(`google-state:${process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key'}`)
+const stateKey = () => crypto.createHash('sha256')
+  .update(`google-state:${serverSecret()}`)
   .digest()
 export type GoogleState = { w: string; u: string; p: 'google'; exp: number; n: string }
 export function signGoogleState(payload: { w: string; u: string }) {
   const body = Buffer.from(JSON.stringify({ ...payload, p: 'google', exp: Date.now() + 10 * 60 * 1000, n: crypto.randomBytes(8).toString('hex') })).toString('base64url')
-  return `${body}.${crypto.createHmac('sha256', stateKey).update(body).digest('base64url')}`
+  return `${body}.${crypto.createHmac('sha256', stateKey()).update(body).digest('base64url')}`
 }
 export function verifyGoogleState(value: string | null): GoogleState | null {
   if (!value) return null
   const [body, signature] = value.split('.')
   if (!body || !signature) return null
-  const expected = crypto.createHmac('sha256', stateKey).update(body).digest()
+  const expected = crypto.createHmac('sha256', stateKey()).update(body).digest()
   const actual = Buffer.from(signature, 'base64url')
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null
   try {

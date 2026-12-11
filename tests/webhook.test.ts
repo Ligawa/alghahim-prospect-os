@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeSupabase } from './helpers/fake-supabase'
 
@@ -22,6 +22,7 @@ function request(payload: unknown, signature?: string | null) {
 
 beforeEach(() => {
   process.env.PAYSTACK_SECRET_KEY = SECRET
+  process.env.PAYSTACK_WEBHOOK_ENABLED = 'true' // legacy webhook explicitly re-enabled for these tests
   activateFromReference.mockReset()
   activateFromReference.mockResolvedValue({ ok: true, workspaceId: 'ws-1' })
   state.service = fakeSupabase()
@@ -46,11 +47,13 @@ describe('billing webhook security', () => {
   })
 
   it('ignores a replayed event', async () => {
-    state.service = fakeSupabase({ billing_webhook_events: { rows: [{ event_key: 'seen' }] } })
-    const response = await POST(request({ event: 'charge.success', data: { reference: 'pos-1' } }))
+    const raw = JSON.stringify({ event: 'charge.success', data: { reference: 'pos-1' } })
+    const eventKey = `charge.success:${createHash('sha256').update(raw).digest('hex')}`
+    state.service = fakeSupabase({ billing_webhook_events: { rows: [{ event_key: eventKey }] } })
+    const response = await POST(request(raw))
     expect(await response.json()).toEqual({ received: true, duplicate: true })
     expect(activateFromReference).not.toHaveBeenCalled()
-    expect(state.service.writes).toHaveLength(0)
+    expect(state.service.writesTo('workspace_subscriptions')).toHaveLength(0)
   })
 })
 
@@ -68,10 +71,10 @@ describe('billing webhook events', () => {
     expect(state.service.writesTo('workspace_subscriptions')).toHaveLength(0)
   })
 
-  it('renews access for a known customer when the reference is unknown (renewal charge)', async () => {
+  it('does not renew access for a known customer when the reference is unknown', async () => {
     activateFromReference.mockResolvedValue({ ok: false, reason: 'Unknown billing reference.' })
     await POST(request({ event: 'charge.success', data: { reference: 'renewal-1', customer: { customer_code: 'CUS_abc' } } }))
-    expect(state.service.writesTo('workspace_subscriptions', 'update')[0].payload).toMatchObject({ status: 'active' })
+    expect(state.service.writesTo('workspace_subscriptions')).toHaveLength(0)
   })
 
   it('stores subscription details on subscription.create', async () => {

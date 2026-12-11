@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
-import { getSuperAdmin } from '@/lib/admin-auth'
+import { getOwnerAdmin } from '@/lib/admin-auth'
 import { createServiceClient } from '@/lib/supabase/server'
 import { encryptSmtpPassword } from '@/lib/smtp-crypto'
 import { META_API, MarketingError, PLATFORM_STATE, type MarketingProvider, isProvider, originOf, redirectUriFor, verifyState } from '@/lib/marketing'
@@ -52,7 +52,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   if (!state || state.p !== provider || !code) return done('error', 'The connection request expired. Please try again.')
 
   const isPlatformConnection = state.w === PLATFORM_STATE
-  const admin = isPlatformConnection ? await getSuperAdmin() : null
+  const admin = isPlatformConnection ? await getOwnerAdmin() : null
   if (isPlatformConnection && !admin) return NextResponse.redirect(`${origin}/login`)
   if (isPlatformConnection && admin?.id !== state.u) return done('error', 'This connection was started by a different user.')
   const service = createServiceClient()

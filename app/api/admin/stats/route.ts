@@ -10,7 +10,7 @@ import { mirroredCampaignCount } from '@/lib/campaign-sequence-reconcile'
 const DAY = 86_400_000
 
 export async function GET() {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('analytics')
   if ('error' in auth) return auth.error
   const { service } = auth
 

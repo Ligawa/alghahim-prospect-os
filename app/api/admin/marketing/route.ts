@@ -4,7 +4,7 @@ import { recordAuditEvent } from '@/lib/audit'
 import { LINKEDIN_SCOPES, META_SCOPES, PLATFORM_STATE, isProvider, providerConfigured, redirectUriFor, signState } from '@/lib/marketing'
 
 export async function GET(request: Request) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { data } = await auth.service.from('platform_marketing_connections').select('provider, display_name, token_expires_at, scopes, metadata, created_at, updated_at')
   const connections = Object.fromEntries((data ?? []).map((row) => [row.provider, { ...row, expired: Boolean(row.token_expires_at && new Date(row.token_expires_at).getTime() < Date.now()) }]))
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const body = await request.json().catch(() => ({}))
   if (!isProvider(body.provider)) return NextResponse.json({ error: 'Choose Facebook & Meta or LinkedIn.' }, { status: 400 })
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const provider = new URL(request.url).searchParams.get('provider')
   if (!isProvider(provider)) return NextResponse.json({ error: 'Choose Facebook & Meta or LinkedIn.' }, { status: 400 })

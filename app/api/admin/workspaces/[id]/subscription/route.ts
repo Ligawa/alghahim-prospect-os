@@ -3,7 +3,7 @@ import { PLAN_KEYS, requireAdminApi } from '@/lib/admin-auth'
 import { recordAuditEvent } from '@/lib/audit'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { service, user } = auth
   const { id } = await params

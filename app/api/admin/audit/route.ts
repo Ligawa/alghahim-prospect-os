@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 
 export async function GET(request: Request) {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { service } = auth
   const params = new URL(request.url).searchParams

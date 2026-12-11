@@ -1,10 +1,11 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { serverSecret } from '@/lib/server-secret'
 import { originOf } from '@/lib/marketing'
 
 export type AccountProvider = 'google' | 'microsoft'
 type State = { workspaceId: string; userId: string; provider: AccountProvider; expiresAt: number; nonce: string }
 
-const STATE_KEY = createHmac('sha256', process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_JWT_SECRET ?? 'development-only-key')
+const STATE_KEY = () => createHmac('sha256', serverSecret())
   .update('email-calendar-oauth-state')
   .digest()
 
@@ -37,14 +38,14 @@ export function signAccountState(payload: Omit<State, 'expiresAt' | 'nonce'>) {
     expiresAt: Date.now() + 10 * 60 * 1000,
     nonce: randomBytes(16).toString('hex'),
   })).toString('base64url')
-  return `${body}.${createHmac('sha256', STATE_KEY).update(body).digest('base64url')}`
+  return `${body}.${createHmac('sha256', STATE_KEY()).update(body).digest('base64url')}`
 }
 
 export function verifyAccountState(value: string | null): State | null {
   if (!value) return null
   const [body, signature] = value.split('.')
   if (!body || !signature) return null
-  const expected = createHmac('sha256', STATE_KEY).update(body).digest()
+  const expected = createHmac('sha256', STATE_KEY()).update(body).digest()
   const actual = Buffer.from(signature, 'base64url')
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null
   try {

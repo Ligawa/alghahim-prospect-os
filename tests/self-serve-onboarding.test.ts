@@ -96,7 +96,7 @@ describe('self-serve onboarding flow', () => {
 
   it('signup lands in onboarding and progress API falls back pre-migration', () => {
     const signup = readFileSync('app/api/signup/route.ts', 'utf8')
-    expect(signup).toContain("redirect: '/?view=Onboarding'")
+    expect(signup).toContain('verificationRequired: true') // verify email, then login -> onboarding
     const progress = readFileSync('app/api/onboarding/progress/route.ts', 'utf8')
     expect(progress).toContain("storage: 'local'")
     expect(progress).toContain('authorizeWorkspace')

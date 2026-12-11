@@ -5,7 +5,7 @@ import { seatCount } from '@/lib/admin-workspace-stats'
 import { mirroredCampaignCountsByWorkspace } from '@/lib/campaign-sequence-reconcile'
 
 export async function GET() {
-  const auth = await requireAdminApi()
+  const auth = await requireAdminApi('workspaces')
   if ('error' in auth) return auth.error
   const { service } = auth
 
