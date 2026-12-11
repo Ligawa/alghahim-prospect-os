@@ -42,7 +42,7 @@ import { SequencesWorkspace } from '@/components/sequences-workspace'
 import { TaskQueueWorkspace } from '@/components/task-queue-workspace'
 import { TriageWorkspace } from '@/components/triage-workspace'
 import { DataHygieneWorkspace } from '@/components/data-hygiene-workspace'
-import { OnboardingChecklist } from '@/components/onboarding-checklist'
+import { SelfServeOnboarding } from '@/components/self-serve-onboarding'
 import { SuppressionManager } from '@/components/suppression-manager'
 import { ForecastPanel } from '@/components/forecast-panel'
 import type { SavedSearchPayload } from '@/lib/lists'
@@ -410,16 +410,22 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
 
   const checklistSignals = {
     workspaceProfileComplete: Boolean(workspace?.description?.trim() && workspace?.offer?.trim() && workspace?.audience?.trim()),
+    planActive: false,
     savedProspects: data?.savedLeads.length ?? 0,
-    outreachStarted: (data?.drafts.length ?? 0) > 0,
+    lists: lists.length,
+    sequences: 0,
+    templates: 0,
+    emailConnected: false,
     teamMembers: data?.members.length ?? 0,
+    bookingPages: 0,
+    liveChatEnabled: false,
   }
   const checklist = (forceOpen = false) => (
-    <OnboardingChecklist
+    <SelfServeOnboarding
       workspaceId={workspace?.id ?? data?.workspace?.id ?? null}
-      signals={checklistSignals}
+      fallbackSignals={checklistSignals}
       onNavigate={(view) => switchView(view as View)}
-      forceOpen={forceOpen}
+      compact={!forceOpen}
     />
   )
 

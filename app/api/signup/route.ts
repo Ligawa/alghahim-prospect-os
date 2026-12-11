@@ -5,8 +5,7 @@ import { recordAuditEvent } from '@/lib/audit'
 
 /**
  * Self-serve signup (Wilson, 11 Dec 2026): pricing CTA -> create account ->
- * land in Settings > Billing to pay by PayHero M-Pesa (or start the free
- * pilot). No contact-form dead end, no legacy Paystack checkout.
+ * land in the guided Getting started flow (plan/pilot is step 2). No contact-form dead end, no legacy Paystack checkout.
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
@@ -55,5 +54,5 @@ export async function POST(request: Request) {
   }, { onConflict: 'workspace_id' })
 
   await recordAuditEvent(service, { actorId: created.user.id, workspaceId: workspace.id, eventType: 'signup_created', metadata: { plan: planKey, company } })
-  return NextResponse.json({ ok: true, workspaceId: workspace.id, plan: planKey, redirect: '/?view=Billing' })
+  return NextResponse.json({ ok: true, workspaceId: workspace.id, plan: planKey, redirect: '/?view=Onboarding' })
 }

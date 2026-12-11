@@ -58,7 +58,7 @@ describe('onboarding checklist', () => {
 
   it('is wired into Overview, Settings/help and ?view=Onboarding', () => {
     const shell = source('components/media-manager.tsx')
-    expect(shell).toContain('OnboardingChecklist')
+    expect(shell).toContain('SelfServeOnboarding')
     expect(shell).toContain("active === 'Onboarding'")
     expect(shell).toContain('Getting started checklist')
     expect(shell).toContain("'Onboarding', 'Settings'")
