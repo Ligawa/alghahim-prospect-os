@@ -27,12 +27,15 @@ function isOverdue(task: Pick<TaskRow, 'due_at' | 'status'>): boolean {
   return !Number.isNaN(due.getTime()) && due < new Date()
 }
 
-function isDueToday(task: Pick<TaskRow, 'due_at' | 'status'>): boolean {
+const NAIROBI_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+export function isDueToday(task: Pick<TaskRow, 'due_at' | 'status'>, now = new Date()): boolean {
   if (!task.due_at || ['done', 'completed'].includes(task.status)) return false
   const due = new Date(task.due_at)
   if (Number.isNaN(due.getTime())) return false
-  const now = new Date()
-  return due.getFullYear() === now.getFullYear() && due.getMonth() === now.getMonth() && due.getDate() === now.getDate()
+  // Due-today in Africa/Nairobi, not server-local time (UTC on Vercel):
+  // a task due this morning EAT must not read as yesterday/tomorrow.
+  return NAIROBI_DAY.format(due) === NAIROBI_DAY.format(now)
 }
 
 export type QueueItem =
@@ -56,11 +59,11 @@ export async function GET(request: Request) {
   if ('response' in auth) return auth.response
 
   try {
-    const [{ data: tasks }, { data: savedLeads }, { data: outcomes }, { data: contacts }, { data: events }] = await Promise.all([
+    const [tasksResult, savedLeadsResult, outcomesResult, contactsResult, eventsResult] = await Promise.all([
       auth.service
         .from('tasks')
         .select('id, lead_id, title, status, priority, due_at, task_type, created_at')
-        .or(`assigned_to.eq.${auth.user.id},created_by.eq.${auth.user.id}`)
+        .or(`assigned_to.eq.${auth.user.id},created_by.eq.${auth.user.id},workspace_id.eq.${workspaceId}`)
         .not('status', 'in', '(done,completed)')
         .order('due_at', { ascending: true })
         .limit(100),
@@ -69,6 +72,19 @@ export async function GET(request: Request) {
       auth.service.from('contact_enrichment').select('lead_id, contact_name, email, phone'),
       auth.service.from('sequence_events').select('lead_id, event_type').in('event_type', ['opened', 'clicked', 'replied']).eq('user_id', auth.user.id).limit(1000),
     ])
+    // Never swallow query errors: silently returning an empty queue hid
+    // sequence-created tasks live (11 Dec 2026). Fail loudly instead.
+    for (const [label, result] of [['tasks', tasksResult], ['saved_leads', savedLeadsResult], ['lead_outcomes', outcomesResult], ['contact_enrichment', contactsResult], ['sequence_events', eventsResult]] as const) {
+      if (result.error) {
+        console.error(`[tasks] queue query failed: ${label}`, result.error)
+        throw result.error
+      }
+    }
+    const tasks = tasksResult.data
+    const savedLeads = savedLeadsResult.data
+    const outcomes = outcomesResult.data
+    const contacts = contactsResult.data
+    const events = eventsResult.data
     const taskRows = (tasks ?? []) as TaskRow[]
     const leads = (savedLeads ?? []) as SavedLeadRow[]
     const outcomeByLead = new Map(((outcomes ?? []) as { lead_id: string; next_action: string | null; next_action_at: string | null }[]).map((row) => [row.lead_id, row]))
@@ -111,6 +127,10 @@ export async function GET(request: Request) {
       if (!isOverdue(task) && isDueToday(task)) items.push({ kind: 'task', task, reason: 'due_today', ...scoreOf(task.lead_id) })
     }
     const archived = await auth.service.from('triage_archive').select('lead_id').eq('user_id', auth.user.id)
+    if (archived.error) {
+      console.error('[tasks] queue query failed: triage_archive', archived.error)
+      throw archived.error
+    }
     const archivedIds = new Set(((archived.data ?? []) as { lead_id: string }[]).map((row) => row.lead_id))
     for (const lead of leads) {
       const outcome = outcomeByLead.get(lead.lead_id)

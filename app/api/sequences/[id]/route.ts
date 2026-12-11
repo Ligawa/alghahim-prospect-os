@@ -42,11 +42,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const sequence = await loadSequence(auth.service, auth.user.id, id)
     if (!sequence) return NextResponse.json({ error: 'Sequence not found.' }, { status: 404 })
 
-    const [{ data: steps }, { data: enrollments }, { data: events }] = await Promise.all([
+    const [stepsResult, enrollmentsResult, eventsResult] = await Promise.all([
       auth.service.from('sequence_steps').select('id, step_order, step_type, delay_days, subject, body, task_text, template_id, variant_b_subject, variant_b_body').eq('sequence_id', id).order('step_order', { ascending: true }),
       auth.service.from('sequence_enrollments').select('id, lead_id, status, current_step, next_send_at, created_at').eq('sequence_id', id).order('created_at', { ascending: false }).limit(200),
       auth.service.from('sequence_events').select('event_type, variant, detail, created_at').eq('sequence_id', id).order('created_at', { ascending: false }).limit(500),
     ])
+
+    for (const [label, result] of [['sequence_steps', stepsResult], ['sequence_enrollments', enrollmentsResult], ['sequence_events', eventsResult]] as const) {
+      if (result.error) {
+        console.error(`[sequences] detail query failed: ${label}`, result.error)
+        throw result.error
+      }
+    }
+    const steps = stepsResult.data
+    const enrollments = enrollmentsResult.data
+    const events = eventsResult.data
 
     // Per-step summary: sends / opens / clicks / replies, split by A/B variant.
     const perStep = new Map<number, { sent: number; opened: number; clicked: number; replied: number; variants: { A: { sent: number; opened: number }; B: { sent: number; opened: number } } }>()
@@ -75,6 +85,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       // Company names for the enrollment list, from the user's saved leads.
       enrollments: await withCompanies(auth.service, auth.user.id, (enrollments ?? []) as EnrollmentRow[]),
       summary: Object.fromEntries(perStep),
+      // Recent activity with skip/failure reasons, so a manual run that
+      // sent nothing explains itself in the UI (11 Dec 2026 live test:
+      // 0 sent, no reasons shown anywhere).
+      recentEvents: (events ?? []).slice(0, 20).map((event) => {
+        const detail = (event.detail ?? {}) as Record<string, unknown>
+        return {
+          eventType: event.event_type,
+          step: Number(detail.step ?? 0) || null,
+          channel: typeof detail.channel === 'string' ? detail.channel : null,
+          reason: typeof detail.reason === 'string' ? detail.reason : null,
+          failure: detail.failure === true,
+          createdAt: event.created_at,
+        }
+      }),
     })
   } catch (reason) {
     console.error('[sequences] failed to load sequence', reason)

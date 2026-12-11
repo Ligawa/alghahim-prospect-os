@@ -3,11 +3,14 @@ import { createServerClient } from '@/lib/supabase/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { buildContactEnrichmentRow, CONTACT_ENRICHMENT_SELECT } from '@/lib/contact-enrichment'
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export async function POST(request: Request) {
+  let stage = 'parse'
   try {
     const body: unknown = await request.json().catch(() => null)
     if (!isRecord(body)) return NextResponse.json({ error: 'Contact details are required.' }, { status: 400 })
@@ -17,6 +20,7 @@ export async function POST(request: Request) {
     const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : ''
     if (!workspaceId) return NextResponse.json({ error: 'Workspace id is required.' }, { status: 400 })
 
+    stage = 'auth'
     const supabase = await createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
@@ -26,13 +30,23 @@ export async function POST(request: Request) {
     if (workspaceError) throw workspaceError
     if (workspace?.crm_enabled === false) return NextResponse.json({ error: 'Enable CRM for this workspace before adding a contact.' }, { status: 403 })
 
-    let savedLeadResult = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
-    if (savedLeadResult.error) throw savedLeadResult.error
-    if (!savedLeadResult.data) {
-      savedLeadResult = await supabase.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('place_id', leadId).maybeSingle()
-      if (savedLeadResult.error) throw savedLeadResult.error
+    // Lookups run on the service client too: the user-client reads were
+    // the remaining throw points after PR #38 (RLS / uuid cast on
+    // lead_id for place-id prospects / maybeSingle multi-row errors).
+    // Workspace authorisation + user_id scoping are the access control.
+    stage = 'saved-lead lookup'
+    let savedLeadId: string | null = null
+    if (UUID.test(leadId)) {
+      const byLead = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('lead_id', leadId).limit(1)
+      if (byLead.error) throw byLead.error
+      savedLeadId = byLead.data?.[0]?.lead_id ?? null
     }
-    if (!savedLeadResult.data?.lead_id) return NextResponse.json({ error: 'Save this prospect to your pipeline before adding a contact.' }, { status: 404 })
+    if (!savedLeadId) {
+      const byPlace = await auth.service.from('saved_leads').select('lead_id').eq('user_id', user.id).eq('place_id', leadId).limit(1)
+      if (byPlace.error) throw byPlace.error
+      savedLeadId = byPlace.data?.[0]?.lead_id ?? null
+    }
+    if (!savedLeadId) return NextResponse.json({ error: 'Save this prospect to your pipeline before adding a contact.' }, { status: 404 })
 
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : null
     if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
@@ -43,20 +57,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Verified outreach requires a valid email and recorded consent.' }, { status: 400 })
     }
 
-    const { data: existing, error: existingError } = await supabase
+    stage = 'existing-contact lookup'
+    const { data: existingRows, error: existingError } = await auth.service
       .from('contact_enrichment')
       .select('email, contact_name, job_title, phone')
-      .eq('lead_id', savedLeadResult.data.lead_id)
+      .eq('lead_id', savedLeadId)
       .eq('user_id', user.id)
-      .maybeSingle()
+      .limit(1)
     if (existingError) throw existingError
+    const existing = existingRows?.[0] ?? null
     const hasExistingContact = Boolean(existing?.email || existing?.contact_name || existing?.job_title || existing?.phone)
     if (hasExistingContact && email && existing?.email?.toLowerCase() !== email && body.replaceExisting !== true) {
       return NextResponse.json({ error: 'A different contact is already saved. Confirm replacing it before continuing.' }, { status: 409 })
     }
 
     const row = buildContactEnrichmentRow({
-      leadId: savedLeadResult.data.lead_id,
+      leadId: savedLeadId,
       userId: user.id,
       contactName: body.contactName,
       jobTitle: body.jobTitle,
@@ -71,6 +87,7 @@ export async function POST(request: Request) {
     // user-client writes to contact_enrichment fail live (RLS) — see
     // lib/contact-enrichment.ts. Insert-or-update by explicit lookup
     // rather than an unproven upsert conflict target.
+    stage = 'contact write'
     const write = existing
       ? auth.service.from('contact_enrichment').update(row)
         .eq('lead_id', row.lead_id).eq('user_id', row.user_id)
@@ -81,8 +98,11 @@ export async function POST(request: Request) {
   } catch (error) {
     const dbError = error as { code?: string; message?: string; details?: string; hint?: string }
     console.error('[v0] contact enrichment failed', {
-      code: dbError?.code, message: dbError?.message, details: dbError?.details, hint: dbError?.hint,
+      stage, code: dbError?.code, message: dbError?.message, details: dbError?.details, hint: dbError?.hint,
     })
-    return NextResponse.json({ error: 'Unable to save contact details.' }, { status: 500 })
+    // Surface the DB error code/message so a live failure names itself
+    // instead of hiding behind a generic message (11 Dec 2026).
+    const suffix = dbError?.code || dbError?.message ? ` (${[dbError.code, dbError.message].filter(Boolean).join(': ')})` : ''
+    return NextResponse.json({ error: `Unable to save contact details at ${stage}.${suffix}` }, { status: 500 })
   }
 }

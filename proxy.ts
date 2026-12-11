@@ -17,7 +17,7 @@ export async function proxy(request: NextRequest) {
   const suffix = `.${baseDomain}`
   if (hostname.endsWith(suffix) && hostname !== baseDomain) forwardedHeaders.set('x-workspace-slug', hostname.slice(0, -suffix.length))
   let response = NextResponse.next({ request: { headers: forwardedHeaders } })
-  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { cookies: { getAll: () => request.cookies.getAll(), setAll: (cookies) => cookies.forEach(({ name, value, options }) => { request.cookies.set(name, value); response = NextResponse.next({ request }); response.cookies.set(name, value, options) }) } })
+  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { cookies: { getAll: () => request.cookies.getAll(), setAll: (cookies) => { cookies.forEach(({ name, value }) => request.cookies.set(name, value)); response = NextResponse.next({ request: { headers: forwardedHeaders } }); cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options)) } } })
   let user = null
   try {
     const result = await supabase.auth.getUser()
@@ -32,7 +32,17 @@ export async function proxy(request: NextRequest) {
       console.error('[auth] Unable to validate session:', error)
     }
   }
-  if (!user && !isPublicPath(request.nextUrl.pathname)) return NextResponse.redirect(new URL('/login', request.url))
+  if (!user && !isPublicPath(request.nextUrl.pathname)) {
+    // API callers need JSON, not the HTML login page: a redirect makes
+    // fetch().json() throw a parse error instead of an auth message
+    // (11 Dec 2026 live test). Copy any refreshed/cleared auth cookies.
+    if (request.nextUrl.pathname.startsWith('/api/')) {
+      const unauthorized = NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+      for (const cookie of response.cookies.getAll()) unauthorized.cookies.set(cookie)
+      return unauthorized
+    }
+    return NextResponse.redirect(new URL('/login', request.url))
+  }
   const approvalStatus = user?.app_metadata?.approval_status ?? (user ? 'approved' : null)
   if (user && approvalStatus === 'pending' && !['/pending-approval', '/login'].includes(request.nextUrl.pathname) && !request.nextUrl.pathname.startsWith('/api/')) return NextResponse.redirect(new URL('/pending-approval', request.url))
   if (user && request.nextUrl.pathname === '/login') return NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url))
