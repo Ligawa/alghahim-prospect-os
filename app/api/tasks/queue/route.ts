@@ -40,7 +40,7 @@ export function isDueToday(task: Pick<TaskRow, 'due_at' | 'status'>, now = new D
 }
 
 export type QueueItem =
-  | { kind: 'task'; task: TaskRow; reason: 'overdue' | 'due_today'; score: number | null; breakdown: LeadScoreBreakdown | null }
+  | { kind: 'task'; task: TaskRow; reason: 'overdue' | 'due_today' | 'upcoming'; score: number | null; breakdown: LeadScoreBreakdown | null }
   | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null; breakdown: LeadScoreBreakdown | null }
 
 /**
@@ -128,6 +128,11 @@ export async function GET(request: Request) {
     }
     for (const task of taskRows) {
       if (!isOverdue(task) && isDueToday(task)) items.push({ kind: 'task', task, reason: 'due_today', ...scoreOf(task.lead_id) })
+    }
+    // Upcoming open tasks too (11 Dec 2026: a workflow task due in
+    // 2 days was created but invisible here, so the rule looked broken).
+    for (const task of taskRows) {
+      if (!isOverdue(task) && !isDueToday(task)) items.push({ kind: 'task', task, reason: 'upcoming', ...scoreOf(task.lead_id) })
     }
     const archived = await auth.service.from('triage_archive').select('lead_id').eq('user_id', auth.user.id)
     if (archived.error) {

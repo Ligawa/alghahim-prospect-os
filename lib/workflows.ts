@@ -401,6 +401,25 @@ function fillTemplate(text: string, facts: WorkflowFacts): string {
   return text.replaceAll('{{company}}', facts.company ?? 'prospect')
 }
 
+/**
+ * Drop duplicate rules (same trigger, conditions and actions) before
+ * running: duplicated rule rows created identical tasks on every stage
+ * move (11 Dec 2026: six identical workflow tasks). First rule wins.
+ */
+export function dedupeWorkflowRules<T extends WorkflowRuleRow>(rules: T[]): T[] {
+  const seen = new Set<string>()
+  return rules.filter((rule) => {
+    const signature = JSON.stringify([
+      rule.trigger_event,
+      parseConditions(rule.conditions),
+      ruleActions(rule),
+    ])
+    if (seen.has(signature)) return false
+    seen.add(signature)
+    return true
+  })
+}
+
 async function executeAction(
   supabase: SupabaseClient,
   rule: WorkflowRuleRow,
@@ -414,6 +433,19 @@ async function executeAction(
     case 'create_follow_up_task': {
       const title = fillTemplate(action.taskTitle?.trim() || 'Follow up', facts)
       const dueInDays = Math.min(30, Math.max(0, action.dueInDays ?? 1))
+      // Idempotent: re-firing (stage moved away and back, duplicate
+      // emission) must not stack identical open tasks for one prospect.
+      let existingQuery = supabase
+        .from('tasks')
+        .select('id')
+        .eq('workspace_id', event.workspaceId)
+        .eq('title', title)
+        .contains('metadata', { workflowRuleId: rule.id })
+        .not('status', 'in', '(done,completed,cancelled)')
+        .limit(1)
+      existingQuery = event.leadId ? existingQuery.eq('lead_id', event.leadId) : existingQuery.is('lead_id', null)
+      const { data: existingTask } = await existingQuery.maybeSingle()
+      if (existingTask) return `Task "${title}" already exists and is still open; not duplicated.`
       const { error } = await supabase.from('tasks').insert({
         lead_id: event.leadId ?? null,
         title,
@@ -604,7 +636,7 @@ export async function runWorkflows(supabase: SupabaseClient, event: WorkflowEven
     return results
   }
   // Belt and braces: the query filters enabled=true, and so does this.
-  rules = rules.filter((rule) => rule.enabled)
+  rules = dedupeWorkflowRules(rules.filter((rule) => rule.enabled))
   if (!rules.length) return results
 
   const facts = await loadFacts(supabase, event)

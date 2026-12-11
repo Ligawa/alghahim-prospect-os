@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { resolveSubscription } from '@/lib/entitlements'
+import { seatCount } from '@/lib/admin-workspace-stats'
 
 export async function GET() {
   const auth = await requireAdminApi()
@@ -35,7 +36,7 @@ export async function GET() {
       subscription_status: sub?.status ?? null,
       current_period_end: sub?.current_period_end ?? null,
       manual: !!sub && !sub.paystack_subscription_code && live,
-      members: memberCounts[workspace.id] ?? 0,
+      members: seatCount(memberCounts[workspace.id] ?? 0, Boolean(workspace.created_by)),
       campaigns: campaignCounts[workspace.id] ?? 0,
     }
   })

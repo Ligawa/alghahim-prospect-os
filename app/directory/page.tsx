@@ -3,12 +3,14 @@ import Link from 'next/link'
 import { Globe, MapPin, Phone, Plus, Search } from 'lucide-react'
 import { SiteHeader } from '@/components/marketing/site-header'
 import { SiteFooter } from '@/components/marketing/site-footer'
-import { createServiceClient } from '@/lib/supabase/server'
+import { redirect } from 'next/navigation'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { DIRECTORY_CATEGORIES, PUBLIC_LISTING_COLUMNS, sanitizeSearchTerm } from '@/lib/directory'
 
 export const metadata: Metadata = {
   title: 'Business directory | Alghahim Prospect OS',
   description: 'Browse verified businesses across Kenya and East Africa that have listed themselves on Alghahim Prospect OS.',
+  robots: { index: false, follow: false },
 }
 
 type PublicListing = { id: string; business_name: string; category: string; description: string; town: string; country: string; address: string | null; phone: string | null; website: string | null }
@@ -25,6 +27,12 @@ async function getListings(q: string, category: string) {
 }
 
 export default async function DirectoryPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string }> }) {
+  // Business details are the product (Wilson, 11 Dec 2026): browsing
+  // requires a signed-in account. The proxy already redirects signed-out
+  // visitors; this check keeps the page locked even if routing changes.
+  const authClient = await createServerClient()
+  const { data: { user } } = await authClient.auth.getUser()
+  if (!user) redirect('/login?next=/directory')
   const { q = '', category = '' } = await searchParams
   const listings = await getListings(q, category)
   const filtered = Boolean(q || category)

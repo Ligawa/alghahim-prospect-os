@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isHoneypotFilled, validatePublicTicket, type PublicTicketInput } from '@/lib/tickets'
+import { buildTicketEmail, insertTicketWithNumber } from '@/lib/ticket-number'
+import { sendResendEmail } from '@/lib/resend'
 
 export const dynamic = 'force-dynamic'
 
@@ -87,9 +89,7 @@ export async function POST(request: Request) {
     ?? (members ?? [])[0]?.user_id
     ?? null
 
-  const { data: created, error } = await service
-    .from('crm_tickets')
-    .insert({
+  const { ticket: created, ticketNumber, error } = await insertTicketWithNumber(service, {
       workspace_id: workspaceId,
       company_id: null,
       title: ticket.subject,
@@ -104,12 +104,10 @@ export async function POST(request: Request) {
       source: body.source === 'embed' ? 'embed' : 'share_link',
       consent_at: new Date().toISOString(),
     })
-    .select('id')
-    .single()
 
-  if (error) {
-    const missingSchema = error.code === '42P01' || error.code === '42703'
-      || error.code === 'PGRST204' || error.code === 'PGRST205' || error.code === '23502'
+  if (error || !created) {
+    const missingSchema = error?.code === '42P01' || error?.code === '42703'
+      || error?.code === 'PGRST204' || error?.code === 'PGRST205' || error?.code === '23502'
     console.error('[public-tickets] insert failed', error)
     return NextResponse.json(
       {
@@ -121,8 +119,19 @@ export async function POST(request: Request) {
     )
   }
 
+  // Email the customer their ticket number (Wilson, 11 Dec 2026).
+  const email = buildTicketEmail({
+    ticketNumber, workspaceName: name, requesterName: ticket.name,
+    title: ticket.subject, source: 'public',
+  })
+  const sent = await sendResendEmail(
+    { from: 'Alghahim Africa <prospects@alghahim.co.ke>', to: [ticket.email], subject: email.subject, html: email.html, text: email.text },
+    `ticket-number-${ticketNumber}`,
+  )
+  if (!sent.ok) console.error('[public-tickets] ticket email failed', sent.error)
+
   return NextResponse.json(
-    { ok: true, ticketId: created.id, message: `Thank you, ${ticket.name}. Your ticket has been received${name ? ` by ${name}` : ''} — we will reply to ${ticket.email}.` },
+    { ok: true, ticketId: created.id, ticketNumber, emailSent: sent.ok, message: `Thank you, ${ticket.name}. Your ticket ${ticketNumber} has been received${name ? ` by ${name}` : ''} — a confirmation has been emailed to ${ticket.email}. Please quote ${ticketNumber} in any follow-up.` },
     { status: 201, headers: CORS },
   )
 }

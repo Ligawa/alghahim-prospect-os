@@ -22,38 +22,76 @@
   var muted = false;
   try { muted = localStorage.getItem('prospect-os-chat-muted') === '1'; } catch (e) {}
 
-  /* ---- notification sound: preload + unlock on first interaction ---- */
-  var toneAudio = null, toneReady = false, toneLoading = false;
+  /* ---- notification sound (Wilson, 11 Dec 2026: still silent live) ----
+     Root causes fixed: (1) /sounds/*.mp3.b64 was not a public path, so
+     signed-out visitors were redirected to the login page and atob()
+     choked on HTML — proxy now serves /sounds/ publicly and we validate
+     the response; (2) unlock ran once, often before the tone finished
+     loading, so the gesture was wasted — unlock now retries on every
+     interaction until it succeeds; (3) any file failure falls back to a
+     WebAudio two-tone chime, so a reply is never silent. */
+  var toneAudio = null, toneReady = false, toneLoading = false, audioUnlocked = false, audioCtx = null;
   function loadTone() {
     if (toneReady || toneLoading) return;
     toneLoading = true;
     fetch(origin + '/sounds/notification.mp3.b64')
-      .then(function (r) { return r.text(); })
+      .then(function (r) { if (!r.ok) throw new Error('tone ' + r.status); return r.text(); })
       .then(function (encoded) {
-        var binary = atob(encoded.replace(/\s/g, ''));
+        var clean = encoded.replace(/\s/g, '');
+        if (!/^[A-Za-z0-9+/=]+$/.test(clean)) throw new Error('tone not base64');
+        var binary = atob(clean);
         var bytes = new Uint8Array(binary.length);
         for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         toneAudio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' })));
-        toneAudio.volume = 0.8; toneAudio.preload = 'auto'; toneReady = true;
+        toneAudio.volume = 1; toneAudio.preload = 'auto'; toneReady = true;
       })
-      .catch(function () { toneLoading = false; });
+      .catch(function () { toneLoading = false; /* WebAudio fallback covers us */ });
+  }
+  function beep() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      [880, 1318].forEach(function (freq, i) {
+        var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.type = 'sine'; osc.frequency.value = freq;
+        var t = audioCtx.currentTime + i * 0.16;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(t); osc.stop(t + 0.35);
+      });
+    } catch (e) {}
   }
   function unlockTone() {
     loadTone();
-    if (toneAudio) { // play muted inside the gesture so later plays are allowed
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx && !audioCtx) audioCtx = new Ctx();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+    if (toneAudio && !audioUnlocked) {
       var wasMuted = toneAudio.muted; toneAudio.muted = true;
       var p = toneAudio.play();
-      if (p && p.then) p.then(function () { toneAudio.pause(); toneAudio.currentTime = 0; toneAudio.muted = wasMuted; })
-        .catch(function () { toneAudio.muted = wasMuted; });
+      if (p && p.then) p.then(function () {
+        toneAudio.pause(); toneAudio.currentTime = 0; toneAudio.muted = wasMuted; audioUnlocked = true;
+      }).catch(function () { toneAudio.muted = wasMuted; });
     }
   }
-  document.addEventListener('pointerdown', unlockTone, { once: true });
-  document.addEventListener('keydown', unlockTone, { once: true });
+  document.addEventListener('pointerdown', unlockTone);
+  document.addEventListener('keydown', unlockTone);
+  document.addEventListener('touchstart', unlockTone, { passive: true });
   loadTone();
   function playTone() {
     if (muted) return;
-    if (!toneAudio) { loadTone(); return; }
-    try { toneAudio.currentTime = 0; var p = toneAudio.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    if (!toneAudio) { loadTone(); beep(); return; }
+    try {
+      toneAudio.currentTime = 0; toneAudio.volume = 1;
+      var p = toneAudio.play();
+      if (p && p.catch) p.catch(function () { beep(); });
+    } catch (e) { beep(); }
   }
 
   function el(tag, style, text) {
@@ -78,6 +116,7 @@
       '@keyframes pos-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}' +
       '@keyframes pos-dot{0%,60%,100%{opacity:.25}30%{opacity:1}}' +
       '.pos-pulse{animation:pos-pulse .9s ease-in-out infinite}' +
+      '@media (max-width:640px){.pos-launcher{bottom:88px !important}.pos-panel{bottom:152px !important;height:min(560px,calc(100dvh - 168px)) !important}}' +
       '.pos-dot{animation:pos-dot 1.2s infinite;display:inline-block}');
     document.head.appendChild(style);
 
@@ -85,6 +124,7 @@
       'position:fixed;' + side + ':20px;bottom:20px;z-index:99999;display:flex;align-items:center;gap:8px;' +
       'padding:13px 20px;border:0;border-radius:999px;background:linear-gradient(135deg,' + ORANGE + ',' + ORANGE_DARK + ');' +
       'color:#fff;font:600 14px system-ui,-apple-system,sans-serif;cursor:pointer;box-shadow:0 10px 28px rgba(234,88,12,.45)');
+    launcher.className = 'pos-launcher';
     launcher.setAttribute('aria-label', 'Open chat with ' + workspaceName);
     var launcherLabel = el('span', null, 'Chat with us');
     var badge = el('span',
@@ -97,6 +137,7 @@
       'height:min(560px,calc(100dvh - 110px));display:none;flex-direction:column;overflow:hidden;border-radius:20px;' +
       'background:#fff;color:' + INK + ';font:14px/1.45 system-ui,-apple-system,sans-serif;' +
       'box-shadow:0 24px 64px rgba(17,24,39,.35);border:1px solid rgba(17,24,39,.08)');
+    panel.className = 'pos-panel';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Chat with ' + workspaceName);
 
@@ -118,7 +159,10 @@
     muteBtn.setAttribute('aria-label', muteBtn.title);
     var minBtn = el('button', 'border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px', '–');
     minBtn.type = 'button'; minBtn.title = 'Minimise chat'; minBtn.setAttribute('aria-label', 'Minimise chat');
-    header.append(avatar, headText, muteBtn, minBtn);
+    var testBtn = el('button', 'border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:14px', '🔔');
+    testBtn.type = 'button'; testBtn.title = 'Test notification sound'; testBtn.setAttribute('aria-label', 'Test notification sound');
+    testBtn.onclick = function () { muted = false; muteBtn.textContent = '🔊'; try { localStorage.setItem('prospect-os-chat-muted', '0'); } catch (e) {} unlockTone(); playTone(); };
+    header.append(avatar, headText, testBtn, muteBtn, minBtn);
 
     var log = el('div', 'flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:16px;background:#fff7ed');
     var waiting = el('div', 'display:none;align-self:flex-start;background:#fff;border:1px solid #fed7aa;color:' + MUTED +
@@ -142,7 +186,7 @@
       'background:linear-gradient(135deg,' + ORANGE + ',' + ORANGE_DARK + ');box-shadow:0 6px 16px rgba(234,88,12,.4)', '➤');
     send.type = 'button'; send.title = 'Send message'; send.setAttribute('aria-label', 'Send message');
     row.append(input, send);
-    var foot = el('div', 'text-align:center;font-size:11px;color:#9ca3af', 'Powered by Prospect OS · Enter to send');
+    var foot = el('div', 'text-align:center;font-size:11px;color:#9ca3af', 'Powered by Prospect OS · Enter to send · 🔔 tests the sound');
     form.append(name, email, consentLabel, error, row, foot);
     panel.append(header, log, form);
     document.body.append(launcher, panel);
@@ -221,7 +265,7 @@
       }
       log.insertBefore(wrap, waiting.parentNode === log ? waiting : null);
       log.scrollTop = log.scrollHeight;
-      if (isNew && m.sender === 'agent') { waiting.style.display = 'none'; notify(); }
+      if (isNew && (m.sender === 'agent' || (m.sender === 'system' && /TKT-[A-Z2-9]{6}/.test(m.body)))) { waiting.style.display = 'none'; notify(); }
     }
     log.appendChild(waiting);
 
@@ -233,6 +277,12 @@
         .then(function (data) {
           (data.messages || []).forEach(function (m) { addMessage(m, baseline); });
           baseline = true;
+          if (data.agentTyping) {
+            waiting.innerHTML = answerer + ' is typing <span class="pos-dot">●</span><span class="pos-dot" style="animation-delay:.2s">●</span><span class="pos-dot" style="animation-delay:.4s">●</span>';
+            waiting.style.display = 'block'; log.scrollTop = log.scrollHeight;
+          } else if (waiting.textContent.indexOf('is typing') !== -1) {
+            waiting.style.display = 'none';
+          }
           if (data.status === 'closed') {
             clearInterval(pollTimer); waiting.style.display = 'none';
             addMessage({ id: 'closed-note', sender: 'system', body: 'This conversation is closed. Thank you for chatting with us.', created_at: new Date().toISOString() }, false);
@@ -290,7 +340,13 @@
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
     });
+    var lastTypingSent = 0;
     input.addEventListener('input', function () {
+      if (conversationId && Date.now() - lastTypingSent > 2500) {
+        lastTypingSent = Date.now();
+        fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'typing', workspaceId: workspaceId, conversationId: conversationId }) }).catch(function () {});
+      }
       input.style.height = 'auto';
       input.style.height = Math.min(input.scrollHeight, 110) + 'px';
     });

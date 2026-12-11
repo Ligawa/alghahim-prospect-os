@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { recordAuditEvent } from '@/lib/audit'
 import { getWorkspaceEntitlements, ENTITLEMENTS } from '@/lib/entitlements'
+import { seatCount } from '@/lib/admin-workspace-stats'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdminApi()
@@ -32,7 +33,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     getWorkspaceEntitlements(service, id),
     listAllAuthUsers(service),
     count('campaigns'),
-    count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed')),
+    count('tasks', (query) => query.neq('status', 'done').neq('status', 'completed').neq('status', 'cancelled')),
     count('tasks'),
     count('briefings'),
     count('prospect_discoveries'),
@@ -64,7 +65,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     campaigns: campaigns.data ?? [],
     connections: connections.data ?? [],
     smtp: smtp.data,
-    usage: { seats: memberIds.length, savedLeads, campaigns: campaignTotal, tasksOpen, tasksTotal, briefings, discoveries, smsMonth, smsTotal, restaurantBranches: branches },
+    usage: { seats: seatCount(memberIds.length, Boolean(workspace.created_by)), savedLeads, campaigns: campaignTotal, tasksOpen, tasksTotal, briefings, discoveries, smsMonth, smsTotal, restaurantBranches: branches },
   })
 }
 

@@ -361,6 +361,10 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       return
     }
     if (mapped === 'Prospects') {
+      // Set the view locally as well as navigating: Next reuses the
+      // shell component across / and /prospects, so initialView alone
+      // left "Back to Prospecting" on Contacts until reload (11 Dec).
+      setActive('Prospects')
       router.push('/prospects')
       setMobileOpen(false)
       return

@@ -1,10 +1,13 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/forgot-password', '/pricing', '/contact', '/privacy', '/terms', '/directory', '/directory/join', '/live-chat-widget.js'])
-const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/']
+// Wilson, 11 Dec 2026: browsing the business directory is NOT public —
+// it exposes the business details Prospect OS sells. Only the join
+// (submit-your-own-listing) page stays public; /directory requires sign-in.
+const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/forgot-password', '/pricing', '/contact', '/privacy', '/terms', '/directory/join', '/live-chat-widget.js', '/ticket-widget.js'])
+const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/', '/sounds/']
 const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/billing/payhero/callback', '/api/cron/', '/api/email-events', '/api/twilio/voice']
-const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml)$/
+const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml|mp3|b64)$/
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PAGES.has(pathname) || PUBLIC_FILE.test(pathname) || [...PUBLIC_PAGE_PREFIXES, ...PUBLIC_API_PREFIXES].some((prefix) => pathname.startsWith(prefix))
@@ -65,6 +68,20 @@ export async function proxy(request: NextRequest) {
     const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
     if (code !== 'refresh_token_not_found' && code !== 'invalid_refresh_token') {
       console.error('[auth] Unable to validate session:', error)
+    }
+  }
+  if (!user) {
+    // Refresh-race fallback: a still-valid access token identifies the
+    // user via verified claims even when getUser() lost the rotation
+    // race against a parallel request (11 Dec 2026 live check).
+    try {
+      const { data } = await supabase.auth.getClaims()
+      const claims = data?.claims as Record<string, unknown> | undefined
+      if (claims && typeof claims.sub === 'string' && (typeof claims.exp !== 'number' || claims.exp * 1000 > Date.now())) {
+        user = { id: claims.sub, email: claims.email, app_metadata: claims.app_metadata ?? {}, user_metadata: claims.user_metadata ?? {} } as never
+      }
+    } catch {
+      // No valid claims: genuinely signed out, handled below.
     }
   }
   if (!user && !isPublicPath(request.nextUrl.pathname)) {

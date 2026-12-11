@@ -117,9 +117,6 @@ export function LandingPage() {
                 List your business
                 <ArrowRight aria-hidden="true" className="size-4" />
               </Link>
-              <Link href="/directory" className="inline-flex h-11 items-center rounded-md border border-border bg-background px-5 text-sm font-medium hover:bg-muted">
-                Browse directory
-              </Link>
             </div>
           </div>
         </section>

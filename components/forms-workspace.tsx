@@ -168,7 +168,7 @@ export function FormsWorkspace({ workspaceId }: { workspaceId: string | null }) 
     await load()
   }
 
-  if (!workspaceId) return <p className="p-6 text-sm text-muted-foreground">Select a workspace first.</p>
+  if (!workspaceId) return <p className="p-6 text-sm text-muted-foreground">Loading your workspace…</p>
   if (loading && forms.length === 0) return <div className="flex justify-center p-10"><Loader2 className="animate-spin" /></div>
 
   return (

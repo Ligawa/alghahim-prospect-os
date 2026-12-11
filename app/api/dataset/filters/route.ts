@@ -1,6 +1,6 @@
 import { unstable_cache } from 'next/cache'
 import { NextRequest, NextResponse } from 'next/server'
-import { createServiceClient } from '@/lib/supabase/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getDatasetFilterOptions } from '@/lib/imported-businesses'
 import { DATASET_FILTER_MAX_LENGTH } from '@/lib/dataset-filters'
 
@@ -12,7 +12,7 @@ const cachedFilterOptions = unstable_cache(
       ...(country ? { country } : {}),
       ...(region ? { region } : {}),
     }),
-  ['dataset-filter-options-v1'],
+  ['dataset-filter-options-v2'],
   { revalidate: FILTERS_CACHE_SECONDS },
 )
 
@@ -22,11 +22,18 @@ const cachedFilterOptions = unstable_cache(
  * [{ value, count }] ordered by count desc.
  *
  * Cascading: ?country= narrows the region list to that country, and
- * ?region= narrows the city list to that region. Read-only, same pattern
- * as the search route (service client, no user auth). A DB failure returns
+ * ?region= narrows the city list to that region. Signed-in workspace
+ * members only (Wilson, 11 Dec 2026 — dataset details are the product).
+ * A DB failure returns
  * 503 with an honest message, never a stack trace.
  */
 export async function GET(request: NextRequest) {
+  const authClient = await createServerClient()
+  const { data: { user } } = await authClient.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const { data: membership } = await createServiceClient()
+    .from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
+  if (!membership?.workspace_id) return NextResponse.json({ error: 'Join or create a workspace first.' }, { status: 403 })
   const params = request.nextUrl.searchParams
   const country = (params.get('country') ?? '').trim().slice(0, DATASET_FILTER_MAX_LENGTH)
   const region = (params.get('region') ?? '').trim().slice(0, DATASET_FILTER_MAX_LENGTH)

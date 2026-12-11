@@ -21,6 +21,7 @@ export default function PublicSupportPage({ params }: { params: Promise<{ worksp
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
+  const [ticketNumber, setTicketNumber] = useState('')
 
   useEffect(() => {
     fetch(`/api/tickets/public?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: 'no-store' })
@@ -45,6 +46,7 @@ export default function PublicSupportPage({ params }: { params: Promise<{ worksp
       const body = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(body.error ?? 'Your ticket could not be created. Please try again.')
       setDone(body.message ?? 'Thank you. Your ticket has been received.')
+      if (typeof body.ticketNumber === 'string') setTicketNumber(body.ticketNumber)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Your ticket could not be created. Please try again.')
     } finally {
@@ -72,6 +74,12 @@ export default function PublicSupportPage({ params }: { params: Promise<{ worksp
           ? (
             <section className="mt-5 rounded-2xl border border-border bg-card p-8 text-center">
               <CheckCircle2 className="mx-auto size-10 text-emerald-600" />
+              {ticketNumber && (
+                <div className="mx-auto mt-4 max-w-xs rounded-2xl border border-dashed border-orange-500 bg-orange-50 px-4 py-3 dark:bg-orange-950">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-800 dark:text-orange-200">Ticket number</p>
+                  <p className="text-2xl font-extrabold tracking-wide text-orange-700 dark:text-orange-300">{ticketNumber}</p>
+                </div>
+              )}
               <p className="mt-3 font-medium">{done}</p>
             </section>
           )

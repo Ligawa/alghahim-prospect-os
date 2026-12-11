@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { subscriptionSourceLabel } from '@/lib/admin-workspace-stats'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
@@ -11,7 +12,7 @@ import { Badge, EmptyState, Field, Notice, PLAN_LABELS, PageHeader, Panel, ROLE_
 type Entitlements = { tier: string; label: string; seats: number; workspaces: number; savedLeads: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
 type Detail = {
   workspace: Record<string, string | null> & { id: string; name: string; company_name: string; created_at: string; owner_email: string | null }
-  subscription: { plan: string; status: string; current_period_end: string | null; paystack_subscription_code?: string | null; last_reference?: string | null; updated_at?: string } | null
+  subscription: { plan: string; status: string; current_period_end: string | null; provider?: string | null; paystack_subscription_code?: string | null; last_reference?: string | null; updated_at?: string } | null
   entitlements: Entitlements
   plans: Record<string, Entitlements>
   members: { user_id: string; role: string; created_at: string; email: string | null; full_name: string | null; last_sign_in_at: string | null; suspended: boolean }[]
@@ -152,7 +153,7 @@ function PlanTab({ data, id, refresh }: { data: Detail; id: string; refresh: () 
           <Row label="Effective plan"><Badge tone={e.tier === 'free' ? 'neutral' : 'primary'}>{e.label}</Badge></Row>
           <Row label="Status">{subscription ? <Badge tone={statusTone(subscription.status)}>{subscription.status}</Badge> : <span className="text-muted-foreground">No subscription</span>}</Row>
           <Row label="Period ends">{subscription?.current_period_end ? fmtDate(subscription.current_period_end) : 'No end date'}</Row>
-          <Row label="Source">{subscription?.last_reference?.startsWith('manual-') ? 'Manual override by admin' : subscription?.paystack_subscription_code ? 'Paystack subscription' : subscription ? 'Paystack payment' : '—'}</Row>
+          <Row label="Source">{subscriptionSourceLabel(subscription)}</Row>
           <Row label="Seats">{e.seats}</Row>
           <Row label="Saved prospects">{e.savedLeads === null ? 'Unlimited' : e.savedLeads.toLocaleString()}</Row>
           <Row label="Monthly SMS">{e.sms ? e.monthlySms.toLocaleString() : 'Not included'}</Row>

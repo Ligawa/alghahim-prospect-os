@@ -54,6 +54,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
       if (!seqRes.ok) throw new Error(seqBody.error ?? 'Sequences could not be loaded.')
       setSequences(seqBody.sequences ?? [])
       if (tplRes.ok) setTemplates(tplBody.templates ?? [])
+      else setError(tplBody.error ?? 'Templates could not be loaded.')
       if (listRes.ok) setLists(listBody.lists ?? [])
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sequences could not be loaded.')
@@ -231,7 +232,7 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
     }
   }
 
-  if (!workspaceId) return <p className="text-sm text-muted-foreground">Choose a workspace first.</p>
+  if (!workspaceId) return <p className="text-sm text-muted-foreground">Loading your workspace…</p>
   if (loading) return <p className="text-sm text-muted-foreground">Loading sequences…</p>
 
   return (
@@ -279,9 +280,10 @@ export function SequencesWorkspace({ workspaceId }: { workspaceId: string | null
               ))}
             </div>
           )}
-          {templates.length > 0 && (
+          {(
             <div className="rounded-2xl border border-border bg-card p-5">
               <h3 className="font-semibold">Templates</h3>
+              {templates.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No templates yet. Use “New template” above to create one — it will appear here and in the step editor.</p>}
               <ul className="mt-3 space-y-2 text-sm">
                 {templates.map((template) => <li key={template.id} className="flex items-center justify-between gap-3 border-t border-border pt-2 first:border-t-0 first:pt-0"><span><span className="font-medium">{template.name}</span>{template.subject && <span className="text-muted-foreground"> — {template.subject}</span>}</span></li>)}
               </ul>

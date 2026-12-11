@@ -3,6 +3,7 @@ import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { recordAuditEvent } from '@/lib/audit'
 import { sendResendEmail } from '@/lib/resend'
 import { recordActivityEvent } from '@/lib/activity-events'
+import { buildTicketEmail, insertTicketWithNumber, parseTicketNumber } from '@/lib/ticket-number'
 import {
   LIVE_CHAT_OUTCOMES,
   chatAvailability,
@@ -50,10 +51,26 @@ export async function GET(request: Request) {
   const baseCols = 'id, workspace_id, visitor_name, visitor_email, status, outcome, prospect_lead_id, started_at, last_message_at, closed_at'
   let convQuery = await auth.service
     .from('live_chat_conversations')
-    .select(`${baseCols}, assigned_to, claimed_at, escalated_at`)
+    .select(`${baseCols}, assigned_to, claimed_at, escalated_at, ticket_id, ticket_number, visitor_typing_at`)
     .eq('workspace_id', workspaceId)
     .order('last_message_at', { ascending: false })
     .limit(200)
+  if (convQuery.error && (convQuery.error.code === '42703' || convQuery.error.code === 'PGRST204')) {
+    convQuery = await auth.service
+      .from('live_chat_conversations')
+      .select(`${baseCols}, assigned_to, claimed_at, escalated_at, ticket_id, ticket_number`)
+      .eq('workspace_id', workspaceId)
+      .order('last_message_at', { ascending: false })
+      .limit(200) as typeof convQuery
+  }
+  if (convQuery.error && (convQuery.error.code === '42703' || convQuery.error.code === 'PGRST204')) {
+    convQuery = await auth.service
+      .from('live_chat_conversations')
+      .select(`${baseCols}, assigned_to, claimed_at, escalated_at`)
+      .eq('workspace_id', workspaceId)
+      .order('last_message_at', { ascending: false })
+      .limit(200) as typeof convQuery
+  }
   if (convQuery.error && (convQuery.error.code === '42703' || convQuery.error.code === 'PGRST204')) {
     convQuery = await auth.service
       .from('live_chat_conversations')
@@ -76,6 +93,27 @@ export async function GET(request: Request) {
     role: String(m.role ?? ''),
     name: nameById.get(m.user_id) ?? 'Team member',
   }))
+  // Ticket issued per conversation (Wilson, 11 Dec 2026): column when
+  // migration 202612110008 is applied, else parsed from the system
+  // note written at creation. Agent sees the number; button hides.
+  const ticketByConversation = new Map<string, string>()
+  const { data: ticketNotes } = await auth.service
+    .from('live_chat_messages')
+    .select('conversation_id, body')
+    .eq('workspace_id', workspaceId)
+    .eq('sender', 'system')
+    .ilike('body', '%TKT-%')
+    .limit(500)
+  for (const note of ticketNotes ?? []) {
+    const number = parseTicketNumber(note.body)
+    if (number && !ticketByConversation.has(note.conversation_id)) {
+      ticketByConversation.set(note.conversation_id, number)
+    }
+  }
+  const conversationsWithTickets = (conversations ?? []).map((conversation: Record<string, unknown>) => ({
+    ...conversation,
+    ticket_number: (conversation.ticket_number as string | null) ?? ticketByConversation.get(conversation.id as string) ?? null,
+  }))
   const conversationId = new URL(request.url).searchParams.get('conversationId')
   let messages: unknown[] = []
   if (conversationId) {
@@ -94,7 +132,7 @@ export async function GET(request: Request) {
     snippet: liveChatWidgetSnippet(new URL(request.url).origin, workspaceId),
     // Pre-migration the tables do not exist yet; inbox reads empty and
     // settings stay disabled rather than erroring the whole view.
-    conversations: error ? [] : sortInbox(conversations ?? []),
+    conversations: error ? [] : sortInbox(conversationsWithTickets as never),
     team,
     currentUserId: auth.user.id,
     messages,
@@ -181,6 +219,15 @@ export async function POST(request: Request) {
     .update({ assigned_to: userId, claimed_at: nowIso, status: 'open', ...extra })
     .eq('id', conversationId).eq('workspace_id', workspaceId)
 
+  if (body.action === 'typing') {
+    // Agent typing heartbeat for the visitor widget; best-effort until
+    // migration 202612110008 adds agent_typing_at.
+    await auth.service.from('live_chat_conversations')
+      .update({ agent_typing_at: new Date().toISOString() })
+      .eq('id', conversationId).eq('workspace_id', workspaceId)
+    return NextResponse.json({ ok: true })
+  }
+
   if (body.action === 'claim') {
     if (conversation.status === 'closed') return NextResponse.json({ error: 'This conversation is closed.' }, { status: 409 })
     const { error } = await assign(auth.user.id)
@@ -215,6 +262,18 @@ export async function POST(request: Request) {
   }
 
   if (body.action === 'create_ticket') {
+    // One ticket per conversation (Wilson, 11 Dec 2026): if a ticket
+    // was already issued, return its number — never a duplicate, and
+    // the agent button disappears once the number exists.
+    const { data: existingNotes } = await auth.service.from('live_chat_messages')
+      .select('body').eq('conversation_id', conversationId)
+      .eq('workspace_id', workspaceId).eq('sender', 'system')
+      .ilike('body', '%TKT-%').limit(5)
+    const existingNumber = (existingNotes ?? [])
+      .map((note) => parseTicketNumber(note.body)).find(Boolean) ?? null
+    if (existingNumber) {
+      return NextResponse.json({ ok: true, ticketNumber: existingNumber, alreadyIssued: true })
+    }
     const { data: transcript } = await auth.service.from('live_chat_messages')
       .select('sender, body, created_at').eq('conversation_id', conversationId)
       .eq('workspace_id', workspaceId).order('created_at', { ascending: true }).limit(100)
@@ -223,7 +282,7 @@ export async function POST(request: Request) {
       ? body.title.trim() : `Chat: ${firstVisitor}`).slice(0, 200)
     const description = (transcript ?? [])
       .map((m) => `${m.sender}: ${m.body}`).join('\n').slice(0, 5000)
-    const { data: ticket, error } = await auth.service.from('crm_tickets').insert({
+    const { ticket, ticketNumber, error } = await insertTicketWithNumber(auth.service, {
       workspace_id: workspaceId,
       company_id: null,
       title,
@@ -237,10 +296,35 @@ export async function POST(request: Request) {
       category: 'General',
       source: 'internal',
       consent_at: nowIso,
-    }).select('id').single()
-    if (error) return lifecycleError(error)
-    await systemNote('A support ticket has been created from this chat.')
-    return NextResponse.json({ ok: true, ticketId: ticket.id }, { status: 201 })
+    })
+    if (error || !ticket) return lifecycleError(error)
+    // Link conversation -> ticket when the columns exist (best effort).
+    await auth.service.from('live_chat_conversations')
+      .update({ ticket_id: ticket.id, ticket_number: ticketNumber })
+      .eq('id', conversationId).eq('workspace_id', workspaceId)
+    const visitorEmail = conversation.visitor_email?.trim() || null
+    await systemNote(visitorEmail
+      ? `Ticket ${ticketNumber} has been issued for this chat. A confirmation has been emailed to ${visitorEmail} — please quote ${ticketNumber} in any follow-up.`
+      : `Ticket ${ticketNumber} has been issued for this chat. Please share your email address here so we can email your ticket confirmation — quote ${ticketNumber} in any follow-up.`)
+    let emailSent = false
+    if (visitorEmail) {
+      const { data: workspace } = await auth.service.from('workspaces')
+        .select('name, company_name').eq('id', workspaceId).maybeSingle()
+      const email = buildTicketEmail({
+        ticketNumber,
+        workspaceName: workspace?.company_name ?? workspace?.name ?? null,
+        requesterName: conversation.visitor_name,
+        title,
+        source: 'chat',
+      })
+      const sent = await sendResendEmail(
+        { from: SENDER, to: [visitorEmail], subject: email.subject, html: email.html, text: email.text },
+        `ticket-number-${ticketNumber}`,
+      )
+      emailSent = sent.ok
+      if (!sent.ok) console.error('[live-chat] ticket email failed', sent.error)
+    }
+    return NextResponse.json({ ok: true, ticketId: ticket.id, ticketNumber, emailSent }, { status: 201 })
   }
 
   if (body.action === 'convert') {

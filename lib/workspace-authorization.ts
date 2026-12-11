@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { resolveSessionUser } from '@/lib/session-user'
 
 export async function authorizeWorkspace(workspaceId: string, options: { write?: boolean } = {}) {
   if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(workspaceId)) {
@@ -7,8 +8,8 @@ export async function authorizeWorkspace(workspaceId: string, options: { write?:
   }
 
   const supabase = await createServerClient()
-  const { data: { user }, error: userError } = await supabase.auth.getUser()
-  if (userError || !user) {
+  const user = await resolveSessionUser(supabase.auth)
+  if (!user) {
     return { response: NextResponse.json({ error: 'Sign in required.' }, { status: 401 }) }
   }
 

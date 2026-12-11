@@ -22,7 +22,6 @@ export function SiteFooter() {
           </div>
           <div className="flex flex-col gap-2">
             <p className="font-medium text-foreground">Directory</p>
-            <Link href="/directory" className="text-muted-foreground hover:text-foreground">Browse businesses</Link>
             <Link href="/directory/join" className="text-muted-foreground hover:text-foreground">List your business</Link>
           </div>
           <div className="flex flex-col gap-2">

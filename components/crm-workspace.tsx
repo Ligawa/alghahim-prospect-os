@@ -170,6 +170,7 @@ export function CrmWorkspace({
       }
       setDealOverrides((currentOverrides) => new Map(currentOverrides).set(record.contact.lead_id, body.outcome))
       setNotice(`Deal moved to ${stageFor(updated.stage).label}.`)
+      window.dispatchEvent(new Event('crm-dashboard-refresh'))
       await onRefresh()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to update this deal.')

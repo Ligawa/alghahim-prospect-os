@@ -29,8 +29,34 @@ export async function fetchAllRows<T>(query: () => any): Promise<T[]> {
 
 export function countByCountry(rows: { country: string | null }[]) {
   const counts = new Map<string, number>()
-  for (const row of rows) counts.set(row.country ?? 'Unknown', (counts.get(row.country ?? 'Unknown') ?? 0) + 1)
+  for (const row of rows) {
+    const country = (row.country ?? '').trim() || 'Unknown'
+    counts.set(country, (counts.get(country) ?? 0) + 1)
+  }
   return [...counts.entries()].map(([country, businesses]) => ({ country, businesses })).sort((a, b) => b.businesses - a.businesses)
+}
+
+/**
+ * Replace scan-derived country counts with exact head counts per country
+ * (11 Dec 2026 live check: labels/counts appeared shifted and the chart
+ * total disagreed with the table while a bulk import was running). The
+ * scan only discovers which countries exist; every displayed number is
+ * an exact count for its own label, so the series tallies with the live
+ * table at whatever size it currently is.
+ */
+export async function exactCountryCounts(
+  service: Service,
+  discovered: { country: string; businesses: number }[],
+): Promise<{ country: string; businesses: number }[]> {
+  const exact = await Promise.all(discovered.map(async (entry) => {
+    if (entry.country === 'Unknown') return entry
+    const { count, error } = await service
+      .from('imported_businesses')
+      .select('id', { count: 'exact', head: true })
+      .ilike('country', entry.country)
+    return error || typeof count !== 'number' ? entry : { country: entry.country, businesses: count }
+  }))
+  return exact.sort((a, b) => b.businesses - a.businesses)
 }
 
 export async function getAdminAnalytics(service: Service) {
@@ -82,7 +108,7 @@ export async function getAdminAnalytics(service: Service) {
     return { date: start.toISOString().slice(0, 10), inquiries: within(inquiries.data ?? []), formSubmissions: within(formSubs.data ?? []) }
   })
 
-  const datasetCountries = countByCountry(datasetByCountry)
+  const datasetCountries = await exactCountryCounts(service, countByCountry(datasetByCountry))
 
   const [datasetTotal, datasetWithEmail, datasetWithPhone, activity7d, usersTotal] = await Promise.all([
     count('imported_businesses'),

@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button'
 type QueueTask = { id: string; lead_id: string | null; title: string; status: string; priority: string; due_at: string | null; task_type: string | null; created_at: string }
 type ScoreBreakdownPart = { label: string; points: number; earned: boolean }
 type QueueItem =
-  | { kind: 'task'; task: QueueTask; reason: 'overdue' | 'due_today'; score: number | null; breakdown: ScoreBreakdownPart[] | null }
+  | { kind: 'task'; task: QueueTask; reason: 'overdue' | 'due_today' | 'upcoming'; score: number | null; breakdown: ScoreBreakdownPart[] | null }
   | { kind: 'prospect'; leadId: string; company: string | null; reason: 'no_next_step'; score: number | null; breakdown: ScoreBreakdownPart[] | null }
 
-const REASON_LABEL: Record<QueueItem['reason'], string> = { overdue: 'Overdue', due_today: 'Due today', no_next_step: 'No next step' }
+const REASON_LABEL: Record<QueueItem['reason'], string> = { overdue: 'Overdue', due_today: 'Due today', upcoming: 'Upcoming', no_next_step: 'No next step' }
 
 export function TaskQueueWorkspace({ workspaceId, onOpenProspect }: { workspaceId: string | null; onOpenProspect: (leadId: string) => void }) {
   const [queue, setQueue] = useState<QueueItem[]>([])
@@ -51,7 +51,7 @@ export function TaskQueueWorkspace({ workspaceId, onOpenProspect }: { workspaceI
         <Button variant={sort === 'score' ? 'default' : 'outline'} size="sm" onClick={() => setSort('score')}>By lead score</Button>
       </div>
       {queue.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing due. No overdue tasks, no tasks due today, and every saved prospect has a next step.</p>
+        <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">Nothing open. No overdue, due-today or upcoming tasks, and every saved prospect has a next step.</p>
       ) : (
         <ul className="space-y-3">
           {queue.map((item) => (
