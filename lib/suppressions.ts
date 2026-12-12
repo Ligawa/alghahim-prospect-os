@@ -10,6 +10,7 @@
  */
 import { normalizeEmail, normalizePhone } from '@/lib/data-hygiene'
 import { websiteDomain } from '@/lib/outreach-protection'
+import { GENERIC_EMAIL_DOMAINS } from '@/lib/email-send-gate'
 
 export type SuppressionInput = {
   email?: string | null
@@ -54,6 +55,9 @@ export function validateSuppressionInput(
   }
   if (domainRaw && !domain) {
     return { error: 'Enter a valid domain such as example.co.ke, or leave the domain field empty.' }
+  }
+  if (domain && GENERIC_EMAIL_DOMAINS.has(domain)) {
+    return { error: 'Generic mailbox domains (such as gmail.com) cannot be suppressed as a domain — suppress the exact email address instead.' }
   }
   if (!email && !phone && !domain) {
     return { error: 'Add an email, phone number or domain to suppress.' }

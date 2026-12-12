@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { GOOGLE_GMAIL_SEND_URL, gmailRawMessage, googleConfigured, googleSetupMessage, validateGmailSend } from '@/lib/google-integration'
 import { authorizeWorkspaceMember, validAccessToken } from '@/lib/integration-server'
+import { authorizeEmailSend } from '@/lib/email-send-gate'
 
 /** Send email as the user (gmail.send only; inbox is never read). */
 export async function POST(request: Request) {
@@ -12,6 +13,8 @@ export async function POST(request: Request) {
   if (!googleConfigured()) return NextResponse.json({ error: googleSetupMessage(), status: 'setup_required' }, { status: 503 })
   const validated = validateGmailSend(body)
   if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: validated.status })
+  const gate = await authorizeEmailSend(auth.service, { workspaceId, recipients: [validated.to], channel: 'gmail' })
+  if (!gate.allowed) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status })
   const token = await validAccessToken(auth.service, 'google', workspaceId!, auth.user.id)
   if ('error' in token) return NextResponse.json({ error: token.error, status: token.code }, { status: token.status })
   const response = await fetch(GOOGLE_GMAIL_SEND_URL, {

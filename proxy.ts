@@ -6,11 +6,11 @@ import { NextResponse, type NextRequest } from 'next/server'
 // (submit-your-own-listing) page stays public; /directory requires sign-in.
 const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/forgot-password', '/pricing', '/contact', '/privacy', '/terms', '/directory/join', '/live-chat-widget.js', '/ticket-widget.js'])
 const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/', '/sounds/']
-const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/billing/payhero/callback', '/api/cron/', '/api/email-events', '/api/twilio/voice']
+const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/billing/payhero/callback', '/api/cron/', '/api/twilio/voice']
 // Self-serve signup must work signed out (12 Dec 2026: /signup page was
 // public but its POST /api/signup was not, so submit returned
 // "Sign in required."). Exact path only — no prefix widening.
-const PUBLIC_API_PATHS = new Set(['/api/signup'])
+const PUBLIC_API_PATHS = new Set(['/api/signup', '/api/webhooks/resend'])
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml|mp3|b64)$/
 
 function isPublicPath(pathname: string) {

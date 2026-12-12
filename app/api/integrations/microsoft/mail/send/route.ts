@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { OUTLOOK_SEND_MAIL_URL, outlookSendMailPayload } from '@/lib/outlook-integration'
 import { authorizeWorkspaceMember, validAccessToken } from '@/lib/integration-server'
+import { authorizeEmailSend } from '@/lib/email-send-gate'
 
 /** Send mail from the user's OWN connected Microsoft account (Mail.Send). */
 export async function POST(request: Request) {
@@ -13,6 +14,8 @@ export async function POST(request: Request) {
   const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 300) : ''
   const text = typeof body.body === 'string' ? body.body.slice(0, 100_000) : ''
   if (!to.length || !subject || !text) return NextResponse.json({ error: 'Recipient, subject and message are required.' }, { status: 400 })
+  const gate = await authorizeEmailSend(auth.service, { workspaceId, recipients: to, channel: 'outlook' })
+  if (!gate.allowed) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status })
   const token = await validAccessToken(auth.service, 'outlook', workspaceId!, auth.user.id)
   if ('error' in token) return NextResponse.json({ error: token.error, code: token.code }, { status: token.status })
   const response = await fetch(OUTLOOK_SEND_MAIL_URL, {

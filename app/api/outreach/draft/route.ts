@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 import { recordActivityEvent } from '@/lib/activity-events'
+import { authorizeEmailSend } from '@/lib/email-send-gate'
 
 export async function POST(request: Request) {
   try {
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
     const service = createServiceClient()
     const { data: smtp } = await service.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', membership?.workspace_id ?? '').maybeSingle()
     if (!smtp) return NextResponse.json({ draft: data, email: { status: 'queued', message: 'Draft saved. Configure workspace SMTP to send automatically.' } })
+    const gate = await authorizeEmailSend(service, { workspaceId: membership?.workspace_id, recipients: [recipient], leadId, channel: 'outreach_draft' })
+    if (!gate.allowed) return NextResponse.json({ draft: data, email: { status: 'blocked', code: gate.code, message: gate.error } }, { status: gate.status })
     try {
       const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
       await transporter.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: recipient, subject, text: draftBody })

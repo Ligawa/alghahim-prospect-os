@@ -76,7 +76,7 @@ function fakeSupabase(fixtures: Record<string, unknown>, recorded: Recorded[]) {
   function builder(table: string) {
     const query: Record<string, unknown> = {}
     const chain = () => query
-    for (const method of ['select', 'lte', 'gte', 'order', 'limit']) query[method] = vi.fn(chain)
+    for (const method of ['select', 'lte', 'gte', 'order', 'limit', 'in', 'or', 'not', 'range', 'overlaps']) query[method] = vi.fn(chain)
     query.eq = vi.fn((column: string, value: unknown) => {
       eqCalls.push({ table, column, value })
       return query
@@ -91,10 +91,18 @@ function fakeSupabase(fixtures: Record<string, unknown>, recorded: Recorded[]) {
       return query
     })
     query.then = (resolve: (value: { data: unknown; error: null; count?: number }) => void) =>
-      resolve({ data: fixtures[table] ?? null, error: null, count: 0 })
+      resolve({ data: Array.isArray(fixtures[table]) ? fixtures[table] : fixtures[table] ? [fixtures[table]] : null, error: null, count: 0 })
     return query
   }
-  return { from: (table: string) => builder(table), eqCalls }
+  return {
+    from: (table: string) => builder(table),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'claim_due_enrollment') return { data: true, error: null }
+      if (fn === 'claim_usage') return { data: { allowed: true, used: Number(args.p_quantity ?? 1) }, error: null }
+      return { data: null, error: { message: 'unknown rpc' } }
+    },
+    eqCalls,
+  }
 }
 
 const LEAD_ID = '11111111-1111-4111-8111-111111111111'
@@ -137,7 +145,7 @@ describe('processDueSequenceSteps failure handling (11 Dec 2026 audit)', () => {
     expect(result.sent).toBe(0)
     expect(result.skipped).toBe(0)
     // No enrollment update = step not advanced, retries next run.
-    expect(recorded.filter((entry) => entry.table === 'sequence_enrollments')).toEqual([])
+    expect(recorded.filter((entry) => entry.table === 'sequence_enrollments' && ('current_step' in ((entry.payload as Record<string, unknown>) ?? {}) || 'status' in ((entry.payload as Record<string, unknown>) ?? {})))).toEqual([])
     const failureEvent = recorded.find((entry) => entry.table === 'sequence_events')
     expect(failureEvent?.payload).toMatchObject({ event_type: 'skipped', detail: { failure: true, reason: 'workspace SMTP settings missing' } })
     // Reaching the SMTP check proves the verified contact was found:
