@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword } from '@/lib/smtp-crypto'
 import { BirdError, birdConfigured, sendBirdSms } from '@/lib/bird'
 import { normalizeKenyanMobile } from '@/lib/phone'
-import { countMonthlySms, getWorkspaceEntitlements } from '@/lib/entitlements'
+import { claimProviderUsage } from '@/lib/provider-quotas'
 import { unsubscribeUrl } from '@/lib/unsubscribe'
 import { resolveSavedLeadRowId } from '@/lib/contact-enrichment'
 import { authorizeEmailSend, claimEnrollment, releaseEnrollmentClaim } from '@/lib/email-send-gate'
@@ -107,7 +107,6 @@ export async function processDueEnrollments(supabase: Service, scope: { userId?:
   let smsBlocked = 0
   let emailBlocked = 0
   let claimedSkips = 0
-  const smsRemaining = new Map<string, number>()
   for (const enrollment of enrollments ?? []) {
     const campaign = Array.isArray(enrollment.campaigns) ? enrollment.campaigns[0] : enrollment.campaigns
     const claim = await claimEnrollment(supabase, 'campaign_enrollments', enrollment.id)
@@ -116,13 +115,11 @@ export async function processDueEnrollments(supabase: Service, scope: { userId?:
     const { data: step } = await supabase.from('campaign_steps').select('step_order, delay_days, subject, body').eq('campaign_id', enrollment.campaign_id).eq('step_order', enrollment.current_step).maybeSingle()
     if (!step) { await supabase.from('campaign_enrollments').update({ status: 'completed', next_send_at: null }).eq('id', enrollment.id); continue }
     if (campaign.channel === 'sms') {
-      if (!smsRemaining.has(campaign.workspace_id)) {
-        const plan = await getWorkspaceEntitlements(supabase, campaign.workspace_id)
-        smsRemaining.set(campaign.workspace_id, plan.sms ? plan.monthlySms - (await countMonthlySms(supabase, campaign.workspace_id)) : 0)
-      }
-      const remaining = smsRemaining.get(campaign.workspace_id) ?? 0
-      if (remaining <= 0) { smsBlocked++; continue }
-      if (await sendSmsStep(supabase, enrollment, step, campaign.workspace_id)) { sent++; smsSent++; smsRemaining.set(campaign.workspace_id, remaining - 1) }
+      // Security PR-D: atomic claim before the paid Bird send; the old
+      // count-then-send map raced across concurrent processors.
+      const claim = await claimProviderUsage(supabase, campaign.workspace_id, 'sms')
+      if (!claim.allowed) { smsBlocked++; continue }
+      if (await sendSmsStep(supabase, enrollment, step, campaign.workspace_id)) { sent++; smsSent++ }
     }
     else {
       const outcome = await sendEmailStep(supabase, enrollment, step, campaign.workspace_id)

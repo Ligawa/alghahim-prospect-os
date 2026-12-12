@@ -264,7 +264,11 @@ export function parsePayHeroCallback(payload: unknown): PayHeroCallback | null {
  */
 export function callbackSecretMatches(provided: string | null, env: Env = process.env) {
   const secret = getPayHeroConfig(env).callbackSecret
-  if (!secret) return true
+  // Security PR-D: fail closed. Without PAYHERO_CALLBACK_SECRET the
+  // callback route refuses everything; status polling/reconciliation
+  // still activates verified payments. Set the secret in Vercel
+  // (all environments) before/with this merge.
+  if (!secret) return false
   if (!provided) return false
   const a = Buffer.from(provided)
   const b = Buffer.from(secret)

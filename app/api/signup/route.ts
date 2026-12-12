@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isPlanKey } from '@/lib/billing-plans'
 import { recordAuditEvent } from '@/lib/audit'
-import { validatePromoCode, type PromoCodeRow } from '@/lib/promo-codes'
+import { claimPromoCode, validatePromoCode, type PromoCodeRow } from '@/lib/promo-codes'
 import { SIGNUP_LIMITS, hashForRateLimit, isBlockedSignupEmail, looksAutomated, normalizePhone, verifyTurnstile } from '@/lib/signup-guard'
 import { ipHashFromRequest, isRateLimited } from '@/lib/public-rate-limit'
 import { isResendConfigured, sendResendEmail } from '@/lib/resend'
@@ -125,8 +125,16 @@ export async function POST(request: Request) {
   }, { onConflict: 'workspace_id' })
 
   if (promo) {
-    await service.from('promo_redemptions').insert({ promo_code_id: promo.id, code: promo.code, workspace_id: workspace.id, user_id: created.user.id, discount_percent: promo.discount_percent })
-    await service.from('promo_codes').update({ uses_count: promo.uses_count + 1, updated_at: new Date().toISOString() }).eq('id', promo.id)
+    // Atomic claim (PR-D): one redemption per workspace, max_uses
+    // enforced under lock. A failed claim rolls the signup back so a
+    // promo cannot be burned or overshot by parallel signups.
+    const claimed = await claimPromoCode(service, promo.code, workspace.id, created.user.id, null)
+    if ('error' in claimed) {
+      await service.from('workspace_members').delete().eq('workspace_id', workspace.id)
+      await service.from('workspaces').delete().eq('id', workspace.id)
+      await service.auth.admin.deleteUser(created.user.id)
+      return NextResponse.json({ error: claimed.error }, { status: 400 })
+    }
   }
   await recordAuditEvent(service, { actorId: created.user.id, workspaceId: workspace.id, eventType: 'signup_created', metadata: { plan: planKey, company, promoCode: promo?.code ?? null } })
   return NextResponse.json({ ok: true, workspaceId: workspace.id, plan: planKey, verificationRequired: true, redirect: '/login?next=%2F%3Fview%3DOnboarding' })
