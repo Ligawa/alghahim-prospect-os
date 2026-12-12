@@ -15,6 +15,11 @@ import { isPlaceholderEmail } from '@/lib/email-utils'
 
 type Prospect = {
   lead_id: string
+  place_id?: string | null
+  contactMasked?: boolean
+  hasPhone?: boolean
+  hasEmail?: boolean
+  hasContactPerson?: boolean
   company: string
   industry: string | null
   location: string | null
@@ -31,7 +36,7 @@ type Prospect = {
 type Outcome = { stage: string; deal_value: number | null; probability: number | null; next_action: string | null; next_action_at: string | null; updated_at: string } | null
 type Contact = { contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null } | null
 type DatasetContact = { contactPerson: string | null; email: string | null; phone: string | null; sourceUrl: string | null } | null
-type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; datasetContact?: DatasetContact; crmEnabled: boolean; discoveredWebsite?: string | null }
+type PageData = { prospect: Prospect; saved: boolean; outcome: Outcome; contact: Contact; datasetContact?: DatasetContact; crmEnabled: boolean; discoveredWebsite?: string | null; contactMasked?: boolean; hasPhone?: boolean; hasEmail?: boolean; hasContactPerson?: boolean }
 
 const CONTACT_SOURCE_LABELS: Record<string, string> = {
   dataset: 'East Africa dataset',
@@ -90,6 +95,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
   const [verifiedConsent, setVerifiedConsent] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [revealing, setRevealing] = useState(false)
   const [savingDeal, setSavingDeal] = useState(false)
   const [savingContact, setSavingContact] = useState(false)
   const [error, setError] = useState('')
@@ -204,7 +210,33 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
     })
   }, [data])
 
+  // Security leftovers (12 Dec 2026): reveal from the detail page, metered
+  // exactly like search cards. On success the record reloads unmasked; a
+  // record this workspace already revealed loads unmasked with no charge.
+  async function revealContact() {
+    if (!data) return
+    setRevealing(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/prospects/reveal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadId: data.prospect.place_id ?? prospectId, workspaceId }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error ?? 'Contact details could not be revealed.')
+      await load()
+      setNotice('Contact details revealed. This counts once against your daily reveal limit for this prospect.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Contact details could not be revealed.')
+    } finally {
+      setRevealing(false)
+    }
+  }
+
   async function saveToCrm() {
+    const wasMasked = Boolean(data?.contactMasked)
     setSaving(true)
     setError('')
     setNotice('')
@@ -230,14 +262,19 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
       const response = await fetch(`/api/prospects/${encodeURIComponent(prospectId)}?${params}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        // While masked, fields.phone/emails/contactLinks hold masked or
+        // empty values — never write them back over the real contact data
+        // the save just revealed.
         body: JSON.stringify({
           company: fields.company,
           industry: fields.industry,
           location: fields.location,
           website: fields.website,
-          phone: fields.phone,
-          emails: fields.emails.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean),
-          contact_links: fields.contactLinks.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean),
+          ...(wasMasked ? {} : {
+            phone: fields.phone,
+            emails: fields.emails.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean),
+            contact_links: fields.contactLinks.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean),
+          }),
           notes: fields.notes,
         }),
       })
@@ -367,7 +404,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
           </span>
         </div>
         <div className="relative mt-6 flex flex-wrap gap-2">
-          {record.phone && <a href={`tel:${record.phone}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Phone className="size-3.5" />Call</a>}
+          {record.phone && !data.contactMasked && <a href={`tel:${record.phone}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Phone className="size-3.5" />Call</a>}
           {firstEmail && <a href={`mailto:${firstEmail}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Mail className="size-3.5" />Email</a>}
           {record.website && <a href={record.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Globe2 className="size-3.5" />Website<ExternalLink className="size-3" /></a>}
           {record.maps_url && <a href={record.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><MapPin className="size-3.5" />Map</a>}
@@ -377,6 +414,17 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
 
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
       {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</p>}
+
+      {data.contactMasked && <section className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-4 dark:border-sky-900 dark:bg-sky-950/40 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-sky-900 dark:text-sky-100">Contact details hidden</h2>
+          <p className="mt-1 text-sm text-sky-800 dark:text-sky-200">
+            {[data.hasContactPerson ? 'Named contact on file' : null, data.hasPhone ? 'phone on file' : null, data.hasEmail ? 'email on file' : null].filter(Boolean).join(' · ') || 'No contact details on file'}
+            {' — revealing counts once against your daily reveal limit for this prospect. Saving the prospect also reveals it.'}
+          </p>
+        </div>
+        <Button type="button" onClick={() => void revealContact()} disabled={revealing} className="shrink-0">{revealing ? <Loader2 className="animate-spin" data-icon="inline-start" /> : null}{revealing ? 'Revealing…' : 'Reveal contact'}</Button>
+      </section>}
 
       {crmEnabled ? <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.8fr)]">
         <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-border">
@@ -389,9 +437,9 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
             <label className={labelClass}>Industry<input className={fieldClass} maxLength={120} value={fields.industry} onChange={(event) => setFields({ ...fields, industry: event.target.value })} /></label>
             <label className={labelClass}>Location<input className={fieldClass} maxLength={200} value={fields.location} onChange={(event) => setFields({ ...fields, location: event.target.value })} /></label>
             <label className={labelClass}>Website<input className={fieldClass} maxLength={2048} placeholder="https://example.com" value={fields.website} onChange={(event) => setFields({ ...fields, website: event.target.value })} />{data?.discoveredWebsite && <span className="mt-1 text-[11px] font-normal leading-5 text-muted-foreground">Also listed as: <a href={data.discoveredWebsite} target="_blank" rel="noreferrer" className="text-primary hover:underline">{data.discoveredWebsite}</a></span>}</label>
-            <label className={labelClass}>Business phone<input className={fieldClass} maxLength={80} value={fields.phone} onChange={(event) => setFields({ ...fields, phone: event.target.value })} /></label>
-            <label className={labelClass}>Business emails<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One email per line" value={fields.emails} onChange={(event) => setFields({ ...fields, emails: event.target.value })} />{fields.emails.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean).some(isPlaceholderEmail) && <span className="mt-1 text-[11px] font-normal leading-5 text-amber-700 dark:text-amber-300">One or more addresses look like placeholders (example.com or similar). Verify them before using them for outreach.</span>}</label>
-            <label className={`${labelClass} sm:col-span-2`}>Contact links<textarea className="mt-1.5 min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One URL per line" value={fields.contactLinks} onChange={(event) => setFields({ ...fields, contactLinks: event.target.value })} /></label>
+            <label className={labelClass}>Business phone<input className={`${fieldClass} disabled:opacity-60`} disabled={Boolean(data.contactMasked)} maxLength={80} value={fields.phone} onChange={(event) => setFields({ ...fields, phone: event.target.value })} /></label>
+            <label className={labelClass}>Business emails<textarea disabled={Boolean(data.contactMasked)} className="mt-1.5 min-h-20 disabled:opacity-60 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One email per line" value={fields.emails} onChange={(event) => setFields({ ...fields, emails: event.target.value })} />{fields.emails.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean).some(isPlaceholderEmail) && <span className="mt-1 text-[11px] font-normal leading-5 text-amber-700 dark:text-amber-300">One or more addresses look like placeholders (example.com or similar). Verify them before using them for outreach.</span>}</label>
+            <label className={`${labelClass} sm:col-span-2`}>Contact links<textarea disabled={Boolean(data.contactMasked)} className="mt-1.5 min-h-20 disabled:opacity-60 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="One URL per line" value={fields.contactLinks} onChange={(event) => setFields({ ...fields, contactLinks: event.target.value })} /></label>
             <label className={`${labelClass} sm:col-span-2`}>CRM notes<textarea maxLength={5000} className="mt-1.5 min-h-28 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="Add context, qualification notes, or a useful next step..." value={fields.notes} onChange={(event) => setFields({ ...fields, notes: event.target.value })} /></label>
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -439,7 +487,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
               <span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200"><Users className="size-5" /></span>
               <div><h2 className="font-semibold">Contacts</h2><p className="text-xs text-muted-foreground">From the business's own published listings. Nothing here is verified by Alghahim.</p></div>
             </div>
-            {contactList.contacts.length === 0 ? <><p className="text-sm text-muted-foreground">No named contact on file.</p><p className="mt-1 text-sm text-muted-foreground">No email listed</p><p className="mt-1 text-sm text-muted-foreground">No phone listed</p></> : <div className="space-y-4">
+            {contactList.contacts.length === 0 ? (data.contactMasked ? <><p className="text-sm text-muted-foreground">{data.hasContactPerson ? 'Named contact on file — reveal to view.' : 'No named contact on file.'}</p><p className="mt-1 text-sm text-muted-foreground">{data.hasEmail ? 'Email on file — reveal to view.' : 'No email listed'}</p><p className="mt-1 text-sm text-muted-foreground">{data.hasPhone ? 'Phone on file — reveal to view.' : 'No phone listed'}</p></> : <><p className="text-sm text-muted-foreground">No named contact on file.</p><p className="mt-1 text-sm text-muted-foreground">No email listed</p><p className="mt-1 text-sm text-muted-foreground">No phone listed</p></>) : <div className="space-y-4">
               {(() => {
                 const people = contactList.contacts.filter((point) => point.kind === 'person')
                 const emails = contactList.contacts.filter((point) => point.kind === 'business-email')
@@ -476,9 +524,9 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
         <div className="mb-5 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Building2 className="size-5" /></span><div><h2 className="font-semibold">Prospect details</h2><p className="text-xs text-muted-foreground">Save a prospect to keep it available for outreach. CRM management is turned off for this workspace.</p></div></div>
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div><dt className="text-xs font-medium text-muted-foreground">Location</dt><dd className="mt-1">{record.location || 'Not listed'}</dd></div>
-          <div><dt className="text-xs font-medium text-muted-foreground">Phone</dt><dd className="mt-1">{record.phone ? <a href={`tel:${record.phone}`} className="text-primary hover:underline">{record.phone}</a> : 'Not listed'}</dd></div>
+          <div><dt className="text-xs font-medium text-muted-foreground">Phone</dt><dd className="mt-1">{data.contactMasked ? (record.phone || 'Hidden — reveal to view') : record.phone ? <a href={`tel:${record.phone}`} className="text-primary hover:underline">{record.phone}</a> : 'Not listed'}</dd></div>
           <div><dt className="text-xs font-medium text-muted-foreground">Website</dt><dd className="mt-1">{record.website ? <a href={record.website} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{record.website}</a> : 'Not listed'}{data?.discoveredWebsite && <span className="mt-1 block text-xs text-muted-foreground">Also listed as: <a href={data.discoveredWebsite} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{data.discoveredWebsite}</a></span>}</dd></div>
-          <div><dt className="text-xs font-medium text-muted-foreground">Email</dt><dd className="mt-1">{record.emails?.length ? record.emails.map((email) => <a key={email} href={`mailto:${email}`} className="mr-3 break-all text-primary hover:underline">{email}</a>) : 'Not listed'}</dd></div>
+          <div><dt className="text-xs font-medium text-muted-foreground">Email</dt><dd className="mt-1">{data.contactMasked ? (data.hasEmail ? 'Hidden — reveal to view' : 'Not listed') : record.emails?.length ? record.emails.map((email) => <a key={email} href={`mailto:${email}`} className="mr-3 break-all text-primary hover:underline">{email}</a>) : 'Not listed'}</dd></div>
         </dl>
         <div className="mt-5"><Button onClick={() => void saveToCrm()} disabled={saving || data.saved}><Save data-icon="inline-start" />{saving ? 'Saving…' : data.saved ? 'Saved for outreach' : 'Save prospect'}</Button></div>
         <div className="mt-5">{addToListSection}</div>

@@ -111,12 +111,51 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
     expect(body.prospect.contactMasked).toBe(true)
     expect(body.datasetContact.contactPerson).toBeNull()
     expect(body.datasetContact.email).toBeNull()
+    // Top-level flags drive the detail page Reveal button (security
+    // leftovers): masked, but phone/email/named contact are on file.
+    expect(body.contactMasked).toBe(true)
+    expect(body.hasPhone).toBe(true)
+    expect(body.hasEmail).toBe(true)
+    expect(body.hasContactPerson).toBe(true)
+    expect(eqCalls).toContainEqual({ table: 'dataset_reveals', column: 'workspace_id', value: WORKSPACE_ID })
+    expect(eqCalls).toContainEqual({ table: 'dataset_reveals', column: 'place_id', value: DATASET_PLACE_ID })
 
     // The old code compared the raw place id against uuid columns and
     // Postgres threw 22P02. None of those comparisons may happen now.
     expect(eqCalls.filter((call) => call.value === DATASET_PLACE_ID && (call.column === 'lead_id' || call.column === 'id'))).toEqual([])
     expect(fromCalls).not.toContain('prospect_discoveries')
     expect(eqCalls).toContainEqual({ table: 'leads', column: 'place_id', value: DATASET_PLACE_ID })
+  })
+
+  it('returns an unsaved record unmasked when this workspace already revealed it', async () => {
+    const { service } = recordingService((table, calls) => {
+      if (table === 'workspaces') return { crm_enabled: true }
+      if (table === 'saved_leads') return null
+      if (table === 'leads') return eqValue(calls, 'place_id') === DATASET_PLACE_ID ? datasetLead : null
+      if (table === 'imported_businesses') return eqValue(calls, 'dataset_key') === DATASET_KEY ? datasetRow : null
+      if (table === 'dataset_reveals') {
+        return eqValue(calls, 'workspace_id') === WORKSPACE_ID && eqValue(calls, 'place_id') === DATASET_PLACE_ID
+          ? { id: 'reveal-1' }
+          : null
+      }
+      return null
+    })
+    mocks.authorizeWorkspace.mockResolvedValueOnce({ service, user: { id: 'user-1' } })
+
+    const response = requireResponse(await getProspect(
+      request(`/api/prospects/${DATASET_PLACE_ID}?workspaceId=${WORKSPACE_ID}`),
+      { params: Promise.resolve({ id: DATASET_PLACE_ID }) },
+    ))
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.saved).toBe(false)
+    expect(body.contactMasked).toBe(false)
+    expect(body.prospect.contactMasked).toBe(false)
+    expect(body.prospect.phone).toBe('+254700000000')
+    expect(body.prospect.emails).toEqual(['admissions@babadogo.sc.ke'])
+    expect(body.datasetContact.contactPerson).toBe('Anne Kiragu')
+    expect(body.datasetContact.email).toBe('anne.kiragu@babadogo.sc.ke')
   })
 
   it('does not return a placeholder dataset email as a contact', async () => {
