@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { claimDatasetReveal } from '@/lib/dataset-metering'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
 
@@ -117,6 +118,18 @@ export async function POST(request: NextRequest) {
       if ((savedCount ?? 0) >= plan.savedLeads) {
         return upgradeRequired(`${plan.label} includes ${plan.savedLeads.toLocaleString()} saved prospects and you have reached that limit.`)
       }
+    }
+
+    // Saving reveals the full contact record, so it counts against the
+    // daily reveal cap (PR-B) unless already revealed for this workspace.
+    const service = createServiceClient()
+    const { data: membership } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
+    if (!membership?.workspace_id) return NextResponse.json({ error: 'Join or create a workspace first.' }, { status: 403 })
+    const reveal = await claimDatasetReveal(service, membership.workspace_id, user.id, lead.place_id, plan)
+    if (!reveal.ok) {
+      return reveal.reason === 'unavailable'
+        ? NextResponse.json({ error: 'Saving is temporarily unavailable. Please retry shortly.' }, { status: 503 })
+        : upgradeRequired(`${plan.label} includes ${plan.revealsPerDay.toLocaleString()} contact reveals per day and you have used them all.`)
     }
 
     const { data, error } = await supabase.from('saved_leads').upsert({

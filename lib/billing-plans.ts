@@ -21,6 +21,10 @@ export type PlanLimits = {
   monthlySms: number
   /** Prospect searches per day. */
   searchesPerDay: number
+  /** Distinct dataset records whose contact details may be revealed per day. */
+  revealsPerDay: number
+  /** Saved-prospect rows that may be exported per day. */
+  exportsPerDay: number
   /** Sequence emails sent per 30 days. */
   sequenceSendsPerMonth: number
   sms: boolean
@@ -46,8 +50,8 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Starter Plan',
     monthlyPrice: 1499,
     tagline: 'For a single founder testing outbound.',
-    features: ['1 user seat', 'Up to 500 saved prospects', 'Up to 5 sequences', 'AI outreach drafts', '50 prospect searches per day', '500 sequence sends per 30 days', 'Email campaigns through your SMTP', 'Workspace assistant'],
-    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, searchesPerDay: 50, sequenceSendsPerMonth: 500, sms: false, briefings: false, teamTasks: false },
+    features: ['1 user seat', 'Up to 500 saved prospects', 'Up to 5 sequences', 'AI outreach drafts', '50 prospect searches per day', '100 contact reveals per day', '500 sequence sends per 30 days', 'Email campaigns through your SMTP', 'Workspace assistant'],
+    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, searchesPerDay: 50, revealsPerDay: 100, exportsPerDay: 100, sequenceSendsPerMonth: 500, sms: false, briefings: false, teamTasks: false },
   },
   growth: {
     key: 'growth',
@@ -55,8 +59,8 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Growth Plan',
     monthlyPrice: 2999,
     tagline: 'For small sales teams running weekly campaigns.',
-    features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', 'Up to 20 sequences', '2,000 SMS per month to Kenya', '250 prospect searches per day', '5,000 sequence sends per 30 days', 'Team task assignment', 'Daily AI briefings'],
-    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, searchesPerDay: 250, sequenceSendsPerMonth: 5000, sms: true, briefings: true, teamTasks: true },
+    features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', 'Up to 20 sequences', '2,000 SMS per month to Kenya', '250 prospect searches per day', '500 contact reveals per day', '5,000 sequence sends per 30 days', 'Team task assignment', 'Daily AI briefings'],
+    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, searchesPerDay: 250, revealsPerDay: 500, exportsPerDay: 500, sequenceSendsPerMonth: 5000, sms: true, briefings: true, teamTasks: true },
   },
   professional: {
     key: 'professional',
@@ -64,12 +68,12 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Professional',
     monthlyPrice: 5999,
     tagline: 'For agencies and multi-team organizations.',
-    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', 'Up to 100 sequences', '10,000 SMS per month', '1,000 prospect searches per day', '25,000 sequence sends per 30 days', 'Up to 5 workspaces', 'Priority support'],
-    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, searchesPerDay: 1000, sequenceSendsPerMonth: 25000, sms: true, briefings: true, teamTasks: true },
+    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', 'Up to 100 sequences', '10,000 SMS per month', '1,000 prospect searches per day', '2,000 contact reveals per day', '25,000 sequence sends per 30 days', 'Up to 5 workspaces', 'Priority support'],
+    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, searchesPerDay: 1000, revealsPerDay: 2000, exportsPerDay: 1000, sequenceSendsPerMonth: 25000, sms: true, briefings: true, teamTasks: true },
   },
 }
 
-export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, searchesPerDay: 10, sequenceSendsPerMonth: 50, sms: false, briefings: false, teamTasks: false }
+export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, searchesPerDay: 10, revealsPerDay: 25, exportsPerDay: 25, sequenceSendsPerMonth: 50, sms: false, briefings: false, teamTasks: false }
 
 export const BILLING_CONFIG = {
   /** Free pilot length and the plan whose limits apply during it. */
