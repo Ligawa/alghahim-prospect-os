@@ -35,6 +35,13 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
     return chain
   }
 
-  const client = { from: (table: string) => builder(table) } as unknown as SupabaseClient
+  const client = {
+    from: (table: string) => builder(table),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'claim_due_enrollment') return { data: true, error: null }
+      if (fn === 'claim_usage') return { data: { allowed: true, used: Number(args.p_quantity ?? 1) }, error: null }
+      return { data: null, error: { message: `unknown rpc ${fn}` } }
+    },
+  } as unknown as SupabaseClient
   return { client, writes, writesTo: (table: string, op?: Write['op']) => writes.filter((write) => write.table === table && (!op || write.op === op)) }
 }

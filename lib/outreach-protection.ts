@@ -173,6 +173,7 @@ type Service = { from: (table: string) => any }
 export async function loadOutreachEvidence(
   service: Service,
   leadIds: string[],
+  workspaceId?: string | null,
 ): Promise<{ candidates: OutreachIdentity[]; contacted: ContactedRecord[]; suppressions: SuppressionRecord[] }> {
   const ids = [...new Set(leadIds.filter(Boolean))]
   if (!ids.length) return { candidates: [], contacted: [], suppressions: [] }
@@ -212,10 +213,33 @@ export async function loadOutreachEvidence(
     service.from('sequence_events').select('lead_id, sequence_id, created_at').in('lead_id', related).eq('event_type', 'sent'),
     service.from('campaign_enrollments').select('lead_id, campaign_id, status').in('lead_id', related),
     service.from('contact_preferences').select('lead_id, email_status, sms_status').in('lead_id', related),
-    service.from('outreach_suppressions').select('email, phone, domain, lead_id, reason').limit(5000),
-    service.from('outreach_contact_claims').select('lead_id, workspace_id, sequence_id, email, phone, domain, company, location, first_contacted_at').limit(5000),
+    (async () => {
+      const rows: any[] = []
+      for (let from = 0; ; from += 1000) {
+        let query = service.from('outreach_suppressions').select('email, phone, domain, lead_id, reason, scope, workspace_id')
+        query = workspaceId ? query.or(`scope.eq.global,workspace_id.eq.${workspaceId}`) : query.eq('scope', 'global')
+        const page = await query.range(from, from + 999)
+        if (page.error) return page
+        rows.push(...(page.data ?? []))
+        if (!page.data || page.data.length < 1000) break
+      }
+      return { data: rows, error: null }
+    })(),
+    (async () => {
+      const rows: any[] = []
+      for (let from = 0; ; from += 1000) {
+        const page = await service.from('outreach_contact_claims').select('lead_id, workspace_id, sequence_id, email, phone, domain, company, location, first_contacted_at').range(from, from + 999)
+        if (page.error) return page
+        rows.push(...(page.data ?? []))
+        if (!page.data || page.data.length < 1000) break
+      }
+      return { data: rows, error: null }
+    })(),
   ])
 
+  if (suppressions.error || claims.error || enrollments.error || sentEvents.error || campaignEnrollments.error || preferences.error) {
+    throw new Error('Outreach protection evidence unavailable')
+  }
   const sequenceIds = [...new Set([
     ...(enrollments.data ?? []).map((r: any) => r.sequence_id),
     ...(sentEvents.data ?? []).map((r: any) => r.sequence_id),
@@ -261,7 +285,7 @@ export async function loadOutreachEvidence(
         sequenceId: null,
         kind: 'enrolled' as const,
       })),
-    ...((claims.error ? [] : claims.data) ?? []).map((row: any) => ({
+    ...(claims.data ?? []).map((row: any) => ({
       leadId: String(row.lead_id ?? ''),
       company: row.company ?? null,
       emails: row.email ? [row.email] : [],
@@ -279,7 +303,7 @@ export async function loadOutreachEvidence(
     ...(preferences.data ?? [])
       .filter((row: any) => ['unsubscribed', 'bounced'].includes(row.email_status) || row.sms_status === 'opted_out')
       .map((row: any) => ({ leadId: String(row.lead_id), reason: row.email_status ?? row.sms_status })),
-    ...((suppressions.error ? [] : suppressions.data) ?? []),
+    ...(suppressions.data ?? []),
   ]
 
   return { candidates, contacted, suppressions: suppressionRows }
@@ -289,7 +313,7 @@ export async function checkOutreachProtection(
   service: Service,
   input: { leadIds: string[]; workspaceId?: string | null; sequenceId?: string | null; confirmDuplicates?: boolean },
 ): Promise<OutreachDecision[]> {
-  const evidence = await loadOutreachEvidence(service, input.leadIds)
+  const evidence = await loadOutreachEvidence(service, input.leadIds, input.workspaceId)
   return evaluateOutreachCandidates(evidence.candidates, evidence.contacted, evidence.suppressions, input)
 }
 

@@ -12,7 +12,9 @@ import {
  * outreach_suppressions table was live and honoured in enrol/send
  * checks, but no UI or API existed to see or manage it).
  *
- * Suppressions block outreach across every workspace. A workspace
+ * Manual suppressions are workspace-scoped (security PR-C: no
+ * cross-workspace poisoning); only unsubscribe/bounce/complaint
+ * system records are global. A workspace
  * only ever lists/removes entries it created; other workspaces'
  * opt-outs stay invisible and unremovable here.
  *
@@ -101,6 +103,8 @@ export async function POST(request: Request) {
     const insert = {
       ...validated.value,
       created_by: auth.user.id,
+      scope: 'workspace',
+      source: 'manual',
     }
     let result = await auth.service
       .from('outreach_suppressions')
@@ -119,7 +123,7 @@ export async function POST(request: Request) {
       // without revealing who recorded the opt-out.
       if (/duplicate|unique/i.test(result.error.message ?? '')) {
         return NextResponse.json(
-          { error: 'That email or domain is already on the do-not-contact list, so outreach to it is already blocked.' },
+          { error: 'That email or domain is already on this workspace do-not-contact list, so outreach to it is already blocked.' },
           { status: 409 },
         )
       }

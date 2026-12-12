@@ -6,6 +6,7 @@ import { normalizeKenyanMobile } from '@/lib/phone'
 import { countMonthlySms, getWorkspaceEntitlements } from '@/lib/entitlements'
 import { unsubscribeUrl } from '@/lib/unsubscribe'
 import { resolveSavedLeadRowId } from '@/lib/contact-enrichment'
+import { authorizeEmailSend, claimEnrollment, releaseEnrollmentClaim } from '@/lib/email-send-gate'
 
 function appOrigin() {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
@@ -36,7 +37,7 @@ async function advanceEnrollment(supabase: Service, enrollment: Enrollment, step
   await supabase.from('campaign_enrollments').update(remainingSteps ? { current_step: nextStep, next_send_at: new Date(Date.now() + Math.max(1, step.delay_days) * 86400000).toISOString() } : { current_step: nextStep, status: 'completed', next_send_at: null }).eq('id', enrollment.id)
 }
 
-async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string) {
+async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string): Promise<'sent' | 'suppressed' | 'blocked' | 'failed'> {
   const { data: preference } = await supabase.from('contact_preferences').select('email_status').eq('lead_id', enrollment.lead_id).maybeSingle()
   // Enrolments key by leads.id; contact_enrichment.lead_id is the
   // saved_leads row id — resolve it user-scoped before reading.
@@ -44,16 +45,21 @@ async function sendEmailStep(supabase: Service, enrollment: Enrollment, step: St
   const { data: contact } = savedLeadRowId
     ? await supabase.from('contact_enrichment').select('email, email_verified').eq('lead_id', savedLeadRowId).eq('user_id', enrollment.user_id).maybeSingle()
     : { data: null }
-  if (!contact?.email || !contact.email_verified || ['bounced', 'unsubscribed'].includes(preference?.email_status ?? '')) { await supabase.from('campaign_enrollments').update({ status: preference?.email_status === 'unsubscribed' ? 'unsubscribed' : 'bounced' }).eq('id', enrollment.id); return false }
+  if (!contact?.email || !contact.email_verified || ['bounced', 'unsubscribed'].includes(preference?.email_status ?? '')) { await supabase.from('campaign_enrollments').update({ status: preference?.email_status === 'unsubscribed' ? 'unsubscribed' : 'bounced' }).eq('id', enrollment.id); return 'suppressed' }
   const { data: smtp } = await supabase.from('workspace_smtp_settings').select('host, port, username, password_encrypted, encryption, from_name, from_email').eq('workspace_id', workspaceId).maybeSingle()
-  if (!smtp) return false
+  if (!smtp) return 'failed'
+  const gate = await authorizeEmailSend(supabase, { workspaceId, recipients: [contact.email], leadId: enrollment.lead_id, channel: 'campaign' })
+  if (!gate.allowed) {
+    if (gate.code === 'suppressed') { await supabase.from('campaign_enrollments').update({ status: 'unsubscribed', next_send_at: null }).eq('id', enrollment.id); return 'suppressed' }
+    return 'blocked'
+  }
   try {
     const transport = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.encryption === 'ssl', requireTLS: smtp.encryption === 'starttls', auth: { user: smtp.username, pass: decryptSmtpPassword(smtp.password_encrypted) } })
     await transport.sendMail({ from: `${smtp.from_name} <${smtp.from_email}>`, to: contact.email, subject: step.subject, text: emailBody(step.body, enrollment.lead_id), headers: emailHeaders(enrollment.lead_id) })
     await supabase.from('email_events').insert({ user_id: enrollment.user_id, lead_id: enrollment.lead_id, campaign_id: enrollment.campaign_id, enrollment_id: enrollment.id, event_type: 'sent', recipient: contact.email, metadata: { step: enrollment.current_step, channel: 'email' } })
     await advanceEnrollment(supabase, enrollment, step)
-    return true
-  } catch (sendError) { console.error('[v0] campaign email failed', sendError); return false }
+    return 'sent'
+  } catch (sendError) { console.error('[v0] campaign email failed', sendError); return 'failed' }
 }
 
 async function sendSmsStep(supabase: Service, enrollment: Enrollment, step: Step, workspaceId: string) {
@@ -99,9 +105,14 @@ export async function processDueEnrollments(supabase: Service, scope: { userId?:
   let sent = 0
   let smsSent = 0
   let smsBlocked = 0
+  let emailBlocked = 0
+  let claimedSkips = 0
   const smsRemaining = new Map<string, number>()
   for (const enrollment of enrollments ?? []) {
     const campaign = Array.isArray(enrollment.campaigns) ? enrollment.campaigns[0] : enrollment.campaigns
+    const claim = await claimEnrollment(supabase, 'campaign_enrollments', enrollment.id)
+    if (!claim.claimed) { claimedSkips++; continue }
+    try {
     const { data: step } = await supabase.from('campaign_steps').select('step_order, delay_days, subject, body').eq('campaign_id', enrollment.campaign_id).eq('step_order', enrollment.current_step).maybeSingle()
     if (!step) { await supabase.from('campaign_enrollments').update({ status: 'completed', next_send_at: null }).eq('id', enrollment.id); continue }
     if (campaign.channel === 'sms') {
@@ -113,7 +124,14 @@ export async function processDueEnrollments(supabase: Service, scope: { userId?:
       if (remaining <= 0) { smsBlocked++; continue }
       if (await sendSmsStep(supabase, enrollment, step, campaign.workspace_id)) { sent++; smsSent++; smsRemaining.set(campaign.workspace_id, remaining - 1) }
     }
-    else if (await sendEmailStep(supabase, enrollment, step, campaign.workspace_id)) sent++
+    else {
+      const outcome = await sendEmailStep(supabase, enrollment, step, campaign.workspace_id)
+      if (outcome === 'sent') sent++
+      else if (outcome === 'blocked') emailBlocked++
+    }
+    } finally {
+      await releaseEnrollmentClaim(supabase, 'campaign_enrollments', enrollment.id, claim.token)
+    }
   }
-  return { processed: enrollments?.length ?? 0, sent, smsSent, smsBlocked }
+  return { processed: enrollments?.length ?? 0, sent, smsSent, smsBlocked, emailBlocked, claimedSkips }
 }

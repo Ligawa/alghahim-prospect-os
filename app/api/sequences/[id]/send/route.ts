@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { processDueSequenceSteps } from '@/lib/sequence-sender'
-import { billingWriteGuard, checkUsageLimit, getWorkspaceEntitlements, recordUsage, upgradeRequired } from '@/lib/entitlements'
+import { billingWriteGuard } from '@/lib/entitlements'
 
 export const maxDuration = 60
 
@@ -19,14 +19,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (readOnly) return readOnly
   }
   const service = createServiceClient()
-  if (sequence.workspace_id) {
-    const plan = await getWorkspaceEntitlements(service, sequence.workspace_id)
-    const usage = await checkUsageLimit(service, sequence.workspace_id, 'sequence_sends', plan.sequenceSendsPerMonth, 30)
-    if (!usage.allowed) return upgradeRequired(`${plan.label} includes ${plan.sequenceSendsPerMonth.toLocaleString()} sequence sends per 30 days and this workspace has used them all.`)
-  }
   try {
-    const result = await processDueSequenceSteps(service, { sequenceId: id, userId: user.id }) as { sent?: number }
-    if (sequence.workspace_id && result.sent) await recordUsage(service, sequence.workspace_id, 'sequence_sends', result.sent)
+    // Quota + suppression are claimed per email inside the send gate
+    // (security PR-C); no pre-check / post-record double counting here.
+    const result = await processDueSequenceSteps(service, { sequenceId: id, userId: user.id })
     return NextResponse.json(result)
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unable to send sequence.' }, { status: 500 })

@@ -17,6 +17,8 @@ export type Entitlements = {
   revealsPerDay: number
   exportsPerDay: number
   sequenceSendsPerMonth: number
+  emailSendsPerDay: number
+  emailSendsPerMonth: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
@@ -37,6 +39,8 @@ function entitlementsFor(tier: Tier): Entitlements {
     revealsPerDay: limits.revealsPerDay,
     exportsPerDay: limits.exportsPerDay,
     sequenceSendsPerMonth: limits.sequenceSendsPerMonth,
+    emailSendsPerDay: limits.emailSendsPerDay,
+    emailSendsPerMonth: limits.emailSendsPerMonth,
     sms: limits.sms,
     briefings: limits.briefings,
     teamTasks: limits.teamTasks,
@@ -270,7 +274,7 @@ export function canManageWorkspace(role: string | null | undefined): boolean {
   return WORKSPACE_MANAGER_ROLES.includes(String(role ?? '').trim().toLowerCase())
 }
 
-export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports'
+export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports' | 'email_sends_day' | 'email_sends_month'
 
 /**
  * Atomically claim metered usage (security PR-B). The claim_usage RPC

@@ -30,7 +30,6 @@ import { normalizeKenyanMobile } from '@/lib/phone'
 import { emailBody, emailHeaders } from '@/lib/campaign-sender'
 import { resolveSavedLeadRowId } from '@/lib/contact-enrichment'
 import {
-  DAILY_SEQUENCE_EMAIL_CAP,
   assignVariant,
   firstSendAt,
   isInsideSendingHours,
@@ -40,6 +39,7 @@ import {
 import { emitWorkflowEvent } from '@/lib/workflows'
 import { recordActivityEvent } from '@/lib/activity-events'
 import { checkOutreachProtection, recordOutreachClaim } from '@/lib/outreach-protection'
+import { authorizeEmailSend, claimEnrollment, releaseEnrollmentClaim } from '@/lib/email-send-gate'
 
 type Service = ReturnType<typeof createServiceClient>
 
@@ -171,7 +171,7 @@ async function sendEmailStep(
     workspaceId: sequence.workspace_id,
     sequenceId: enrollment.sequence_id,
     confirmDuplicates: true,
-  }).catch(() => [{ allowed: true, message: null }])
+  }).catch(() => [{ allowed: false, message: 'Outreach protection check unavailable — send blocked.' }])
   if (decision && !decision.allowed) {
     await recordEvent(supabase, enrollment, 'skipped', variant, {
       step: enrollment.current_step, channel: 'email',
@@ -195,6 +195,16 @@ async function sendEmailStep(
   if (!smtp) {
     await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: 'email', reason: 'workspace SMTP settings missing', failure: true })
     return 'failed'
+  }
+
+  const gate = await authorizeEmailSend(supabase, { workspaceId, recipients: [email], leadId: enrollment.lead_id, phone: lead?.phone ?? null, channel: 'sequence' })
+  if (!gate.allowed) {
+    await recordEvent(supabase, enrollment, 'skipped', variant, { step: enrollment.current_step, channel: 'email', reason: gate.code === 'suppressed' ? 'suppressed' : 'send_gate_blocked', message: gate.error, failure: gate.code !== 'suppressed' })
+    if (gate.code === 'suppressed') {
+      await supabase.from('sequence_enrollments').update({ status: 'unsubscribed', next_send_at: null, updated_at: new Date().toISOString() }).eq('id', enrollment.id)
+      return 'bounced'
+    }
+    return 'blocked'
   }
 
   let subject = step.subject ?? ''
@@ -339,6 +349,7 @@ export type SequenceRunResult = {
   /** Steps that failed and were NOT advanced; they retry next run. */
   failed: number
   capReached: boolean
+  claimedSkips: number
   outsideSendingHours: boolean
 }
 
@@ -356,7 +367,7 @@ export async function processDueSequenceSteps(
 ): Promise<SequenceRunResult> {
   const now = new Date()
   if (!isInsideSendingHours(now)) {
-    return { processed: 0, sent: 0, skipped: 0, failed: 0, capReached: false, outsideSendingHours: true }
+    return { processed: 0, sent: 0, skipped: 0, failed: 0, capReached: false, claimedSkips: 0, outsideSendingHours: true }
   }
   let query = supabase
     .from('sequence_enrollments')
@@ -369,10 +380,12 @@ export async function processDueSequenceSteps(
   const { data: enrollments, error } = await query
   if (error) throw new Error(error.message)
 
-  const result: SequenceRunResult = { processed: enrollments?.length ?? 0, sent: 0, skipped: 0, failed: 0, capReached: false, outsideSendingHours: false }
-  const sentToday = new Map<string, number>()
+  const result: SequenceRunResult = { processed: enrollments?.length ?? 0, sent: 0, skipped: 0, failed: 0, capReached: false, claimedSkips: 0, outsideSendingHours: false }
 
   for (const enrollment of (enrollments ?? []) as EnrollmentRow[]) {
+    const claim = await claimEnrollment(supabase, 'sequence_enrollments', enrollment.id)
+    if (!claim.claimed) { result.claimedSkips++; continue }
+    try {
     const { data: sequence } = await supabase
       .from('sequences')
       .select('id, status, workspace_id, user_id')
@@ -396,18 +409,9 @@ export async function processDueSequenceSteps(
     }
     const variant = assignVariant(enrollment.id)
     if (step.step_type === 'email') {
-      if (!sentToday.has(enrollment.user_id)) {
-        sentToday.set(enrollment.user_id, await countSequenceEmailsSentToday(supabase, enrollment.user_id))
-      }
-      const used = sentToday.get(enrollment.user_id) ?? 0
-      if (used >= DAILY_SEQUENCE_EMAIL_CAP) {
-        result.capReached = true
-        continue
-      }
       const outcome = await sendEmailStep(supabase, enrollment, step, sequence as SequenceRow, variant)
       if (outcome === 'sent') {
         result.sent++
-        sentToday.set(enrollment.user_id, used + 1)
         if (await advanceEnrollment(supabase, enrollment, step, ordered.length)) await emitSequenceCompleted(supabase, enrollment, sequence as SequenceRow)
       } else if (outcome === 'skipped') {
         result.skipped++
@@ -416,7 +420,9 @@ export async function processDueSequenceSteps(
         // Do not advance: the step stays due and retries next run.
         result.failed++
       } else if (outcome === 'blocked') {
-        // Paused by duplicate-outreach protection; never advances.
+        // Send-gate quota/unavailable or duplicate protection: never
+        // advances; quota retries next run, protection already paused.
+        result.capReached = true
         result.skipped++
       }
       // 'bounced' marks the enrollment itself; nothing further to advance.
@@ -429,6 +435,9 @@ export async function processDueSequenceSteps(
         // Task creation failed: do not advance, retry next run.
         result.failed++
       }
+    }
+    } finally {
+      await releaseEnrollmentClaim(supabase, 'sequence_enrollments', enrollment.id, claim.token)
     }
   }
   return result

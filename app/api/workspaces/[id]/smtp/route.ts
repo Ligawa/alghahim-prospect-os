@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword, encryptSmtpPassword } from '@/lib/smtp-crypto'
 import { recordAuditEvent } from '@/lib/audit'
+import { authorizeEmailSend } from '@/lib/email-send-gate'
 
 async function authorize(workspaceId: string) {
   const supabase = await createServerClient()
@@ -50,6 +51,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!recipient) return NextResponse.json({ error: 'A test recipient is required.' }, { status: 400 })
   const { data: settings } = await auth.service.from('workspace_smtp_settings').select('*').eq('workspace_id', id).maybeSingle()
   if (!settings) return NextResponse.json({ error: 'Save SMTP settings before sending a test email.' }, { status: 400 })
+  const gate = await authorizeEmailSend(auth.service, { workspaceId: id, recipients: [recipient], channel: 'smtp_test' })
+  if (!gate.allowed) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status })
   try {
     const transporter = nodemailer.createTransport({ host: settings.host, port: settings.port, secure: settings.encryption === 'ssl', requireTLS: settings.encryption === 'starttls', auth: { user: settings.username, pass: decryptSmtpPassword(settings.password_encrypted) } })
     await transporter.sendMail({ from: `${settings.from_name} <${settings.from_email}>`, to: recipient, subject: 'Prospect OS SMTP test', text: `This test confirms internal email sending is configured for workspace ${id}.` })
