@@ -14,6 +14,8 @@ export type Entitlements = {
   sequences: number | null
   monthlySms: number
   searchesPerDay: number
+  revealsPerDay: number
+  exportsPerDay: number
   sequenceSendsPerMonth: number
   sms: boolean
   briefings: boolean
@@ -32,6 +34,8 @@ function entitlementsFor(tier: Tier): Entitlements {
     sequences: limits.sequences,
     monthlySms: limits.monthlySms,
     searchesPerDay: limits.searchesPerDay,
+    revealsPerDay: limits.revealsPerDay,
+    exportsPerDay: limits.exportsPerDay,
     sequenceSendsPerMonth: limits.sequenceSendsPerMonth,
     sms: limits.sms,
     briefings: limits.briefings,
@@ -266,18 +270,34 @@ export function canManageWorkspace(role: string | null | undefined): boolean {
   return WORKSPACE_MANAGER_ROLES.includes(String(role ?? '').trim().toLowerCase())
 }
 
+export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports'
+
 /**
- * Count-and-check a metered limit (searches/day, sequence sends/month).
- * Backed by usage_counters (migration 202612110006); fails open before the
- * migration is applied so nothing breaks pre-application.
+ * Atomically claim metered usage (security PR-B). The claim_usage RPC
+ * (migration 202612120003) serialises per workspace+metric with an
+ * advisory lock and only inserts when the window total stays within the
+ * limit, closing the check-then-record race. FAILS CLOSED: if the RPC is
+ * unavailable (migration not applied) or errors, nothing is allowed —
+ * dataset access must never fall open.
  */
-export async function checkUsageLimit(service: Service, workspaceId: string, metric: 'searches' | 'sequence_sends', limit: number, windowDays: number) {
-  const since = new Date(Date.now() - windowDays * 86_400_000).toISOString()
-  const { count, error } = await service.from('usage_counters').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).eq('metric', metric).gte('created_at', since)
-  if (error) return { allowed: true, used: 0, limit }
-  return { allowed: (count ?? 0) < limit, used: count ?? 0, limit }
+export async function claimUsage(service: Service, workspaceId: string, metric: UsageMetric, quantity: number, limit: number, windowDays: number) {
+  const { data, error } = await service.rpc('claim_usage', {
+    p_workspace_id: workspaceId, p_metric: metric,
+    p_quantity: Math.max(1, Math.floor(quantity)), p_limit: limit, p_window_days: windowDays,
+  })
+  if (error || !data || typeof data !== 'object') return { allowed: false, used: limit, limit, unavailable: true as const }
+  const row = data as { allowed?: unknown; used?: unknown }
+  return { allowed: row.allowed === true, used: typeof row.used === 'number' ? row.used : limit, limit, unavailable: false as const }
 }
-export async function recordUsage(service: Service, workspaceId: string, metric: 'searches' | 'sequence_sends', quantity = 1) {
-  const rows = Array.from({ length: Math.max(1, quantity) }, () => ({ workspace_id: workspaceId, metric }))
-  await service.from('usage_counters').insert(rows)
+
+/** Read-only usage count. Fails closed (reports at-limit) on error. */
+export async function checkUsageLimit(service: Service, workspaceId: string, metric: UsageMetric, limit: number, windowDays: number) {
+  const since = new Date(Date.now() - windowDays * 86_400_000).toISOString()
+  const { data, error } = await service.from('usage_counters').select('quantity').eq('workspace_id', workspaceId).eq('metric', metric).gte('created_at', since)
+  if (error) return { allowed: false, used: limit, limit }
+  const used = (data ?? []).reduce((sum, row) => sum + (typeof row.quantity === 'number' ? row.quantity : 1), 0)
+  return { allowed: used < limit, used, limit }
+}
+export async function recordUsage(service: Service, workspaceId: string, metric: UsageMetric, quantity = 1) {
+  await service.from('usage_counters').insert({ workspace_id: workspaceId, metric, quantity: Math.max(1, Math.floor(quantity)) })
 }

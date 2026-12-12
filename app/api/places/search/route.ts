@@ -1,7 +1,8 @@
 import { unstable_cache } from 'next/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
-import { checkUsageLimit, getUserEntitlements, getWorkspaceBillingState, recordUsage, upgradeRequired } from '@/lib/entitlements'
+import { claimUsage, getUserEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
+import { maskPlaceContact } from '@/lib/dataset-metering'
 import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
 import { dedupePlaces, parseSourcesParam, type SearchSource } from '@/lib/search-utils'
@@ -10,7 +11,7 @@ import { hasActiveDatasetFilter, parseDatasetFilters, type DatasetFilters } from
 export const DATASET_FILTER_NOTE = 'Filters apply to the East Africa dataset.'
 
 const GOOGLE_PAGE_SIZE = 20
-const MAX_RESULTS = 300
+const MAX_RESULTS = 50 // PR-B: smaller pages; contacts masked until reveal/save
 const GOOGLE_TIMEOUT_MS = 7000
 const ENRICH_TIMEOUT_MS = 2500
 const SEARCH_CACHE_SECONDS = 300
@@ -139,9 +140,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Your workspace plan is suspended. Renew billing to search businesses.' }, { status: 403 })
   }
   const plan = await getUserEntitlements(service, user.id)
-  const usage = await checkUsageLimit(service, membership.workspace_id, 'searches', plan.searchesPerDay, 1)
-  if (!usage.allowed) return upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
-  await recordUsage(service, membership.workspace_id, 'searches')
+  const usage = await claimUsage(service, membership.workspace_id, 'searches', 1, plan.searchesPerDay, 1)
+  if (!usage.allowed) return usage.unavailable
+    ? NextResponse.json({ error: 'Search metering is temporarily unavailable. Please retry shortly.' }, { status: 503 })
+    : upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
   const params = request.nextUrl.searchParams
   const query = params.get('query')?.trim()
   const location = params.get('location')?.trim()
@@ -230,7 +232,7 @@ export async function GET(request: NextRequest) {
   }
 
   const persistedIds = new Set((persistedRows ?? []).map((row) => row.place_id))
-  const places = matches.filter((place) => persistedIds.has(place.place_id ?? place.id))
+  const places = matches.filter((place) => persistedIds.has(place.place_id ?? place.id)).map((place) => maskPlaceContact(place))
   if (places.length < matches.length) warnings.push('Some results could not be prepared and were omitted.')
 
   return NextResponse.json({

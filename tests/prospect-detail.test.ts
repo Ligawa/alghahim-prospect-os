@@ -87,7 +87,7 @@ beforeEach(() => {
 })
 
 describe('GET /api/prospects/[id] — dataset place ids', () => {
-  it('loads an unsaved East Africa dataset record by place_id and returns its named contact', async () => {
+  it('loads an unsaved East Africa dataset record by place_id with contact masked until reveal (PR-B)', async () => {
     const { service, eqCalls, fromCalls } = recordingService((table, calls) => {
       if (table === 'workspaces') return { crm_enabled: true }
       if (table === 'saved_leads') return null
@@ -106,10 +106,11 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
     const body = await response.json()
     expect(body.saved).toBe(false)
     expect(body.prospect.company).toBe('Babadogo Secondary School')
-    expect(body.prospect.emails).toEqual(['admissions@babadogo.sc.ke'])
-    expect(body.prospect.phone).toBe('+254700000000')
-    expect(body.datasetContact.contactPerson).toBe('Anne Kiragu')
-    expect(body.datasetContact.email).toBe('anne.kiragu@babadogo.sc.ke')
+    expect(body.prospect.emails).toEqual([])
+    expect(body.prospect.phone).not.toContain('700000')
+    expect(body.prospect.contactMasked).toBe(true)
+    expect(body.datasetContact.contactPerson).toBeNull()
+    expect(body.datasetContact.email).toBeNull()
 
     // The old code compared the raw place id against uuid columns and
     // Postgres threw 22P02. None of those comparisons may happen now.
@@ -135,7 +136,7 @@ describe('GET /api/prospects/[id] — dataset place ids', () => {
 
     expect(response.status).toBe(200)
     const body = await response.json()
-    expect(body.datasetContact.contactPerson).toBe('Anne Kiragu')
+    expect(body.datasetContact.contactPerson).toBeNull()
     expect(body.datasetContact.email).toBeNull()
   })
 

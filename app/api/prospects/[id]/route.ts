@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { isUuid } from '@/lib/uuid'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { maskPlaceContact } from '@/lib/dataset-metering'
 import {withProbabilityFallback, outcomeLeadIdCandidates } from '@/lib/lead-outcomes'
 
 const LEAD_FIELDS = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes'
@@ -167,7 +168,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (candidate && normalize(candidate) !== normalize(savedWebsite)) discoveredWebsite = candidate
     }
 
-    return NextResponse.json({ prospect: lead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, datasetContact, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite })
+    // PR-B: unsaved prospects stay masked until reveal/save.
+    const visibleLead = saved || !lead ? lead : maskPlaceContact(lead as never)
+    const visibleDatasetContact = saved ? datasetContact : datasetContact ? { contactPerson: null, email: null, phone: null, sourceUrl: datasetContact.sourceUrl } : null
+    return NextResponse.json({ prospect: visibleLead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, datasetContact: visibleDatasetContact, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite })
   } catch (error) {
     console.error('[prospects] failed to load prospect', error)
     return NextResponse.json({ error: 'This prospect could not be loaded.' }, { status: 500 })

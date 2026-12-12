@@ -152,7 +152,7 @@ export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = 
     setSearchError('')
     setSearchSummary('')
     try {
-      const response = await fetch(`/api/places/search?query=${encodeURIComponent(query)}&location=${encodeURIComponent(location)}&limit=300`, {
+      const response = await fetch(`/api/places/search?query=${encodeURIComponent(query)}&location=${encodeURIComponent(location)}&limit=50`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(15000),
       })
