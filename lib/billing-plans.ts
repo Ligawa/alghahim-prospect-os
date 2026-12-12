@@ -31,6 +31,14 @@ export type PlanLimits = {
   emailSendsPerDay: number
   /** All outreach email per rolling 30 days. */
   emailSendsPerMonth: number
+  /** Paid AI generations (draft/focus/briefing) per day. */
+  aiRequestsPerDay: number
+  /** Hunter decision-maker lookups (cache misses) per day. */
+  hunterLookupsPerDay: number
+  /** Twilio outbound calls per day. */
+  twilioCallsPerDay: number
+  /** CSV rows confirmed-imported per day. */
+  importRowsPerDay: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
@@ -55,7 +63,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     monthlyPrice: 1499,
     tagline: 'For a single founder testing outbound.',
     features: ['1 user seat', 'Up to 500 saved prospects', 'Up to 5 sequences', 'AI outreach drafts', '50 prospect searches per day', '100 contact reveals per day', '500 email sends per 30 days (50/day)', 'Email campaigns through your SMTP', 'Workspace assistant'],
-    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, searchesPerDay: 50, revealsPerDay: 100, exportsPerDay: 100, sequenceSendsPerMonth: 500, emailSendsPerDay: 50, emailSendsPerMonth: 500, sms: false, briefings: false, teamTasks: false },
+    limits: { seats: 1, workspaces: 1, contacts: 500, sequences: 5, monthlySms: 0, searchesPerDay: 50, revealsPerDay: 100, exportsPerDay: 100, sequenceSendsPerMonth: 500, emailSendsPerDay: 50, emailSendsPerMonth: 500, aiRequestsPerDay: 25, hunterLookupsPerDay: 5, twilioCallsPerDay: 5, importRowsPerDay: 500, sms: false, briefings: false, teamTasks: false },
   },
   growth: {
     key: 'growth',
@@ -64,7 +72,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     monthlyPrice: 2999,
     tagline: 'For small sales teams running weekly campaigns.',
     features: ['Everything in Starter', 'Up to 5 user seats', 'Up to 5,000 saved prospects', 'Up to 20 sequences', '2,000 SMS per month to Kenya', '250 prospect searches per day', '500 contact reveals per day', '5,000 email sends per 30 days (250/day)', 'Team task assignment', 'Daily AI briefings'],
-    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, searchesPerDay: 250, revealsPerDay: 500, exportsPerDay: 500, sequenceSendsPerMonth: 5000, emailSendsPerDay: 250, emailSendsPerMonth: 5000, sms: true, briefings: true, teamTasks: true },
+    limits: { seats: 5, workspaces: 1, contacts: 5000, sequences: 20, monthlySms: 2000, searchesPerDay: 250, revealsPerDay: 500, exportsPerDay: 500, sequenceSendsPerMonth: 5000, emailSendsPerDay: 250, emailSendsPerMonth: 5000, aiRequestsPerDay: 100, hunterLookupsPerDay: 25, twilioCallsPerDay: 25, importRowsPerDay: 5000, sms: true, briefings: true, teamTasks: true },
   },
   professional: {
     key: 'professional',
@@ -72,12 +80,12 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     paystackName: 'Professional',
     monthlyPrice: 5999,
     tagline: 'For agencies and multi-team organizations.',
-    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', 'Up to 100 sequences', '10,000 SMS per month', '1,000 prospect searches per day', '2,000 contact reveals per day', '25,000 email sends per 30 days (250/day)', 'Up to 5 workspaces', 'Priority support'],
-    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, searchesPerDay: 1000, revealsPerDay: 2000, exportsPerDay: 1000, sequenceSendsPerMonth: 25000, emailSendsPerDay: 1000, emailSendsPerMonth: 25000, sms: true, briefings: true, teamTasks: true },
+    features: ['Everything in Growth', 'Up to 25 user seats', 'Unlimited saved prospects', 'Up to 100 sequences', '10,000 SMS per month', '1,000 prospect searches per day', '2,000 contact reveals per day', '25,000 email sends per 30 days (1,000/day)', 'Up to 5 workspaces', 'Priority support'],
+    limits: { seats: 25, workspaces: 5, contacts: null, sequences: 100, monthlySms: 10000, searchesPerDay: 1000, revealsPerDay: 2000, exportsPerDay: 1000, sequenceSendsPerMonth: 25000, emailSendsPerDay: 1000, emailSendsPerMonth: 25000, aiRequestsPerDay: 500, hunterLookupsPerDay: 100, twilioCallsPerDay: 100, importRowsPerDay: 10000, sms: true, briefings: true, teamTasks: true },
   },
 }
 
-export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, searchesPerDay: 10, revealsPerDay: 25, exportsPerDay: 25, sequenceSendsPerMonth: 50, emailSendsPerDay: 10, emailSendsPerMonth: 50, sms: false, briefings: false, teamTasks: false }
+export const FREE_LIMITS: PlanLimits = { seats: 1, workspaces: 1, contacts: 25, sequences: 1, monthlySms: 0, searchesPerDay: 10, revealsPerDay: 25, exportsPerDay: 25, sequenceSendsPerMonth: 50, emailSendsPerDay: 10, emailSendsPerMonth: 50, aiRequestsPerDay: 5, hunterLookupsPerDay: 0, twilioCallsPerDay: 0, importRowsPerDay: 25, sms: false, briefings: false, teamTasks: false }
 
 export const BILLING_CONFIG = {
   /** Free pilot length and the plan whose limits apply during it. */

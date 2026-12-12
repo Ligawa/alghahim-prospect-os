@@ -12,7 +12,7 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
     const rows = config.rows ?? []
     const result = () => ({ data: rows, count: config.count ?? rows.length, error: null })
     const chain: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'neq', 'in', 'gte', 'lte', 'gt', 'lt', 'order', 'limit', 'or', 'not', 'is', 'range', 'ilike', 'contains']) chain[method] = () => chain
+    for (const method of ['select', 'eq', 'neq', 'in', 'gte', 'lte', 'gt', 'lt', 'order', 'limit', 'or', 'not', 'is', 'range', 'ilike', 'contains', 'overlaps']) chain[method] = () => chain
     for (const op of ['insert', 'update', 'upsert'] as const) {
       chain[op] = (payload: unknown) => {
         writes.push({ table, op, payload })
@@ -39,7 +39,18 @@ export function fakeSupabase(tables: Record<string, TableData> = {}) {
     from: (table: string) => builder(table),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'claim_due_enrollment') return { data: true, error: null }
-      if (fn === 'claim_usage') return { data: { allowed: true, used: Number(args.p_quantity ?? 1) }, error: null }
+      if (fn === 'claim_usage') {
+        const seeded = tables.usage_counters
+        const rows = (seeded?.rows ?? []) as Array<{ quantity?: number }>
+        const used = seeded?.count ?? rows.reduce((sum, row) => sum + (typeof row.quantity === 'number' ? row.quantity : 1), 0)
+        const quantity = Number(args.p_quantity ?? 1)
+        if (used + quantity > Number(args.p_limit ?? 0)) return { data: { allowed: false, used }, error: null }
+        if (seeded) seeded.count = used + quantity
+        return { data: { allowed: true, used: used + quantity }, error: null }
+      }
+      if (fn === 'claim_public_usage') return { data: { allowed: true, used: 1 }, error: null }
+      if (fn === 'claim_promo_code') return { data: { ok: true, redemption_id: 'redemption-1', promo: { id: 'promo-1', code: String(args.p_code ?? ''), discount_percent: 10, max_uses: null, uses_count: 1, expires_at: null, active: true } }, error: null }
+      if (fn === 'release_promo_claim') return { data: true, error: null }
       return { data: null, error: { message: `unknown rpc ${fn}` } }
     },
   } as unknown as SupabaseClient

@@ -10,7 +10,8 @@ import { sendResendEmail } from '@/lib/resend'
 import { receiptEmailHtml, receiptEmailText, receiptFileName, receiptPdf, type ReceiptData } from '@/lib/receipt'
 import { recordAdminAuditLog, recordAuditEvent } from '@/lib/audit'
 import { ADMIN_EMAIL, isAdminEmail } from '@/lib/admin-identity'
-import { applyPromo, validatePromoCode, type PromoCodeRow } from '@/lib/promo-codes'
+import { applyPromo, claimPromoCode, releasePromoClaim, validatePromoCode, type PromoCodeRow } from '@/lib/promo-codes'
+import { claimProviderUsage } from '@/lib/provider-quotas'
 
 export const ADMIN_TEST_PAYMENT_AMOUNT = 1
 export const ADMIN_TEST_PAYMENT_PURPOSE = 'admin_test_payment'
@@ -136,6 +137,11 @@ export async function startPayHeroCheckout(
   if (!phone) throw new PayHeroError('Enter a valid Kenyan M-Pesa number, for example 0712 345 678.', 400)
   const now = options.now ?? new Date()
 
+  // Security PR-D: atomic daily STK-prompt cap per workspace, so a
+  // fake workspace cannot prompt-spam arbitrary phones.
+  const stkClaim = await claimProviderUsage(service, input.workspaceId, 'payhero_stk')
+  if (!stkClaim.allowed) throw new PayHeroError('Too many M-Pesa payment prompts today. Please try again tomorrow.', 429)
+
   // Abuse guard: PayHero blocks a phone after repeated failed prompts, so
   // refuse to stack a second live prompt for the same workspace.
   const { data: liveIntents } = await service
@@ -183,7 +189,11 @@ export async function startPayHeroCheckout(
     if ('error' in validated) throw new PayHeroError(validated.error, 400)
     promo = validated.row
   }
-  const price = promo ? { ...basePrice, amount: applyPromo(basePrice.amount, promo.discount_percent) } : basePrice
+  // No stacking (PR-D): founding and promo never compound; the larger
+  // single discount wins.
+  const price = promo && promo.discount_percent > basePrice.discountPercent
+    ? { amount: applyPromo(basePrice.baseAmount, promo.discount_percent), baseAmount: basePrice.baseAmount, discountPercent: promo.discount_percent }
+    : basePrice
 
   const reference = `pos-ph-${randomUUID()}`
   const expiresAt = new Date(now.getTime() + BILLING_CONFIG.intentExpiryMinutes * 60_000)
@@ -202,14 +212,19 @@ export async function startPayHeroCheckout(
     period_end: periodEnd.toISOString(),
     base_amount: toSubunit(price.baseAmount),
     discount_percent: price.discountPercent,
-    founding_offer: founding && price.discountPercent > 0,
+    founding_offer: founding && basePrice.discountPercent > 0 && price.discountPercent === basePrice.discountPercent,
     ...(promo ? { promo_code: promo.code, promo_discount_percent: promo.discount_percent } : {}),
     expires_at: expiresAt.toISOString(),
   })
   if (insertError) throw new PayHeroError('Could not start checkout. The billing migration may not be applied yet.', 500)
+  let promoRedemptionId = ''
   if (promo) {
-    await service.from('promo_redemptions').insert({ promo_code_id: promo.id, code: promo.code, workspace_id: input.workspaceId, user_id: input.userId, transaction_reference: reference, discount_percent: promo.discount_percent })
-    await service.from('promo_codes').update({ uses_count: promo.uses_count + 1, updated_at: now.toISOString() }).eq('id', promo.id)
+    const claimed = await claimPromoCode(service, promo.code, input.workspaceId, input.userId, reference)
+    if ('error' in claimed) {
+      await service.from('billing_transactions').update({ status: 'init_failed', failure_reason: claimed.error, updated_at: now.toISOString() }).eq('reference', reference)
+      throw new PayHeroError(claimed.error, 400)
+    }
+    promoRedemptionId = claimed.redemptionId
   }
 
   try {
@@ -230,10 +245,11 @@ export async function startPayHeroCheckout(
     }
     return {
       reference, status: 'pending', amount: price.amount, baseAmount: price.baseAmount,
-      discountPercent: price.discountPercent, foundingOffer: founding && price.discountPercent > 0,
+      discountPercent: price.discountPercent, foundingOffer: founding && basePrice.discountPercent > 0 && price.discountPercent === basePrice.discountPercent,
       maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), purpose, testPayment,
     }
   } catch (error) {
+    await releasePromoClaim(service, promoRedemptionId)
     await service.from('billing_transactions').update({ status: 'init_failed', failure_reason: error instanceof Error ? error.message : 'STK push failed', updated_at: now.toISOString() }).eq('reference', reference)
     if (testPayment) {
       await recordAdminAuditLog(service, {
@@ -339,8 +355,14 @@ export async function verifyAndActivatePayHeroIntent(
       updated_at: now.toISOString(),
     }).eq('reference', reference)
     const config = getPayHeroConfig(env)
-    if (config.channelId && options.callback.channelId !== null && options.callback.channelId !== config.channelId) {
+    if (config.channelId && options.callback.channelId !== config.channelId) {
       return { ok: false, status: 'mismatch', reason: 'Callback channel did not match the configured PayHero channel.' }
+    }
+    if (options.callback.amount !== null && options.callback.amount !== fromSubunit(row.amount)) {
+      return { ok: false, status: 'mismatch', reason: 'Callback amount did not match the selected plan.' }
+    }
+    if (options.callback.source && row.phone_number && !sameKenyanPhone(options.callback.source, row.phone_number)) {
+      return { ok: false, status: 'mismatch', reason: 'Callback phone did not match the checkout phone.' }
     }
   }
 
@@ -360,7 +382,7 @@ export async function verifyAndActivatePayHeroIntent(
 
   const expectedKes = fromSubunit(row.amount)
   const paidKes = status.amount ?? options.callback?.amount ?? (getPayHeroConfig(env).testMode ? expectedKes : null)
-  if (paidKes === null || paidKes < expectedKes) {
+  if (paidKes === null || paidKes !== expectedKes) {
     await service.from('billing_transactions').update({ status: 'amount_mismatch', updated_at: now.toISOString() }).eq('reference', reference)
     return { ok: false, status: 'mismatch', reason: 'Payment amount did not match the selected plan.' }
   }

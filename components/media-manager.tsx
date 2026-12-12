@@ -323,7 +323,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       setTimeout(() => setDraftStage('Saving to Outreach…'), 25000),
     ]
     try {
-      const aiResponse = await fetch('/api/ai/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company: actionLead.company, industry: actionLead.industry, location: actionLead.location, website: actionLead.website, reason: draftReason }), signal: AbortSignal.timeout(60000) })
+      const aiResponse = await fetch('/api/ai/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace?.id, company: actionLead.company, industry: actionLead.industry, location: actionLead.location, website: actionLead.website, reason: draftReason }), signal: AbortSignal.timeout(60000) })
       const aiBody = await aiResponse.json()
       if (!aiResponse.ok) throw new Error(aiBody.error)
       const saveResponse = await fetch('/api/outreach/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId: actionLead.id, workspaceId: workspace?.id, subject: aiBody.subject, draftBody: aiBody.body, model: aiBody.model }) })

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+import { claimProviderUsage, providerCacheKey, readProviderCache, writeProviderCache } from '@/lib/provider-quotas'
 import { normalizeCompanyDomain, parseHunterDecisionMakers } from '@/lib/hunter'
 import { isUuid } from '@/lib/uuid'
 
@@ -25,11 +26,11 @@ export async function POST(request: Request) {
     // saved_leads.lead_id is a uuid column: only compare UUID-shaped ids
     // against it, and use the text place_id column for place ids.
     let savedLeadResult = isUuid(leadId)
-      ? await supabase.from('saved_leads').select('id, lead_id, company, website').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+      ? await supabase.from('saved_leads').select('id, lead_id, company, website, workspace_id').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
       : { data: null, error: null }
     if (savedLeadResult.error) throw savedLeadResult.error
     if (!savedLeadResult.data) {
-      savedLeadResult = await supabase.from('saved_leads').select('id, lead_id, company, website').eq('user_id', user.id).eq('place_id', leadId).maybeSingle()
+      savedLeadResult = await supabase.from('saved_leads').select('id, lead_id, company, website, workspace_id').eq('user_id', user.id).eq('place_id', leadId).maybeSingle()
       if (savedLeadResult.error) throw savedLeadResult.error
     }
     const savedLead = savedLeadResult.data
@@ -42,6 +43,19 @@ export async function POST(request: Request) {
     const company = typeof savedLead.company === 'string' ? savedLead.company.trim().slice(0, 100) : ''
     if (!domain && !company) return NextResponse.json({ error: 'This prospect has no website or company name to search.' }, { status: 400 })
 
+    // Security PR-D: cache first (no quota/credits on a hit), then an
+    // atomic plan claim before Hunter is called. Workspace comes from
+    // the saved lead, falling back to the user's first membership.
+    const service = createServiceClient()
+    let workspaceId = typeof savedLead.workspace_id === 'string' ? savedLead.workspace_id : ''
+    if (!workspaceId) {
+      const { data: membership } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
+      workspaceId = membership?.workspace_id ?? ''
+    }
+    if (!workspaceId) return NextResponse.json({ error: 'Select a workspace first.' }, { status: 400 })
+    const cacheKey = providerCacheKey('hunter', domain ?? `company:${company}`)
+    const cached = await readProviderCache<ReturnType<typeof parseHunterDecisionMakers>>(service, cacheKey)
+
     const { data: existing, error: existingError } = await supabase
       .from('contact_enrichment')
       .select('contact_name, job_title, email, phone, email_verified')
@@ -50,6 +64,19 @@ export async function POST(request: Request) {
       .eq('user_id', user.id)
       .maybeSingle()
     if (existingError) throw existingError
+
+    const existingContact = existing ? {
+      contactName: existing.contact_name,
+      jobTitle: existing.job_title,
+      email: existing.email,
+      phone: existing.phone,
+      emailVerified: Boolean(existing.email_verified),
+    } : null
+    if (cached) {
+      return NextResponse.json({ ...cached, leadId: savedLead.lead_id, existingContact, cached: true })
+    }
+    const claim = await claimProviderUsage(service, workspaceId, 'hunter')
+    if (!claim.allowed) return claim.response
 
     const params = new URLSearchParams({ decision_maker: 'true', limit: '10' })
     if (domain) params.set('domain', domain)
@@ -88,16 +115,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Hunter returned an unexpected response.' }, { status: 502 })
     }
 
+    const parsed = parseHunterDecisionMakers(payload)
+    await writeProviderCache(service, cacheKey, 'hunter', parsed, 30)
     return NextResponse.json({
-      ...parseHunterDecisionMakers(payload),
+      ...parsed,
       leadId: savedLead.lead_id,
-      existingContact: existing ? {
-        contactName: existing.contact_name,
-        jobTitle: existing.job_title,
-        email: existing.email,
-        phone: existing.phone,
-        emailVerified: Boolean(existing.email_verified),
-      } : null,
+      existingContact,
     })
   } catch (error) {
     console.error('[hunter] decision-maker lookup failed', error)

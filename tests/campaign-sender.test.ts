@@ -67,7 +67,7 @@ describe('SMS plan limits', () => {
   })
 
   it('blocks sending once the monthly allowance is used up', async () => {
-    const { result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [step] }, sms_messages: { count: 2000 }, ...subscription('growth') })
+    const { result } = run({ campaign_enrollments: { rows: [enrollment('sms')] }, campaign_steps: { rows: [step] }, usage_counters: { count: 2000 }, ...subscription('growth') })
     expect(await result).toMatchObject({ smsSent: 0, smsBlocked: 1 })
     expect(sendBirdSms).not.toHaveBeenCalled()
   })
@@ -77,7 +77,7 @@ describe('SMS plan limits', () => {
       campaign_enrollments: { rows: [enrollment('sms')] },
       campaign_steps: { rows: [step] },
       contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '0712345678' }] },
-      sms_messages: { count: 1999 },
+      usage_counters: { count: 1999 },
       ...subscription('growth'),
     })
     expect(await result).toMatchObject({ sent: 1, smsSent: 1, smsBlocked: 0 })
@@ -91,7 +91,7 @@ describe('SMS plan limits', () => {
       campaign_enrollments: { rows: [enrollment('sms'), second] },
       campaign_steps: { rows: [step] },
       contact_enrichment: { rows: [{ lead_id: 'saved-row-1', user_id: 'user-1', phone: '0712345678' }] },
-      sms_messages: { count: 1999 },
+      usage_counters: { count: 1999 },
       ...subscription('growth'),
     })
     expect(await result).toMatchObject({ smsSent: 1, smsBlocked: 1 })

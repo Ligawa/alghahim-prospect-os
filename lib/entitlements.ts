@@ -19,6 +19,10 @@ export type Entitlements = {
   sequenceSendsPerMonth: number
   emailSendsPerDay: number
   emailSendsPerMonth: number
+  aiRequestsPerDay: number
+  hunterLookupsPerDay: number
+  twilioCallsPerDay: number
+  importRowsPerDay: number
   sms: boolean
   briefings: boolean
   teamTasks: boolean
@@ -41,6 +45,10 @@ function entitlementsFor(tier: Tier): Entitlements {
     sequenceSendsPerMonth: limits.sequenceSendsPerMonth,
     emailSendsPerDay: limits.emailSendsPerDay,
     emailSendsPerMonth: limits.emailSendsPerMonth,
+    aiRequestsPerDay: limits.aiRequestsPerDay,
+    hunterLookupsPerDay: limits.hunterLookupsPerDay,
+    twilioCallsPerDay: limits.twilioCallsPerDay,
+    importRowsPerDay: limits.importRowsPerDay,
     sms: limits.sms,
     briefings: limits.briefings,
     teamTasks: limits.teamTasks,
@@ -274,7 +282,7 @@ export function canManageWorkspace(role: string | null | undefined): boolean {
   return WORKSPACE_MANAGER_ROLES.includes(String(role ?? '').trim().toLowerCase())
 }
 
-export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports' | 'email_sends_day' | 'email_sends_month'
+export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports' | 'email_sends_day' | 'email_sends_month' | 'ai_requests' | 'hunter_lookups' | 'twilio_calls' | 'sms_sends' | 'import_rows' | 'payhero_stk_prompts'
 
 /**
  * Atomically claim metered usage (security PR-B). The claim_usage RPC
@@ -285,10 +293,16 @@ export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'd
  * dataset access must never fall open.
  */
 export async function claimUsage(service: Service, workspaceId: string, metric: UsageMetric, quantity: number, limit: number, windowDays: number) {
-  const { data, error } = await service.rpc('claim_usage', {
-    p_workspace_id: workspaceId, p_metric: metric,
-    p_quantity: Math.max(1, Math.floor(quantity)), p_limit: limit, p_window_days: windowDays,
-  })
+  let data: unknown
+  let error: unknown
+  try {
+    ;({ data, error } = await service.rpc('claim_usage', {
+      p_workspace_id: workspaceId, p_metric: metric,
+      p_quantity: Math.max(1, Math.floor(quantity)), p_limit: limit, p_window_days: windowDays,
+    }))
+  } catch {
+    return { allowed: false, used: limit, limit, unavailable: true as const }
+  }
   if (error || !data || typeof data !== 'object') return { allowed: false, used: limit, limit, unavailable: true as const }
   const row = data as { allowed?: unknown; used?: unknown }
   return { allowed: row.allowed === true, used: typeof row.used === 'number' ? row.used : limit, limit, unavailable: false as const }

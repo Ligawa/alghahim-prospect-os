@@ -14,7 +14,10 @@ export async function POST(request: Request) {
   const secret = new URL(request.url).searchParams.get('secret')
   if (!callbackSecretMatches(secret)) return NextResponse.json({ error: 'Invalid callback secret.' }, { status: 401 })
 
-  const payload = await request.json().catch(() => null)
+  const raw = await request.text().catch(() => '')
+  if (raw.length > 16384) return NextResponse.json({ error: 'Payload too large.' }, { status: 413 })
+  let payload: unknown = null
+  try { payload = JSON.parse(raw) } catch { payload = null }
   if (!payload) return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 })
   try {
     const outcome = await handlePayHeroCallback(createServiceClient(), payload)

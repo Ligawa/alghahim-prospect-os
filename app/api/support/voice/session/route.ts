@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { PLANS, BILLING_CURRENCY } from '@/lib/paystack'
 import { ENTITLEMENTS } from '@/lib/entitlements'
+import { createServiceClient } from '@/lib/supabase/server'
+import { claimPublicUsage, hashBucket, VOICE_SESSIONS_GLOBAL_PER_DAY, VOICE_SESSIONS_PER_IP_PER_DAY } from '@/lib/provider-quotas'
 
 export const dynamic = 'force-dynamic'
 
@@ -233,7 +235,7 @@ function agentConfig() {
   return {
     agent: { first_message: FIRST_MESSAGE, language: 'en', prompt: { prompt: buildPrompt(), llm: 'gemini-2.5-flash', tools: CLIENT_TOOLS } },
     tts: { voice_id: VOICE_ID, model_id: 'eleven_flash_v2', stability: 0.5, similarity_boost: 0.8 },
-    conversation: { max_duration_seconds: 600 },
+    conversation: { max_duration_seconds: 300 },
   }
 }
 
@@ -294,6 +296,14 @@ export async function POST(request: Request) {
   if (!process.env.ELEVENLABS_API_KEY) return NextResponse.json({ error: 'Voice support is not configured.' }, { status: 503 })
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
   if (rateLimited(ip)) return NextResponse.json({ error: 'Too many calls. Please try again in a few minutes.' }, { status: 429 })
+  // Security PR-D: durable caps (in-memory limit above is per-instance
+  // only). Per-IP and global daily ceilings bound ElevenLabs spend;
+  // fail-closed if the claim RPC/migration is unavailable.
+  const service = createServiceClient()
+  const perIp = await claimPublicUsage(service, hashBucket(`voice-ip:${ip}`), 'voice_sessions', VOICE_SESSIONS_PER_IP_PER_DAY)
+  if (!perIp) return NextResponse.json({ error: 'Too many calls. Please try again later.' }, { status: 429 })
+  const global = await claimPublicUsage(service, hashBucket('voice-global'), 'voice_sessions', VOICE_SESSIONS_GLOBAL_PER_DAY)
+  if (!global) return NextResponse.json({ error: 'Voice support is at capacity today. Please use the contact form.' }, { status: 429 })
 
   try {
     const agentId = await getAgentId()

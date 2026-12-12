@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
+import { twilioSignatureValid } from '@/lib/twilio-signature'
 
 const xml = (value: string) => value.replace(/[<>&'\"]/g, (character) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '\"': '&quot;' })[character] ?? character)
 const response = (twiml: string) => new NextResponse(`<Response>${twiml}</Response>`, { headers: { 'Content-Type': 'text/xml; charset=utf-8' } })
@@ -36,6 +37,14 @@ function goodbye(message: string) {
 
 export async function POST(request: NextRequest) {
   const form = await request.formData()
+  // Security PR-D: only Twilio may drive this menu / write call
+  // activity. Signature covers the full URL (incl. taskId/menu query)
+  // plus sorted form params; fail-closed without a valid signature.
+  const params: Record<string, string> = {}
+  form.forEach((value, key) => { params[key] = String(value) })
+  if (!twilioSignatureValid(request.nextUrl.toString(), params, request.headers.get('x-twilio-signature'))) {
+    return new NextResponse('Invalid Twilio signature.', { status: 403 })
+  }
   const digits = String(form.get('Digits') ?? '').trim()
   const taskId = request.nextUrl.searchParams.get('taskId') ?? ''
   const menu = request.nextUrl.searchParams.get('menu') ?? 'main'

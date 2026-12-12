@@ -129,6 +129,37 @@ export function statefulSupabase(seed: Record<string, Row[]> = {}) {
     return chain
   }
 
-  const client = { from: (table: string) => builder(table) } as unknown as SupabaseClient
+  const client = {
+    from: (table: string) => builder(table),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'claim_usage') {
+        const rows = rowsOf('usage_counters').filter((row) => row.workspace_id === args.p_workspace_id && row.metric === args.p_metric)
+        const used = rows.reduce((sum, row) => sum + (typeof row.quantity === 'number' ? row.quantity : 1), 0)
+        const quantity = Number(args.p_quantity ?? 1)
+        if (used + quantity > Number(args.p_limit ?? 0)) return { data: { allowed: false, used }, error: null }
+        rowsOf('usage_counters').push({ workspace_id: args.p_workspace_id, metric: args.p_metric, quantity, created_at: new Date().toISOString() })
+        return { data: { allowed: true, used: used + quantity }, error: null }
+      }
+      if (fn === 'claim_promo_code') {
+        const promo = rowsOf('promo_codes').find((row) => row.code === args.p_code)
+        if (!promo) return { data: { ok: false, error: 'That promo code is not valid.' }, error: null }
+        if (rowsOf('promo_redemptions').some((row) => row.promo_code_id === promo.id && row.workspace_id === args.p_workspace_id)) {
+          return { data: { ok: false, error: 'That promo code has already been used for this workspace.' }, error: null }
+        }
+        promo.uses_count = Number(promo.uses_count ?? 0) + 1
+        const redemption = { id: `redemption-${++sequence}`, promo_code_id: promo.id, code: promo.code, workspace_id: args.p_workspace_id, user_id: args.p_user_id, transaction_reference: args.p_transaction_reference, discount_percent: promo.discount_percent }
+        rowsOf('promo_redemptions').push(redemption)
+        return { data: { ok: true, redemption_id: redemption.id, promo }, error: null }
+      }
+      if (fn === 'release_promo_claim') {
+        const index = rowsOf('promo_redemptions').findIndex((row) => row.id === args.p_redemption_id)
+        if (index >= 0) rowsOf('promo_redemptions').splice(index, 1)
+        return { data: true, error: null }
+      }
+      if (fn === 'claim_public_usage') return { data: { allowed: true, used: 1 }, error: null }
+      if (fn === 'claim_due_enrollment') return { data: true, error: null }
+      return { data: null, error: { message: `unknown rpc ${fn}` } }
+    },
+  } as unknown as SupabaseClient
   return { client, tables, rows: (table: string) => rowsOf(table) }
 }

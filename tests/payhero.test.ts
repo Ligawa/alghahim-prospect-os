@@ -132,7 +132,7 @@ describe('callback parsing', () => {
     expect(buildCallbackUrl('https://app.example.com', secretEnv)).toBe('https://app.example.com/api/billing/payhero/callback?secret=s3cret')
     expect(callbackSecretMatches('s3cret', secretEnv)).toBe(true)
     expect(callbackSecretMatches('wrong', secretEnv)).toBe(false)
-    expect(callbackSecretMatches(null, {})).toBe(true)
+    expect(callbackSecretMatches(null, {})).toBe(false) // PR-D: fail closed without a secret
     // A stale PAYHERO_CALLBACK_URL must never override the canonical route.
     expect(buildCallbackUrl('https://prospect.alghahim.co.ke', { PAYHERO_CALLBACK_URL: 'https://prospect.alghahim.co.ke/pay/callback' }))
       .toBe('https://prospect.alghahim.co.ke/api/billing/payhero/callback')

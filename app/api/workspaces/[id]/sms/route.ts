@@ -3,7 +3,8 @@ import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { BirdError, birdConfigured, sendBirdSms } from '@/lib/bird'
 import { normalizeKenyanMobile } from '@/lib/phone'
 import { recordAuditEvent } from '@/lib/audit'
-import { countMonthlySms, getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { claimProviderUsage } from '@/lib/provider-quotas'
 
 async function authorize(workspaceId: string) {
   const supabase = await createServerClient()
@@ -31,11 +32,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if ('response' in auth) return auth.response
   const plan = await getWorkspaceEntitlements(auth.service, id)
   if (!plan.sms) return upgradeRequired('SMS sending is available on Growth and Professional.')
-  if ((await countMonthlySms(auth.service, id)) >= plan.monthlySms) return upgradeRequired(`${plan.label} includes ${plan.monthlySms.toLocaleString()} SMS per month and this workspace has used them all.`)
   const body = await request.json().catch(() => ({}))
   const phone = normalizeKenyanMobile(String(body.recipient ?? ''))
   if (!phone.ok) return NextResponse.json({ error: phone.reason }, { status: 400 })
   if (!birdConfigured()) return NextResponse.json({ error: 'Bird SMS is not configured yet. Add BIRD_ACCESS_KEY, BIRD_WORKSPACE_ID and BIRD_CHANNEL_ID.' }, { status: 400 })
+  const claim = await claimProviderUsage(auth.service, id, 'sms')
+  if (!claim.allowed) return claim.response
   const text = 'Prospect OS test message: Bird SMS delivery to Kenya is working.'
   try {
     const result = await sendBirdSms(phone.e164, text)
