@@ -154,7 +154,7 @@ describe('ticket numbers (Wilson, 11 Dec 2026)', () => {
 
 describe('business directory is not public (Wilson, 11 Dec 2026)', () => {
   it('proxy gates /directory browsing but keeps join + sounds public', () => {
-    const proxy = source('proxy.ts')
+    const proxy = source('proxy.ts') + source('lib/public-paths.ts')
     expect(proxy).not.toContain("'/directory',")
     expect(proxy).toContain("'/directory/join'")
     expect(proxy).toContain("'/sounds/'")

@@ -14,7 +14,7 @@ export function SubscribeForm({ token, needsPassword, email }: { token: string; 
     event.preventDefault()
     setError('')
     if (!passwordSaved) {
-      if (password.length < 8) return setError('Choose a password with at least 8 characters.')
+      if (password.length < 12) return setError('Choose a password with at least 12 characters.')
       if (password !== confirm) return setError('The two passwords do not match.')
     }
     setBusy(true)
@@ -41,10 +41,10 @@ export function SubscribeForm({ token, needsPassword, email }: { token: string; 
       ) : (
         <>
           <label className="text-sm font-medium">Create password
-            <input required type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" />
+            <input required type="password" autoComplete="new-password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" />
           </label>
           <label className="text-sm font-medium">Confirm password
-            <input required type="password" autoComplete="new-password" minLength={8} value={confirm} onChange={(event) => setConfirm(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" />
+            <input required type="password" autoComplete="new-password" minLength={12} value={confirm} onChange={(event) => setConfirm(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" />
           </label>
         </>
       )}

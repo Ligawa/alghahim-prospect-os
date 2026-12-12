@@ -113,6 +113,8 @@ export type CheckoutResult = {
   purpose: string
   scheduled?: boolean
   testPayment?: boolean
+  seats?: number
+  perSeatAmount?: number
 }
 
 /**
@@ -176,13 +178,20 @@ export async function startPayHeroCheckout(
   const periodEnd = addDays(periodStart, period === 'annual' ? BILLING_CONFIG.annualDays : BILLING_CONFIG.cycleDays)
   const purpose = testPayment ? ADMIN_TEST_PAYMENT_PURPOSE : isRenewal ? 'renewal' : resolved.state === 'read_only' || resolved.state === 'grace' ? 'reactivation' : subscription && subscription.plan !== plan && resolved.tier !== 'free' ? 'upgrade' : 'subscription'
 
+  // Per-seat pricing (Wilson, 12 Dec 2026): charge for every current
+  // team member. Counted server-side; the client cannot choose seats.
+  const { count: memberCount } = await service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', input.workspaceId)
+  const seats = testPayment ? 1 : Math.max(1, memberCount ?? 1)
+  if (!testPayment && seats > PLANS[plan].limits.seats) {
+    throw new PayHeroError(`Your workspace has ${seats} team members, more than the ${PLANS[plan].name} plan allows (${PLANS[plan].limits.seats}). Choose a higher plan or remove members before paying.`, 400)
+  }
   const founding = testPayment ? false : await foundingEligible(service, input.workspaceId)
   const foundingPaymentsMade = founding
     ? (await service.from('billing_transactions').select('id', { count: 'exact', head: true }).eq('workspace_id', input.workspaceId).eq('provider', 'payhero').eq('founding_offer', true).eq('status', 'success')).count ?? 0
     : 0
   const basePrice = testPayment
-    ? { amount: ADMIN_TEST_PAYMENT_AMOUNT, baseAmount: PLANS.starter.monthlyPrice, discountPercent: 0 }
-    : planPriceFor(plan, { founding, foundingPaymentsMade, period })
+    ? { amount: ADMIN_TEST_PAYMENT_AMOUNT, baseAmount: PLANS.starter.monthlyPrice, discountPercent: 0, seats: 1, perSeatAmount: PLANS.starter.monthlyPrice }
+    : planPriceFor(plan, { founding, foundingPaymentsMade, period, seats })
   let promo: PromoCodeRow | null = null
   if (!testPayment && input.promoCode) {
     const validated = await validatePromoCode(service, input.promoCode)
@@ -192,7 +201,7 @@ export async function startPayHeroCheckout(
   // No stacking (PR-D): founding and promo never compound; the larger
   // single discount wins.
   const price = promo && promo.discount_percent > basePrice.discountPercent
-    ? { amount: applyPromo(basePrice.baseAmount, promo.discount_percent), baseAmount: basePrice.baseAmount, discountPercent: promo.discount_percent }
+    ? { amount: applyPromo(basePrice.baseAmount, promo.discount_percent), baseAmount: basePrice.baseAmount, discountPercent: promo.discount_percent, seats, perSeatAmount: Math.round(applyPromo(basePrice.baseAmount, promo.discount_percent) / seats) }
     : basePrice
 
   const reference = `pos-ph-${randomUUID()}`
@@ -213,6 +222,7 @@ export async function startPayHeroCheckout(
     base_amount: toSubunit(price.baseAmount),
     discount_percent: price.discountPercent,
     founding_offer: founding && basePrice.discountPercent > 0 && price.discountPercent === basePrice.discountPercent,
+    seats,
     ...(promo ? { promo_code: promo.code, promo_discount_percent: promo.discount_percent } : {}),
     expires_at: expiresAt.toISOString(),
   })
@@ -246,7 +256,7 @@ export async function startPayHeroCheckout(
     return {
       reference, status: 'pending', amount: price.amount, baseAmount: price.baseAmount,
       discountPercent: price.discountPercent, foundingOffer: founding && basePrice.discountPercent > 0 && price.discountPercent === basePrice.discountPercent,
-      maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), purpose, testPayment,
+      maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), purpose, testPayment, seats, perSeatAmount: price.perSeatAmount,
     }
   } catch (error) {
     await releasePromoClaim(service, promoRedemptionId)
@@ -575,7 +585,8 @@ export async function reconcileBilling(
       .maybeSingle()
     if (already) continue
 
-    const price = planPriceFor(subscription.plan, { founding: Boolean(subscription.founding_offer), foundingPaymentsMade: subscription.founding_payments_made ?? 0 })
+    const { count: renewalMembers } = await service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', subscription.workspace_id)
+    const price = planPriceFor(subscription.plan, { founding: Boolean(subscription.founding_offer), foundingPaymentsMade: subscription.founding_payments_made ?? 0, seats: Math.max(1, renewalMembers ?? 1) })
     const { data: membership } = await service.from('workspace_members').select('user_id').eq('workspace_id', subscription.workspace_id).eq('role', 'workspace_admin').limit(1).maybeSingle()
     let emailed = false
     if (membership?.user_id) {

@@ -8,6 +8,10 @@ const nextConfig = {
       { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
       { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
       { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
+      // Security PR-E: CSP in report-only mode first — enforcing blind
+      // would break Next inline scripts / Supabase / widget embeds.
+      // Violations post to /api/csp-report; enforce after a clean week.
+      { key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.resend.com; media-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/csp-report" },
     ] }]
   },
   images: {

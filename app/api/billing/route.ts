@@ -53,7 +53,9 @@ export async function GET(request: Request) {
   const daysUntilRenewal = periodEnd ? Math.ceil((periodEnd.getTime() - Date.now()) / 86_400_000) : null
   const renewalDue = Boolean(periodEnd && daysUntilRenewal !== null && daysUntilRenewal <= Math.max(...BILLING_CONFIG.reminderDays))
   const currentPlanKey = subscriptionRow && isPlanKey(subscriptionRow.plan) ? subscriptionRow.plan : null
-  const renewalPrice = currentPlanKey ? planPriceFor(currentPlanKey, { founding: foundingOffer, foundingPaymentsMade }) : null
+  const { count: memberCount } = await service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', workspaceId)
+  const seats = Math.max(1, memberCount ?? 1)
+  const renewalPrice = currentPlanKey ? planPriceFor(currentPlanKey, { founding: foundingOffer, foundingPaymentsMade, seats }) : null
 
   return NextResponse.json({
     configured: paystackConfigured(),
@@ -66,6 +68,8 @@ export async function GET(request: Request) {
     webhookUrl: process.env.PAYSTACK_WEBHOOK_URL ?? `${new URL(request.url).origin}/api/billing/webhook`,
     webhookFromEnv: Boolean(process.env.PAYSTACK_WEBHOOK_URL),
     currency: BILLING_CURRENCY,
+    seats,
+    pricingUnit: 'per_seat',
     canManage: canManageWorkspace(membership.role),
     // Server-decided visibility: only the super-admin ever receives this flag.
     adminTestPayment: isAdminEmail(user.email) && payHero.enabled
@@ -73,7 +77,7 @@ export async function GET(request: Request) {
       : { available: false },
     plans: Object.values(PLANS).map((plan) => ({
       ...plan,
-      priceDue: planPriceFor(plan.key, { founding: foundingEligible, foundingPaymentsMade }),
+      priceDue: planPriceFor(plan.key, { founding: foundingEligible, foundingPaymentsMade, seats }),
     })),
     billingConfig: {
       pilotDays: BILLING_CONFIG.pilotDays,

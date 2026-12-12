@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordActivityEvent } from '@/lib/activity-events'
+import { filterVisibleActivities } from '@/lib/activity-scope'
 
 /**
  * Prospect activity timeline.
@@ -29,6 +30,12 @@ async function resolveCandidates(userId: string, leadId: string) {
   return { service, saved: saved ?? null, candidates }
 }
 
+async function verifiedWorkspaceId(service: ReturnType<typeof createServiceClient>, userId: string, value: unknown) {
+  if (typeof value !== 'string' || !value) return null
+  const { data } = await service.from('workspace_members').select('workspace_id').eq('workspace_id', value).eq('user_id', userId).maybeSingle()
+  return data ? value : null
+}
+
 export async function GET(request: Request) {
   const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -46,11 +53,16 @@ export async function GET(request: Request) {
     console.error('[activities] timeline load failed', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
-  // Without a saved prospect of their own, a user only sees events
-  // they personally caused — never another workspace's timeline.
-  const activities = saved
-    ? (data ?? [])
-    : (data ?? []).filter((row) => (row.details as { actor_id?: string } | null)?.actor_id === user.id)
+  // Scope to the user's own workspaces (Security PR-E): saving the same
+  // prospect as another workspace must not reveal their timeline.
+  const { data: memberships } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id)
+  const workspaceIds = new Set((memberships ?? []).map((m: { workspace_id: string }) => m.workspace_id))
+  let memberIds = new Set<string>([user.id])
+  if (workspaceIds.size) {
+    const { data: members } = await service.from('workspace_members').select('user_id').in('workspace_id', [...workspaceIds])
+    memberIds = new Set([user.id, ...(members ?? []).map((m: { user_id: string }) => m.user_id)])
+  }
+  const activities = filterVisibleActivities(data ?? [], user.id, workspaceIds, memberIds)
   return NextResponse.json({ activities })
 }
 
@@ -66,7 +78,7 @@ export async function POST(request: Request) {
   const result = await recordActivityEvent(service, {
     leadId: saved.lead_id,
     savedLeadRowId: saved.id,
-    workspaceId: typeof body.workspaceId === 'string' ? body.workspaceId : null,
+    workspaceId: await verifiedWorkspaceId(service, user.id, body.workspaceId),
     eventType: String(body.eventType),
     summary: typeof details.summary === 'string' ? details.summary : 'Activity recorded for this prospect.',
     actorId: user.id,

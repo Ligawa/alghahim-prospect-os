@@ -30,6 +30,16 @@ export async function getAdminAccess(): Promise<{ user: User; role: AdminRole } 
   const supabase = await createServerClient()
   const user = (await resolveSessionUser(supabase.auth)) as User | null
   if (!user) return null
+  // Admin 2FA (Security PR-E): when ADMIN_REQUIRE_MFA=true, admin APIs
+  // require a Supabase MFA-verified session (aal2). Flag-gated so Wilson
+  // enrols TOTP first (Supabase Auth > MFA) before switching it on —
+  // enabling it before enrolment would lock the owner out of Admin.
+  if (process.env.ADMIN_REQUIRE_MFA === 'true') {
+    try {
+      const { data } = await supabase.auth.getClaims()
+      if ((data?.claims as Record<string, unknown> | undefined)?.aal !== 'aal2') return null
+    } catch { return null }
+  }
   if (isAdminEmail(user.email)) return { user, role: 'owner' }
   const { data } = await createServiceClient().from('admin_team_members').select('role').eq('user_id', user.id).maybeSingle()
   if (data && (ADMIN_TEAM_ROLES as readonly string[]).includes(data.role)) return { user, role: data.role as AdminTeamRole }
