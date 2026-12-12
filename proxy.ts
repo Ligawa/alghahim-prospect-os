@@ -1,21 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
-
-// Wilson, 11 Dec 2026: browsing the business directory is NOT public —
-// it exposes the business details Prospect OS sells. Only the join
-// (submit-your-own-listing) page stays public; /directory requires sign-in.
-const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/forgot-password', '/pricing', '/contact', '/privacy', '/terms', '/directory/join', '/live-chat-widget.js', '/ticket-widget.js'])
-const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/', '/sounds/']
-const PUBLIC_API_PREFIXES = ['/api/contact', '/api/meetings', '/api/book/', '/api/forms/', '/api/live-chat/public', '/api/directory', '/api/support/', '/api/subscribe/', '/api/billing/webhook', '/api/billing/payhero/callback', '/api/cron/', '/api/twilio/voice']
-// Self-serve signup must work signed out (12 Dec 2026: /signup page was
-// public but its POST /api/signup was not, so submit returned
-// "Sign in required."). Exact path only — no prefix widening.
-const PUBLIC_API_PATHS = new Set(['/api/signup', '/api/webhooks/resend'])
-const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml|mp3|b64)$/
-
-function isPublicPath(pathname: string) {
-  return PUBLIC_PAGES.has(pathname) || PUBLIC_API_PATHS.has(pathname) || PUBLIC_FILE.test(pathname) || [...PUBLIC_PAGE_PREFIXES, ...PUBLIC_API_PREFIXES].some((prefix) => pathname.startsWith(prefix))
-}
+import { isPublicPath, pendingApprovalBlocked } from '@/lib/public-paths'
 
 export async function proxy(request: NextRequest) {
   const forwardedHeaders = new Headers(request.headers)
@@ -98,7 +83,10 @@ export async function proxy(request: NextRequest) {
     return withSessionCookies(NextResponse.redirect(new URL('/login', request.url)))
   }
   const approvalStatus = user?.app_metadata?.approval_status ?? (user ? 'approved' : null)
-  if (user && approvalStatus === 'pending' && !['/pending-approval', '/login'].includes(request.nextUrl.pathname) && !request.nextUrl.pathname.startsWith('/api/')) return withSessionCookies(NextResponse.redirect(new URL('/pending-approval', request.url)))
+  if (user && approvalStatus === 'pending' && pendingApprovalBlocked(request.nextUrl.pathname)) {
+    if (request.nextUrl.pathname.startsWith('/api/')) return withSessionCookies(NextResponse.json({ error: 'Your account is pending approval.' }, { status: 403 }))
+    return withSessionCookies(NextResponse.redirect(new URL('/pending-approval', request.url)))
+  }
   if (user && request.nextUrl.pathname === '/login') return withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url)))
   return response
 }

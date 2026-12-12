@@ -24,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (!paystackConfigured()) return NextResponse.json({ error: 'Payments are not available right now. Please try again shortly.' }, { status: 503 })
 
   if (state === 'ready') {
-    if (password.length < 8) return NextResponse.json({ error: 'Choose a password with at least 8 characters.' }, { status: 400 })
+    if (password.length < 12) return NextResponse.json({ error: 'Choose a password with at least 12 characters.' }, { status: 400 })
     const { error: passwordError } = await service.auth.admin.updateUserById(invite.owner_user_id, { password })
     if (passwordError) return NextResponse.json({ error: passwordError.message || 'Unable to set your password.' }, { status: 400 })
     const now = new Date().toISOString()

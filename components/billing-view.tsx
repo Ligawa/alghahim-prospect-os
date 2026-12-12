@@ -5,7 +5,7 @@ import useSWR from 'swr'
 import { AlertTriangle, Check, CreditCard, Download, ExternalLink, Loader2, Receipt, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-type PriceDue = { amount: number; baseAmount: number; discountPercent: number }
+type PriceDue = { amount: number; baseAmount: number; discountPercent: number; seats?: number; perSeatAmount?: number }
 type Plan = { key: string; name: string; monthlyPrice: number; tagline: string; features: string[]; priceDue?: PriceDue; limits?: { seats: number; workspaces: number; contacts: number | null; sequences: number | null; monthlySms: number; searchesPerDay: number; sequenceSendsPerMonth: number } }
 type Subscription = {
   plan: string; status: string; state?: string; readOnly?: boolean; currentPeriodEnd: string | null
@@ -20,7 +20,7 @@ type BillingData = {
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
   webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean
   adminTestPayment?: { available: boolean; amount?: number; plan?: string; days?: number }
-  plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
+  seats?: number; plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
   billingConfig?: { pilotDays: number; graceDays: number; softWarnPercent: number; founding: { discountPercent: number; discountMonths: number; priceLockMonths: number; slotsLeft: number; eligible: boolean } }
   pilot?: { available: boolean; days: number }
   renewal?: { due: boolean; daysUntilRenewal: number | null; plan: string | null; amount: number | null; periodEnd: string | null }
@@ -290,7 +290,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         <h2 className="mt-2 text-3xl font-semibold text-balance">Plans and payments</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
           {payHeroEnabled
-            ? 'Plans are billed monthly per workspace in Kenyan shillings. Pay by M-Pesa: we send a prompt to your phone and you approve every payment with your PIN. We never charge you silently.'
+            ? 'Plans are billed per seat (per team member) every 30 days in Kenyan shillings. Pay by M-Pesa: we send a prompt to your phone and you approve every payment with your PIN. We never charge you silently.'
             : 'Subscriptions are billed monthly in Kenyan shillings through Paystack. You can pay by card or M-Pesa at checkout.'}
         </p>
       </div>
@@ -443,7 +443,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                 <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
               </div>
               <div>
-                <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney((due?.amount ?? plan.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</span><span className="text-sm text-muted-foreground">/ workspace / {billingPeriod === 'annual' ? 'year' : '30 days'}</span></p>
+                <p className="flex items-baseline gap-1"><span className="text-3xl font-semibold">{formatMoney((due?.amount ?? plan.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</span><span className="text-sm text-muted-foreground">/ {due?.seats ?? data.seats ?? 1} seat{(due?.seats ?? data.seats ?? 1) === 1 ? '' : 's'} / {billingPeriod === 'annual' ? 'year' : '30 days'}</span></p>
                 {due && due.discountPercent > 0 && (
                   <p className="mt-1 text-sm text-primary">Founding offer: {due.discountPercent}% off (normally {formatMoney(due.baseAmount * (billingPeriod === 'annual' ? 10 : 1), data.currency)}{billingPeriod === 'annual' ? ' per year' : ''}){billingPeriod === 'annual' ? ' on your first annual payment' : ` for your first ${data.billingConfig?.founding.discountMonths ?? 3} months`}, price locked for {data.billingConfig?.founding.priceLockMonths ?? 12} months.</p>
                 )}
@@ -477,7 +477,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         <section ref={confirmRef} aria-labelledby="mpesa-confirm" className="rounded-2xl border border-primary/30 bg-card p-6">
           <h3 id="mpesa-confirm" className="flex items-center gap-2 text-lg font-semibold"><Smartphone className="size-5 text-primary" />Confirm M-Pesa payment</h3>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {selected.name} plan — <strong className="text-foreground">{formatMoney((selected.priceDue?.amount ?? selected.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</strong> for {billingPeriod === 'annual' ? 'one year (365 days)' : '30 days'}.
+            {selected.name} plan — <strong className="text-foreground">{formatMoney((selected.priceDue?.amount ?? selected.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}</strong> for {selected.priceDue?.seats ?? data.seats ?? 1} seat{(selected.priceDue?.seats ?? data.seats ?? 1) === 1 ? '' : 's'} ({formatMoney(selected.priceDue?.perSeatAmount ?? selected.monthlyPrice, data.currency)} per team member) for {billingPeriod === 'annual' ? 'one year (365 days)' : '30 days'}.
             We will send a payment prompt to the number below. Enter your M-Pesa PIN on your phone to confirm. Nothing is charged until you approve.
           </p>
           <label className="mt-4 block max-w-sm text-sm font-medium">

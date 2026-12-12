@@ -19,8 +19,8 @@ export async function POST(request: Request) {
   const company = String(body.company ?? '').trim()
   const phone = String(body.phone ?? '').trim()
   const planKey = body.plan
-  if (!name || !company || !email || password.length < 8 || !phone || !isPlanKey(planKey)) {
-    return NextResponse.json({ error: 'Complete all signup fields and choose a plan.' }, { status: 400 })
+  if (!name || !company || !email || password.length < 12 || !phone || !isPlanKey(planKey)) {
+    return NextResponse.json({ error: 'Complete all signup fields, choose a plan, and use a password of at least 12 characters.' }, { status: 400 })
   }
   // Security PR-A: abuse guard before any account is created.
   if (looksAutomated(body)) return NextResponse.json({ error: 'Could not create your account. Please try again.' }, { status: 400 })

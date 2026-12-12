@@ -142,7 +142,7 @@ const faqs = [
   },
   {
     q: 'What happens after the pilot?',
-    a: 'Choose Starter, Growth or Professional in Settings > Billing, or stop. Paid plans run in 30-day cycles per workspace, with a 2-day grace period after the due date before access is suspended.',
+    a: 'Choose Starter, Growth or Professional in Settings > Billing, or stop. Paid plans run in 30-day cycles per seat (per team member), with a 2-day grace period after the due date before access is suspended.',
   },
 ]
 
@@ -201,7 +201,7 @@ export function LandingPage() {
               </ul>
               <p className="mt-8 border-l-2 border-primary pl-4 text-sm leading-relaxed text-muted-foreground">
                 Plans from{' '}
-                <strong className="font-semibold text-foreground">{formatPrice(starterFounding.amount)} / 30 days</strong>{' '}
+                <strong className="font-semibold text-foreground">{formatPrice(starterFounding.amount)} / seat / 30 days</strong>{' '}
                 on the founding offer ({formatPrice(starter.monthlyPrice)} normally).{' '}
                 <Link href="/pricing" className="font-semibold text-primary hover:underline">
                   Compare plans
@@ -456,7 +456,7 @@ export function LandingPage() {
                 Start free. Then pay a fair local price by M-Pesa.
               </h2>
               <p className="mt-4 leading-relaxed text-muted-foreground">
-                Every workspace starts with a free {BILLING_CONFIG.pilotDays / 7}-week pilot. Paid plans are per workspace for 30 days. Founding workspaces get {BILLING_CONFIG.founding.discountPercent}% off the first {BILLING_CONFIG.founding.discountMonths} months, with the price locked for {BILLING_CONFIG.founding.priceLockMonths} months.
+                Every workspace starts with a free {BILLING_CONFIG.pilotDays / 7}-week pilot. Paid plans are per seat (per team member) for 30 days. Founding workspaces get {BILLING_CONFIG.founding.discountPercent}% off the first {BILLING_CONFIG.founding.discountMonths} months, with the price locked for {BILLING_CONFIG.founding.priceLockMonths} months.
               </p>
             </div>
             <div className="mt-12">

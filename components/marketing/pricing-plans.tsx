@@ -47,7 +47,7 @@ export function PricingPlans() {
                 {formatPrice(plan.monthlyPrice)}
               </span>
               <span className={`text-sm ${highlighted ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-                / 30 days
+                / seat / 30 days
               </span>
             </p>
             <p className={`mt-1 text-xs font-medium ${highlighted ? 'text-accent' : 'text-primary'}`}>
@@ -55,7 +55,7 @@ export function PricingPlans() {
               {BILLING_CONFIG.founding.discountMonths} months, price locked {BILLING_CONFIG.founding.priceLockMonths} months.
             </p>
             <p className={`mt-2 text-xs ${highlighted ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-              Annual founding price {formatPrice(annualFounding.amount)} for {BILLING_CONFIG.annualDays} days.
+              Annual founding price per seat {formatPrice(annualFounding.amount)} for {BILLING_CONFIG.annualDays} days.
             </p>
             <ul className="mt-6 flex flex-1 flex-col gap-3 text-sm">
               {plan.features.map((feature) => (

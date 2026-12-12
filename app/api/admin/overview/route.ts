@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   const ownerName = String(body.ownerName ?? '').trim()
   const ownerEmail = String(body.ownerEmail ?? '').trim().toLowerCase()
   const ownerPassword = String(body.ownerPassword ?? '')
-  if (!name || !companyName || !ownerName || !ownerEmail || ownerPassword.length < 8) return NextResponse.json({ error: 'Workspace, company, owner name, owner email, and an 8-character password are required.' }, { status: 400 })
+  if (!name || !companyName || !ownerName || !ownerEmail || ownerPassword.length < 12) return NextResponse.json({ error: 'Workspace, company, owner name, owner email, and a 12-character password are required.' }, { status: 400 })
   const service = createServiceClient()
   const { data: owner, error: ownerError } = await service.auth.admin.createUser({ email: ownerEmail, password: ownerPassword, email_confirm: true, user_metadata: { full_name: ownerName } })
   if (ownerError || !owner.user) return NextResponse.json({ error: ownerError?.message ?? 'Unable to create workspace owner.' }, { status: 500 })

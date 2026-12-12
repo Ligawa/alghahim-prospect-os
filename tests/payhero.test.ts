@@ -30,10 +30,10 @@ describe('plan config', () => {
   })
 
   it('applies the founding discount for three payments only', () => {
-    expect(planPriceFor('starter', { founding: true, foundingPaymentsMade: 0 })).toEqual({ amount: 1199, baseAmount: 1499, discountPercent: 20 })
+    expect(planPriceFor('starter', { founding: true, foundingPaymentsMade: 0 })).toEqual({ amount: 1199, baseAmount: 1499, discountPercent: 20, seats: 1, perSeatAmount: 1199 })
     expect(planPriceFor('growth', { founding: true, foundingPaymentsMade: 2 }).amount).toBe(2399)
     expect(planPriceFor('growth', { founding: true, foundingPaymentsMade: 3 }).amount).toBe(2999)
-    expect(planPriceFor('professional', {})).toEqual({ amount: 5999, baseAmount: 5999, discountPercent: 0 })
+    expect(planPriceFor('professional', {})).toEqual({ amount: 5999, baseAmount: 5999, discountPercent: 0, seats: 1, perSeatAmount: 5999 })
   })
 })
 

@@ -38,7 +38,7 @@ async function onboardBusiness(adminId: string, body: Record<string, unknown>, l
   if (useLink && !isPlanKey(plan)) return NextResponse.json({ error: 'A subscription link needs a paid plan. Choose Starter, Growth or Professional.' }, { status: 400 })
 
   const providedPassword = useLink ? '' : String(body.password ?? '')
-  if (providedPassword && providedPassword.length < 8) return NextResponse.json({ error: 'A custom password needs at least 8 characters.' }, { status: 400 })
+  if (providedPassword && providedPassword.length < 12) return NextResponse.json({ error: 'A custom password needs at least 12 characters.' }, { status: 400 })
   const password = providedPassword || generateTemporaryPassword()
 
   const listing = body.listInDirectory === true ? (body.listing as Record<string, unknown> | undefined) ?? {} : null
@@ -159,7 +159,7 @@ async function onboardUser(adminId: string, body: Record<string, unknown>, login
   if (!MEMBER_ROLES.includes(role)) return NextResponse.json({ error: 'Choose a valid workspace role.' }, { status: 400 })
 
   const providedPassword = String(body.password ?? '')
-  if (providedPassword && providedPassword.length < 8) return NextResponse.json({ error: 'A custom password needs at least 8 characters.' }, { status: 400 })
+  if (providedPassword && providedPassword.length < 12) return NextResponse.json({ error: 'A custom password needs at least 12 characters.' }, { status: 400 })
   const password = providedPassword || generateTemporaryPassword()
 
   const service = createServiceClient()

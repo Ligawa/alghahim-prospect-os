@@ -36,7 +36,7 @@ function escapeHtml(value: string) {
 export function receiptRows(data: ReceiptData): [string, string][] {
   return [
     ['Workspace', data.workspaceName],
-    ['Plan', `${data.planName} (per workspace)`],
+    ['Plan', `${data.planName} (per seat)`],
     ...(data.baseAmountKes && data.discountPercent
       ? [['List price', `KES ${data.baseAmountKes.toLocaleString('en-KE')}`] as [string, string],
          ['Founding offer', `${data.discountPercent}% off applied`] as [string, string]]
@@ -98,7 +98,7 @@ button,a.btn{background:${ORANGE};color:#fff;border:0;border-radius:10px;padding
 export function receiptEmailHtml(data: ReceiptData) {
   const rows = receiptRows(data)
   const glance: [string, string][] = [
-    ['Plan', `${data.planName} (per workspace)`],
+    ['Plan', `${data.planName} (per seat)`],
     ['Amount paid', `KES ${data.amountKes.toLocaleString('en-KE')}`],
     ...(data.mpesaReceipt ? [['M-Pesa receipt', data.mpesaReceipt] as [string, string]] : []),
     ['Paid on', data.paidOn],

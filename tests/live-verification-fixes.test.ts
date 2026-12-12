@@ -27,8 +27,8 @@ describe('live verification fixes 11 Dec 2026', () => {
   })
 
   it('annual founding price matches the displayed figure', () => {
-    expect(planPriceFor('starter', { founding: true, period: 'annual' })).toEqual({ amount: 11990, baseAmount: 14990, discountPercent: 20 })
-    expect(planPriceFor('starter', { founding: true })).toEqual({ amount: 1199, baseAmount: 1499, discountPercent: 20 })
+    expect(planPriceFor('starter', { founding: true, period: 'annual' })).toEqual({ amount: 11990, baseAmount: 14990, discountPercent: 20, seats: 1, perSeatAmount: 1199 })
+    expect(planPriceFor('starter', { founding: true })).toEqual({ amount: 1199, baseAmount: 1499, discountPercent: 20, seats: 1, perSeatAmount: 1199 })
     expect(planPriceFor('growth', { founding: true, period: 'annual' }).amount).toBe(23990)
   })
 
