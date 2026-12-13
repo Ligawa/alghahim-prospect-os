@@ -475,7 +475,8 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             </div>
             <div className="flex items-center gap-2 sm:gap-3">
               <Button onClick={generateBriefing} disabled={busy} variant="outline" size="sm" className="hidden min-[420px]:inline-flex">{busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />} Daily briefing</Button>
-              <LanguageSelector /><ThemeToggle />
+              <LanguageSelector />
+              <ThemeToggle />
               <div className="relative" ref={profileMenuRef}>
                 <button type="button" onClick={() => setProfileMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={profileMenuOpen} aria-label="Account menu" className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left hover:bg-muted">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" aria-hidden="true">{account ? profileInitials(account.displayName, account.email) : <CircleUserRound className="size-5" />}</span>
