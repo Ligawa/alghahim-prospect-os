@@ -70,12 +70,13 @@ const TASK_LABELS: Record<string, string> = {
  * counts capped at 100 tasks / 50 drafts, mislabelled with the
  * selected range (12 Dec 2026).
  */
-export function ReportsView({ workspaceId, loading = false }: {
+export function ReportsView({ workspaceId, loading = false, currencyCode = 'KES' }: {
   data: LegacyReports | null
   contacts: Contact[]
   outcomes: Deal[]
   workspaceId: string | null
   loading?: boolean
+  currencyCode?: string
 }) {
   const [range, setRange] = useState<7 | 30 | 90>(30)
   // Keyed by range: a previous range's figures must never render under
@@ -129,7 +130,7 @@ export function ReportsView({ workspaceId, loading = false }: {
 
   return (
     <div className="flex flex-col gap-6">
-      <OverviewDashboard workspaceId={workspaceId} />
+      <OverviewDashboard workspaceId={workspaceId} currencyCode={currencyCode} />
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Reports</p>

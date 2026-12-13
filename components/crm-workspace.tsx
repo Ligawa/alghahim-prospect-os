@@ -5,6 +5,7 @@ import { Building2, CalendarClock, Check, CircleDollarSign, LayoutGrid, List, Pl
 import { Button } from '@/components/ui/button'
 import { CopyEmail } from '@/components/copy-email'
 import type { LeadScoreBreakdown } from '@/lib/lead-score'
+import { formatMoney } from '@/lib/currency'
 
 /** The lead-score breakdown, as returned by /api/lead-scores: every part, earned or not, so the number is never unexplained. */
 function ScoreBreakdown({ breakdown }: { breakdown: LeadScoreBreakdown }) {
@@ -55,9 +56,7 @@ const stages: Stage[] = [
 
 type RecordRow = { contact: Contact; deal: Deal | null }
 
-function currency(value: number) {
-  return new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(value)
-}
+
 
 function initials(name: string) {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase()
@@ -78,6 +77,7 @@ export function CrmWorkspace({
   view = 'pipeline',
   initialLayout = 'board',
   loading = false,
+  currencyCode = 'KES',
 }: {
   workspaceId: string
   contacts: Contact[]
@@ -90,7 +90,10 @@ export function CrmWorkspace({
   view?: 'companies' | 'pipeline'
   initialLayout?: 'board' | 'table'
   loading?: boolean
+  /** Workspace display currency; values are not FX-converted. */
+  currencyCode?: string
 }) {
+  const currency = (value: number) => formatMoney(value, currencyCode)
   const [query, setQuery] = useState('')
   const [stageFilter, setStageFilter] = useState('all')
   const [layout, setLayout] = useState<'board' | 'table'>(initialLayout)
@@ -148,7 +151,7 @@ export function CrmWorkspace({
     const current = record.deal
     const updated = {
       stage: patch.stage ?? current?.stage ?? 'new',
-      // A null value means "no value set" — it is preserved, never KES 0.
+      // A null value means "no value set" — it is preserved, never 0 in the workspace currency.
       dealValue: patch.deal_value ?? current?.deal_value ?? null,
       probability: patch.probability ?? current?.probability ?? null,
       nextAction: patch.next_action === undefined ? current?.next_action ?? null : patch.next_action,

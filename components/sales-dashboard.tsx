@@ -5,6 +5,7 @@ import { Activity, ArrowUpRight, BadgeCheck, Building2, CheckCircle2, CircleDoll
 import { Button } from '@/components/ui/button'
 import { activityByDay } from '@/lib/activity-events'
 import { DASHBOARD_STAGES, summarizeDashboardWidgets } from '@/lib/dashboard-widgets'
+import { formatMoney } from '@/lib/currency'
 
 type Lead = {
   id: string
@@ -48,7 +49,7 @@ type Task = {
 }
 
 type DashboardData = {
-  workspace?: { id: string } | null
+  workspace?: { id: string; currency?: string } | null
   leads: Lead[]
   savedLeads: SavedLead[]
   outcomes: Deal[]
@@ -71,12 +72,8 @@ type Stage = { id: string; label: string; color: string }
 
 const stages: Stage[] = [...DASHBOARD_STAGES]
 
-function money(value: number) {
-  return new Intl.NumberFormat('en-KE', {
-    style: 'currency',
-    currency: 'KES',
-    maximumFractionDigits: 0,
-  }).format(value)
+function money(value: number, currencyCode?: string) {
+  return formatMoney(value, currencyCode)
 }
 
 function stageFor(id: string) {
@@ -104,7 +101,8 @@ function MetricCard({ title, value, caption, icon: Icon, tone }: { title: string
   </article>
 }
 
-export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = true, loading = false }: { data: DashboardData | null; onNavigate: (view: 'CRM' | 'Prospects' | 'Tasks' | 'Team' | 'Reports') => void; onOpenProspect: (leadId: string) => void; crmEnabled?: boolean; loading?: boolean }) {
+export function SalesDashboard({ data, onNavigate, onOpenProspect, crmEnabled = true, loading = false, currencyCode }: { data: DashboardData | null; onNavigate: (view: 'CRM' | 'Prospects' | 'Tasks' | 'Team' | 'Reports') => void; onOpenProspect: (leadId: string) => void; crmEnabled?: boolean; loading?: boolean; currencyCode?: string }) {
+  const money = (value: number) => formatMoney(value, currencyCode ?? data?.workspace?.currency)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
   const [searchResults, setSearchResults] = useState<Lead[] | null>(null)

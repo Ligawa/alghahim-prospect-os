@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { CalendarClock, Inbox, MailCheck, Target, TrendingUp, Users } from 'lucide-react'
+import { formatMoney } from '@/lib/currency'
 
 type Overview = {
   savedProspects: number
@@ -19,14 +20,15 @@ type Overview = {
 }
 
 const STAGES = ['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost']
-const money = (value: number) => `KES ${Math.round(value).toLocaleString()}`
+
 
 /**
  * The one fixed Overview dashboard (§3.6 — no builder). Numbers come
  * from /api/analytics/overview, built with the board/Reports/forecast
  * math over the same saved prospects, so the views agree.
  */
-export function OverviewDashboard({ workspaceId }: { workspaceId: string | null }) {
+export function OverviewDashboard({ workspaceId, currencyCode = 'KES' }: { workspaceId: string | null; currencyCode?: string }) {
+  const money = (value: number) => formatMoney(value, currencyCode)
   const [overview, setOverview] = useState<Overview | null>(null)
   const [error, setError] = useState('')
 
