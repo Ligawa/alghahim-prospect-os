@@ -66,7 +66,7 @@ function VerificationTag({ verification }: { verification: BusinessContact['veri
     : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Needs verification</span>
 }
 
-export function ProspectDetailPage({ prospectId, returnView: returnViewProp, returnNonce, workspaceId, crmEnabled }: { prospectId: string; returnView: string; returnNonce?: string; workspaceId: string; crmEnabled: boolean }) {
+export function ProspectDetailPage({ prospectId, returnView: returnViewProp, returnNonce, workspaceId, crmEnabled, currencyCode = 'KES' }: { prospectId: string; returnView: string; returnNonce?: string; workspaceId: string; crmEnabled: boolean; currencyCode?: string }) {
   const router = useRouter()
   const returnView = normalizeReturnView(returnViewProp)
   // Back to where the user actually was (Wilson, 11 Dec 2026): real
@@ -408,7 +408,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
             </div>
             {!data.saved ? <p className="rounded-xl border border-dashed border-orange-200 bg-white/70 p-4 text-sm text-muted-foreground dark:border-orange-900 dark:bg-card/60">Add this prospect to the CRM to manage its stage, value, and follow-up.</p> : <div className="space-y-3">
               <label className={labelClass}>Deal stage<select className={fieldClass} value={deal.stage} onChange={(event) => setDeal({ ...deal, stage: event.target.value })}>{stages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-              <label className={labelClass}>Deal value (KES) — leave blank if not set<input type="number" min="0" step="1" className={fieldClass} value={deal.value} onChange={(event) => setDeal({ ...deal, value: event.target.value })} /></label>
+              <label className={labelClass}>Deal value ({currencyCode}) — leave blank if not set<input type="number" min="0" step="1" className={fieldClass} value={deal.value} onChange={(event) => setDeal({ ...deal, value: event.target.value })} /></label>
               <label className={labelClass}>Win probability (%) — leave blank to use the stage default<input type="number" min="0" max="100" step="1" className={fieldClass} value={deal.probability} onChange={(event) => setDeal({ ...deal, probability: event.target.value })} /></label>
               <label className={labelClass}>Next action<input className={fieldClass} maxLength={500} placeholder="Call, send proposal…" value={deal.nextAction} onChange={(event) => setDeal({ ...deal, nextAction: event.target.value })} /></label>
               <label className={labelClass}>Due date<input type="datetime-local" className={fieldClass} value={deal.dueAt} onChange={(event) => setDeal({ ...deal, dueAt: event.target.value })} /></label>

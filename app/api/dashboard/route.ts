@@ -37,7 +37,11 @@ export async function GET() {
     // missing column has nothing to do with the CRM foundation migration.
     // The workspace list route selects the same columns minus `industry`
     // and works. `industry` is not read anywhere in the UI.
-    const { data: workspace, error: workspaceError } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled').eq('id', workspaceId).maybeSingle()
+    let { data: workspace, error: workspaceError } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled, currency').eq('id', workspaceId).maybeSingle()
+    if (workspaceError && (workspaceError.code === '42703' || workspaceError.code === 'PGRST204')) {
+      // Pre-migration (202612130001) fallback: currency defaults KES in UI.
+      ;({ data: workspace, error: workspaceError } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled').eq('id', workspaceId).maybeSingle() as { data: typeof workspace; error: typeof workspaceError })
+    }
     if (workspaceError) {
       console.error('[dashboard] workspace settings lookup failed', workspaceError)
       const schemaMissing = workspaceError.code === '42703' || workspaceError.code === 'PGRST204'

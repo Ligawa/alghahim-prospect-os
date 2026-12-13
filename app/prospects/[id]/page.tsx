@@ -26,13 +26,20 @@ export default async function ProspectPage({
     : memberships?.[0]?.workspace_id
   if (!workspaceId) redirect('/')
 
-  const { data: workspace, error: workspaceError } = await supabase
+  let { data: workspace, error: workspaceError } = await supabase
     .from('workspaces')
-    .select('crm_enabled')
+    .select('crm_enabled, currency')
     .eq('id', workspaceId)
     .maybeSingle()
+  if (workspaceError && (workspaceError.code === '42703' || workspaceError.code === 'PGRST204')) {
+    ;({ data: workspace, error: workspaceError } = await supabase
+      .from('workspaces')
+      .select('crm_enabled')
+      .eq('id', workspaceId)
+      .maybeSingle() as { data: typeof workspace; error: typeof workspaceError })
+  }
   if (workspaceError) throw workspaceError
 
   const returnView = normalizeReturnView(search.from)
-  return <ProspectDetailPage prospectId={id} returnView={returnView} returnNonce={search.ret} workspaceId={workspaceId} crmEnabled={workspace?.crm_enabled !== false} />
+  return <ProspectDetailPage prospectId={id} returnView={returnView} returnNonce={search.ret} workspaceId={workspaceId} crmEnabled={workspace?.crm_enabled !== false} currencyCode={(workspace as { currency?: string } | null)?.currency ?? 'KES'} />
 }

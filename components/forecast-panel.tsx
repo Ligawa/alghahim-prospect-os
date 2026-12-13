@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { formatMoney } from '@/lib/currency'
 
 type StageForecast = { stage: string; count: number; totalValue: number; weightedValue: number }
 type Forecast = {
@@ -15,17 +16,18 @@ type Forecast = {
 
 const STAGE_LABELS: Record<string, string> = { new: 'New', contacted: 'Contacted', qualified: 'Qualified', proposal: 'Proposal', negotiation: 'Negotiation', won: 'Won', lost: 'Lost' }
 
-function formatKes(value: number | null): string {
+function formatValue(value: number | null, currencyCode: string): string {
   if (value === null) return 'No value set'
-  return new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(value)
+  return formatMoney(value, currencyCode)
 }
 
 /**
  * Forecast (plan §3.2): weighted pipeline by stage, expected closes this
  * month, won vs lost this quarter. Forecasts are labelled as forecasts,
- * not revenue. Deals with no value entered show "No value set", never KES 0.
+ * not revenue. Deals with no value entered show "No value set", never 0.
  */
-export function ForecastPanel({ workspaceId }: { workspaceId: string | null }) {
+export function ForecastPanel({ workspaceId, currencyCode = 'KES' }: { workspaceId: string | null; currencyCode?: string }) {
+  const formatKes = (value: number | null) => formatValue(value, currencyCode)
   const [forecast, setForecast] = useState<Forecast | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -61,7 +63,7 @@ export function ForecastPanel({ workspaceId }: { workspaceId: string | null }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
       <h3 className="font-semibold">Forecast</h3>
-      <p className="mt-1 text-xs text-muted-foreground">A forecast, not revenue. Expected close uses each deal&apos;s next-action date. Deals with no value entered show &ldquo;No value set&rdquo;, never KES 0.</p>
+      <p className="mt-1 text-xs text-muted-foreground">A forecast, not revenue. Expected close uses each deal&apos;s next-action date. Deals with no value entered show &ldquo;No value set&rdquo;, never 0.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Open pipeline</p><p className="mt-1 text-lg font-semibold">{forecast.openPipelineValue > 0 ? formatKes(forecast.openPipelineValue) : 'No value set'}</p></div>
         <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Weighted pipeline</p><p className="mt-1 text-lg font-semibold">{forecast.weightedPipelineValue > 0 ? formatKes(forecast.weightedPipelineValue) : 'No value set'}</p></div>
