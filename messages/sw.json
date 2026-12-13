@@ -1,0 +1,77 @@
+{
+  "common": {
+    "appName": "Prospect OS",
+    "home": "Nyumbani ya Prospect OS",
+    "settings": "Mipangilio",
+    "language": "Lugha",
+    "reviewBadge": "Tafsiri inakaguliwa",
+    "save": "Hifadhi",
+    "cancel": "Ghairi",
+    "search": "Tafuta",
+    "loading": "Inapakia…",
+    "back": "Rudi",
+    "close": "Funga",
+    "openNavigation": "Fungua urambazaji",
+    "closeNavigation": "Funga urambazaji",
+    "mainNavigation": "Kuu"
+  },
+  "nav": {
+    "sell": "Uza",
+    "understand": "Elewa",
+    "grow": "Kua",
+    "manage": "Simamia",
+    "engage": "Shirikisha",
+    "crm": "CRM",
+    "overview": "Muhtasari",
+    "prospects": "Watarajiwa",
+    "lists": "Orodha",
+    "outreach": "Ufikiaji",
+    "contacts": "Anwani",
+    "companies": "Makampuni",
+    "pipeline": "Mchakato wa mauzo",
+    "briefings": "Mikutano mifupi",
+    "reporting": "Ripoti na uchanganuzi",
+    "marketing": "Masoko",
+    "support": "Usaidizi",
+    "automations": "Otomatiki",
+    "meetings": "Mikutano",
+    "forms": "Fomu",
+    "tasks": "Kazi na shughuli",
+    "calendar": "Kalenda",
+    "emailIntegration": "Muunganiko wa barua pepe",
+    "documents": "Hati",
+    "team": "Timu",
+    "sequences": "Mfululizo",
+    "taskQueue": "Foleni ya kazi",
+    "triage": "Upangaji",
+    "liveChat": "Mazungumzo ya moja kwa moja",
+    "dataHygiene": "Usafi wa data",
+    "backToProspecting": "Rudi kwenye utafutaji wateja"
+  },
+  "auth": {
+    "signIn": "Ingia",
+    "signUp": "Jisajili",
+    "signOut": "Toka",
+    "email": "Barua pepe",
+    "password": "Nenosiri"
+  },
+  "dashboard": {
+    "welcome": "Karibu",
+    "pipelineValue": "Thamani ya mchakato",
+    "openTasks": "Kazi zilizo wazi"
+  },
+  "settings": {
+    "workspace": "Nafasi ya kazi",
+    "account": "Akaunti",
+    "billing": "Malipo",
+    "languageHelp": "Chagua lugha ya kifaa hiki. Malipo hubaki kwa shilingi za Kenya."
+  },
+  "errors": {
+    "generic": "Hitilafu imetokea. Tafadhali jaribu tena."
+  },
+  "_meta": {
+    "locale": "sw",
+    "reviewStatus": "draft-needs-native-review",
+    "source": "open-source dictionaries in-repo; no paid provider"
+  }
+}

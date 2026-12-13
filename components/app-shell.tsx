@@ -11,6 +11,9 @@ import {
 import { CrmSidebar, type CrmView } from '@/components/crm-sidebar'
 import { SidebarBrand } from '@/components/sidebar-brand'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { LanguageSelector } from '@/components/language-selector'
+import { useTranslations } from 'next-intl'
+import { NAV_MESSAGE_KEYS } from '@/lib/i18n'
 import { isCrmReturnView, normalizeReturnView, returnHrefForView } from '@/lib/shell-navigation'
 
 type NavItem = { label: string; icon: typeof Target }
@@ -61,6 +64,9 @@ export function AppShell({
   children: ReactNode
 }) {
   const router = useRouter()
+  const tNav = useTranslations('nav')
+  const tCommon = useTranslations('common')
+  const navLabel = (label: string) => (NAV_MESSAGE_KEYS[label] ? tNav(NAV_MESSAGE_KEYS[label] as never) : label)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [accountId, setAccountId] = useState<string | null>(null)
   useEffect(() => {
@@ -91,8 +97,8 @@ export function AppShell({
       <div className="flex min-h-screen">
         <aside className={`fixed inset-y-0 left-0 z-20 flex h-screen max-h-screen w-64 flex-col overflow-hidden border-r border-border bg-card transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <div className="flex items-center justify-between border-b border-border px-5 py-5">
-            <Link href="/" aria-label="Prospect OS home"><SidebarBrand accountId={accountId} /></Link>
-            <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X className="size-4" /></button>
+            <Link href="/" aria-label={tCommon('home')}><SidebarBrand accountId={accountId} /></Link>
+            <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(false)} aria-label={tCommon('closeNavigation')}><X className="size-4" /></button>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col p-3">
@@ -103,10 +109,10 @@ export function AppShell({
                 onBackToProspecting={() => go('Prospects')}
               />
             ) : (
-              <nav className="min-h-0 flex-1 overflow-y-auto" aria-label="Main">
+              <nav className="min-h-0 flex-1 overflow-y-auto" aria-label={tCommon('mainNavigation')}>
                 {navGroups.map((group) => (
                   <section key={group.title} className="mb-4">
-                    <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{group.title}</p>
+                    <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{navLabel(group.title)}</p>
                     <div className="flex flex-col gap-0.5">
                       {group.items.map(({ label, icon: Icon }) => {
                         const isActive = active === label
@@ -119,7 +125,7 @@ export function AppShell({
                             className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${isActive ? 'bg-primary/10 font-semibold text-primary shadow-sm ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                           >
                             <span className={`flex size-8 items-center justify-center rounded-lg ${isActive ? 'bg-primary text-primary-foreground' : 'bg-muted/70 group-hover:bg-background'}`}><Icon className="size-4" /></span>
-                            <span className="flex-1">{label}</span>
+                            <span className="flex-1">{navLabel(label)}</span>
                             <ChevronRight className={`size-3.5 transition-transform ${isActive ? 'translate-x-0.5' : 'opacity-0 group-hover:opacity-60'}`} />
                           </Link>
                         )
@@ -131,23 +137,23 @@ export function AppShell({
             )}
             <div className="mt-3 border-t border-border pt-3">
               <Link href="/?view=Settings" onClick={() => setMobileOpen(false)} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
-                <Settings className="size-4" />Settings
+                <Settings className="size-4" />{tCommon('settings')}
               </Link>
             </div>
           </div>
         </aside>
 
-        {mobileOpen && <button className="fixed inset-0 z-10 bg-foreground/20 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation overlay" />}
+        {mobileOpen && <button className="fixed inset-0 z-10 bg-foreground/20 lg:hidden" onClick={() => setMobileOpen(false)} aria-label={tCommon('closeNavigation')} />}
         <section className="min-w-0 flex-1">
           <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-border bg-background/95 px-5 py-3 backdrop-blur lg:px-8">
             <div className="flex items-center gap-3">
-              <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="size-5" /></button>
+              <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(true)} aria-label={tCommon('openNavigation')}><Menu className="size-5" /></button>
               <div>
                 <p className="text-xs text-muted-foreground">Prospect OS</p>
                 <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
               </div>
             </div>
-            <ThemeToggle />
+            <div className="flex items-center gap-3"><LanguageSelector /><ThemeToggle /></div>
           </header>
           {children}
         </section>

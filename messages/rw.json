@@ -1,0 +1,77 @@
+{
+  "common": {
+    "appName": "Prospect OS",
+    "home": "Ahabanza Prospect OS",
+    "settings": "Igenamiterere",
+    "language": "Ururimi",
+    "reviewBadge": "Ubusemuzi burimo gusuzumwa",
+    "save": "Bika",
+    "cancel": "Hagarika",
+    "search": "Shakisha",
+    "loading": "Birimo gupakira…",
+    "back": "Subira inyuma",
+    "close": "Funga",
+    "openNavigation": "Fungura ubuyobozi",
+    "closeNavigation": "Funga ubuyobozi",
+    "mainNavigation": "Nyamukuru"
+  },
+  "nav": {
+    "sell": "Gurisha",
+    "understand": "Sobanukirwa",
+    "grow": "Kura",
+    "manage": "Cunga",
+    "engage": "Gira uruhare",
+    "crm": "CRM",
+    "overview": "Incamake",
+    "prospects": "Abakiriya bashobora",
+    "lists": "Urutonde",
+    "outreach": "Kugera ku bakiriya",
+    "contacts": "Abantu bo kuvugana",
+    "companies": "Ibigo",
+    "pipeline": "Urugendo rw'igurisha",
+    "briefings": "Inama ngufi",
+    "reporting": "Raporo n'isesengura",
+    "marketing": "Kwamamaza",
+    "support": "Ubufasha",
+    "automations": "Kwihuta",
+    "meetings": "Inama",
+    "forms": "Impapuro",
+    "tasks": "Imirimo n'ibikorwa",
+    "calendar": "Kalendari",
+    "emailIntegration": "Guhuza imeyili",
+    "documents": "Inyandiko",
+    "team": "Ikipe",
+    "sequences": "Urutonde rw'ubutumwa",
+    "taskQueue": "Umurongo w'imirimo",
+    "triage": "Gutondeka",
+    "liveChat": "Ikiganiro cy'ako kanya",
+    "dataHygiene": "Isuku ry'amakuru",
+    "backToProspecting": "Subira ku gushaka abakiriya"
+  },
+  "auth": {
+    "signIn": "Injira",
+    "signUp": "Iyandikishe",
+    "signOut": "Sohoka",
+    "email": "Imeyili",
+    "password": "Ijambo ry'ibanga"
+  },
+  "dashboard": {
+    "welcome": "Murakaza neza",
+    "pipelineValue": "Agaciro k'urugendo",
+    "openTasks": "Imirimo ifunguye"
+  },
+  "settings": {
+    "workspace": "Ahantu h'akazi",
+    "account": "Konti",
+    "billing": "Kwishyura",
+    "languageHelp": "Hitamo ururimi rw'iki gikoresho. Kwishyura bikomeza mu mafaranga ya Kenya."
+  },
+  "errors": {
+    "generic": "Habaye ikosa. Ongera ugerageze."
+  },
+  "_meta": {
+    "locale": "rw",
+    "reviewStatus": "draft-needs-native-review",
+    "source": "open-source dictionaries in-repo; no paid provider"
+  }
+}

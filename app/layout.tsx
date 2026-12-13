@@ -5,6 +5,8 @@ import { AmplitudeAnalytics } from '@/components/amplitude-analytics'
 import { AuthTimeout } from '@/components/auth-timeout'
 import { VoiceSupport } from '@/components/voice-support'
 import { THEME_INIT_SCRIPT } from '@/lib/theme'
+import { NextIntlClientProvider } from 'next-intl'
+import { getLocale, getMessages } from 'next-intl/server'
 
 export const metadata: Metadata = {
   title: 'Alghahim Prospect OS | Sales CRM',
@@ -23,20 +25,20 @@ export const viewport: Viewport = {
   ],
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={await getLocale()} suppressHydrationWarning>
       <head>
         {/* Sets the .dark class before first paint: stored choice, else
             prefers-color-scheme. See lib/theme.ts. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="antialiased">
-        {children}
+        <NextIntlClientProvider messages={await getMessages()}>{children}</NextIntlClientProvider>
         <AuthTimeout />
         <VoiceSupport />
         {process.env.NODE_ENV === 'production' && <Analytics />}

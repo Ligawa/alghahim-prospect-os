@@ -1,0 +1,77 @@
+{
+  "common": {
+    "appName": "Prospect OS",
+    "home": "Accueil Prospect OS",
+    "settings": "Paramètres",
+    "language": "Langue",
+    "reviewBadge": "Traduction en cours de révision",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "search": "Rechercher",
+    "loading": "Chargement…",
+    "back": "Retour",
+    "close": "Fermer",
+    "openNavigation": "Ouvrir la navigation",
+    "closeNavigation": "Fermer la navigation",
+    "mainNavigation": "Principal"
+  },
+  "nav": {
+    "sell": "Vendre",
+    "understand": "Comprendre",
+    "grow": "Développer",
+    "manage": "Gérer",
+    "engage": "Engager",
+    "crm": "CRM",
+    "overview": "Aperçu",
+    "prospects": "Prospects",
+    "lists": "Listes",
+    "outreach": "Prospection",
+    "contacts": "Contacts",
+    "companies": "Entreprises",
+    "pipeline": "Pipeline",
+    "briefings": "Briefings",
+    "reporting": "Rapports et analyses",
+    "marketing": "Marketing",
+    "support": "Assistance",
+    "automations": "Automatisations",
+    "meetings": "Réunions",
+    "forms": "Formulaires",
+    "tasks": "Tâches et activités",
+    "calendar": "Calendrier",
+    "emailIntegration": "Intégration e-mail",
+    "documents": "Documents",
+    "team": "Équipe",
+    "sequences": "Séquences",
+    "taskQueue": "File de tâches",
+    "triage": "Triage",
+    "liveChat": "Chat en direct",
+    "dataHygiene": "Hygiène des données",
+    "backToProspecting": "Retour à la prospection"
+  },
+  "auth": {
+    "signIn": "Se connecter",
+    "signUp": "S'inscrire",
+    "signOut": "Se déconnecter",
+    "email": "E-mail",
+    "password": "Mot de passe"
+  },
+  "dashboard": {
+    "welcome": "Bienvenue",
+    "pipelineValue": "Valeur du pipeline",
+    "openTasks": "Tâches ouvertes"
+  },
+  "settings": {
+    "workspace": "Espace de travail",
+    "account": "Compte",
+    "billing": "Facturation",
+    "languageHelp": "Choisissez la langue de cet appareil. La facturation reste en shillings kényans."
+  },
+  "errors": {
+    "generic": "Une erreur s'est produite. Veuillez réessayer."
+  },
+  "_meta": {
+    "locale": "fr",
+    "reviewStatus": "draft-needs-native-review",
+    "source": "open-source dictionaries in-repo; no paid provider"
+  }
+}

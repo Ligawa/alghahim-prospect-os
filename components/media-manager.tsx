@@ -39,6 +39,9 @@ import { SavedSearches } from '@/components/saved-searches'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 import { CrmSidebar } from '@/components/crm-sidebar'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { LanguageSelector } from '@/components/language-selector'
+import { useTranslations } from 'next-intl'
+import { NAV_MESSAGE_KEYS } from '@/lib/i18n'
 import { SequencesWorkspace } from '@/components/sequences-workspace'
 import { TaskQueueWorkspace } from '@/components/task-queue-workspace'
 import { TriageWorkspace } from '@/components/triage-workspace'
@@ -389,6 +392,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     setMobileOpen(false)
   }
 
+  const tNav = useTranslations('nav')
+  const tCommon = useTranslations('common')
+  const navLabel = (label: string) => (NAV_MESSAGE_KEYS[label] ? tNav(NAV_MESSAGE_KEYS[label] as never) : label)
   const activeTitle = active === 'CRM' || active === 'Contacts & companies'
     ? 'Companies'
     : active === 'Pipeline' ? 'Deals / pipeline'
@@ -436,16 +442,16 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
         <aside className={`fixed inset-y-0 left-0 z-20 flex h-screen max-h-screen w-64 flex-col overflow-hidden border-r border-border bg-card transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <div className="flex items-center justify-between border-b border-border px-5 py-5">
             <SidebarBrand accountId={account?.userId} />
-            <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X className="size-4" /></button>
+            <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(false)} aria-label={tCommon('closeNavigation')}><X className="size-4" /></button>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col p-3">
             {inCrm ? <CrmSidebar active={active} onNavigate={(view) => switchView(view)} onBackToProspecting={() => switchView('Prospects')} /> : (
             <nav className="min-h-0 flex-1 overflow-y-auto">
               {navGroups.map((group) => <section key={group.title} className="mb-4">
-                <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{group.title}</p>
+                <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{navLabel(group.title)}</p>
                 <div className="flex flex-col gap-0.5">
-                  {group.items.map(({ label, icon: Icon }) => <SidebarItem key={label} label={label} icon={Icon} active={active === label || label === 'Companies' && (active === 'CRM' || active === 'Contacts & companies')} onClick={() => switchView(label)} badge={label === 'Prospects' ? data?.savedLeads.length : label === 'Tasks & activities' ? data?.metrics.overdueTasks : label === 'Outreach' ? data?.metrics.drafts : undefined} />)}
+                  {group.items.map(({ label, icon: Icon }) => <SidebarItem key={label} label={navLabel(label)} icon={Icon} active={active === label || label === 'Companies' && (active === 'CRM' || active === 'Contacts & companies')} onClick={() => switchView(label)} badge={label === 'Prospects' ? data?.savedLeads.length : label === 'Tasks & activities' ? data?.metrics.overdueTasks : label === 'Outreach' ? data?.metrics.drafts : undefined} />)}
                 </div>
               </section>)}
               {isSuperAdmin && <div className="mb-4"><p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Platform</p><SidebarItem label="Admin" icon={ShieldCheck} active={false} onClick={() => { window.sessionStorage.setItem('prospect-os-return-context', JSON.stringify({ active, workspaceId: workspace?.id ?? data?.workspace?.id ?? null })); window.location.href = '/admin' }} /></div>}
@@ -455,21 +461,21 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
                 log out live in the top-right header profile menu. */}
             <div className="mt-3 border-t border-border pt-3">
               <button onClick={() => switchView('Onboarding')} aria-current={active === 'Onboarding' ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Onboarding' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><ListChecks className="size-4" />Getting started</button>
-              <button onClick={() => switchView('Settings')} aria-current={active === 'Settings' ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Settings className="size-4" />Settings</button>
+              <button onClick={() => switchView('Settings')} aria-current={active === 'Settings' ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted hover:text-foreground ${active === 'Settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Settings className="size-4" />{tCommon('settings')}</button>
             </div>
           </div>
         </aside>
 
-        {mobileOpen && <button className="fixed inset-0 z-10 bg-foreground/20 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation overlay" />}
+        {mobileOpen && <button className="fixed inset-0 z-10 bg-foreground/20 lg:hidden" onClick={() => setMobileOpen(false)} aria-label={tCommon('closeNavigation')} />}
         <section className="min-w-0 flex-1">
           <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-border bg-background/95 px-5 py-3 backdrop-blur lg:px-8">
             <div className="flex items-center gap-3">
-              <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="size-5" /></button>
+              <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setMobileOpen(true)} aria-label={tCommon('openNavigation')}><Menu className="size-5" /></button>
               <div><p className="text-xs text-muted-foreground">{workspace?.name ?? 'Your workspace'}</p><h1 className="text-lg font-semibold tracking-tight">{activeTitle}</h1></div>
             </div>
             <div className="flex items-center gap-2 sm:gap-3">
               <Button onClick={generateBriefing} disabled={busy} variant="outline" size="sm" className="hidden min-[420px]:inline-flex">{busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />} Daily briefing</Button>
-              <ThemeToggle />
+              <LanguageSelector /><ThemeToggle />
               <div className="relative" ref={profileMenuRef}>
                 <button type="button" onClick={() => setProfileMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={profileMenuOpen} aria-label="Account menu" className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left hover:bg-muted">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" aria-hidden="true">{account ? profileInitials(account.displayName, account.email) : <CircleUserRound className="size-5" />}</span>
@@ -483,7 +489,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
                       <p className="truncate text-xs text-muted-foreground">{account?.email || 'Workspace member'}{account?.role ? ` · ${account.role}` : ''}</p>
                     </div>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Onboarding') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><ListChecks className="size-4" />Getting started checklist</button>
-                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Settings') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Settings') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />{tCommon('settings')}</button>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Account') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CircleUserRound className="size-4" />Account</button>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); switchView('Billing') }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CreditCard className="size-4" />Billing</button>
                     <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); void signOut() }} disabled={accountBusy} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"><LogOut className="size-4" />Log out</button>
@@ -545,7 +551,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   )
 }
 
-function SidebarItem({ label, icon: Icon, active, onClick, badge }: { label: View; icon: typeof Zap; active: boolean; onClick: () => void; badge?: number }) { return <button key={label} onClick={onClick} aria-current={active ? 'page' : undefined} className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${active ? 'bg-primary/10 font-semibold text-primary shadow-sm ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><span className={`flex size-8 items-center justify-center rounded-lg ${active ? 'bg-primary text-primary-foreground' : 'bg-muted/70 group-hover:bg-background'}`}><Icon className="size-4" /></span><span className="flex-1">{label}</span>{badge !== undefined && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${active ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>{badge}</span>}<ChevronRight className={`size-3.5 transition-transform ${active ? 'translate-x-0.5' : 'opacity-0 group-hover:opacity-60'}`} /></button> }
+function SidebarItem({ label, icon: Icon, active, onClick, badge }: { label: string; icon: typeof Zap; active: boolean; onClick: () => void; badge?: number }) { return <button key={label} onClick={onClick} aria-current={active ? 'page' : undefined} className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${active ? 'bg-primary/10 font-semibold text-primary shadow-sm ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><span className={`flex size-8 items-center justify-center rounded-lg ${active ? 'bg-primary text-primary-foreground' : 'bg-muted/70 group-hover:bg-background'}`}><Icon className="size-4" /></span><span className="flex-1">{label}</span>{badge !== undefined && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${active ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>{badge}</span>}<ChevronRight className={`size-3.5 transition-transform ${active ? 'translate-x-0.5' : 'opacity-0 group-hover:opacity-60'}`} /></button> }
 
 function Overview({ data, onNavigate, onOpenProspect, crmEnabled, loading }: { data: DashboardData | null; briefing: Briefing | null; onGenerate: () => void; onNavigate: (view: View) => void; onOpenProspect: (leadId: string) => void; crmEnabled: boolean; focus: { eyebrow: string; title: string; summary: string; actions: { label: string; detail: string; view: View }[] } | null; focusLoading: boolean; loading?: boolean }) {
   return <SalesDashboard data={data} onNavigate={onNavigate} onOpenProspect={onOpenProspect} crmEnabled={crmEnabled} loading={loading} currencyCode={data?.workspace?.currency ?? 'KES'} />
