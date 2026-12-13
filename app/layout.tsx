@@ -6,6 +6,8 @@ import { AuthTimeout } from '@/components/auth-timeout'
 import { VoiceSupport } from '@/components/voice-support'
 import { THEME_INIT_SCRIPT } from '@/lib/theme'
 import { NextIntlClientProvider } from 'next-intl'
+import { SiteTranslator } from '@/components/site-translator'
+import type { Locale } from '@/lib/i18n'
 import { getLocale, getMessages } from 'next-intl/server'
 
 export const metadata: Metadata = {
@@ -30,15 +32,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const locale = (await getLocale()) as Locale
   return (
-    <html lang={await getLocale()} suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         {/* Sets the .dark class before first paint: stored choice, else
             prefers-color-scheme. See lib/theme.ts. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="antialiased">
-        <NextIntlClientProvider messages={await getMessages()}>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider messages={await getMessages()}>{children}<SiteTranslator locale={locale} /></NextIntlClientProvider>
         <AuthTimeout />
         <VoiceSupport />
         {process.env.NODE_ENV === 'production' && <Analytics />}

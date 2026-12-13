@@ -42,3 +42,34 @@ describe('i18n foundation', () => {
     expect(resolveLocale(null, null)).toBe('en')
   })
 })
+
+import { translateText } from '@/lib/site-translate'
+import phase2En from '../messages/phase2/en.json'
+import phase2Sw from '../messages/phase2/sw.json'
+import phase2Fr from '../messages/phase2/fr.json'
+import phase2Am from '../messages/phase2/am.json'
+import phase2So from '../messages/phase2/so.json'
+import phase2Rw from '../messages/phase2/rw.json'
+
+describe('i18n phase 2 whole-site dictionary', () => {
+  const dicts2: Record<string, Record<string, string>> = {
+    sw: phase2Sw, fr: phase2Fr, am: phase2Am, so: phase2So, rw: phase2Rw,
+  }
+  it('extracted every page: >2,000 strings', () => {
+    expect(phase2En.length).toBeGreaterThan(2000)
+  })
+  it('every locale covers exactly the extracted strings, non-empty', () => {
+    const enSet = [...phase2En].sort()
+    for (const [locale, d] of Object.entries(dicts2)) {
+      expect(Object.keys(d).sort(), locale).toEqual(enSet)
+      for (const k of phase2En) expect(d[k]?.trim().length, `${locale}:${k}`).toBeGreaterThan(0)
+    }
+  })
+  it('translateText: exact, whitespace, dynamic count, user data untouched', () => {
+    const d = { Save: 'Hifadhi', prospects: 'wateja tarajiwa' }
+    expect(translateText('Save', d)).toBe('Hifadhi')
+    expect(translateText('  Save ', d)).toBe('  Hifadhi ')
+    expect(translateText('3 prospects', d)).toBe('3 wateja tarajiwa')
+    expect(translateText('Save Ltd — Nairobi', d)).toBe('Save Ltd — Nairobi')
+  })
+})
