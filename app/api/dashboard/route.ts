@@ -51,7 +51,8 @@ export async function GET() {
           : 'Workspace details could not be loaded.',
       }, { status: schemaMissing ? 503 : 500 })
     }
-    const focusUser = { id: user.id, email: user.email, role: user.app_metadata?.role ?? 'sdr', displayName: user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? '' }
+    const { data: ownProfile } = await createServiceClient().from('profiles').select('avatar_url').eq('id', user.id).maybeSingle()
+    const focusUser = { id: user.id, email: user.email, role: user.app_metadata?.role ?? 'sdr', displayName: user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? '', avatarUrl: ownProfile?.avatar_url ?? null }
     const { data: discoveries, error: discoveryError } = await supabase.from('prospect_discoveries').select('lead_id').eq('user_id', user.id).eq('workspace_id', workspaceId)
     if (discoveryError) throw discoveryError
     const discoveredLeadIds = [...new Set((discoveries ?? []).map((row) => row.lead_id))]
@@ -116,9 +117,12 @@ export async function GET() {
     })
     const { data: authUsers, error: authUsersError } = await service.auth.admin.listUsers({ perPage: 1000 })
     if (authUsersError) throw authUsersError
+    const memberIds = (members.data ?? []).map((member) => member.user_id)
+    const { data: memberProfiles } = memberIds.length ? await createServiceClient().from('profiles').select('id, avatar_url').in('id', memberIds) : { data: [] }
+    const avatarByUser = new Map((memberProfiles ?? []).map((profile) => [profile.id, profile.avatar_url]))
     const memberDetails = (members.data ?? []).map((member) => {
       const authUser = authUsers.users.find((candidate) => candidate.id === member.user_id)
-      return { ...member, email: authUser?.email ?? '', display_name: authUser?.user_metadata?.display_name ?? authUser?.user_metadata?.full_name ?? authUser?.email?.split('@')[0] ?? 'Team member' }
+      return { ...member, email: authUser?.email ?? '', display_name: authUser?.user_metadata?.display_name ?? authUser?.user_metadata?.full_name ?? authUser?.email?.split('@')[0] ?? 'Team member', avatar_url: avatarByUser.get(member.user_id) ?? null }
     })
     return NextResponse.json({
       workspace, focusUser,

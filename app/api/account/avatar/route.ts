@@ -16,6 +16,9 @@ export async function POST(request: Request) {
   const { error: uploadError } = await service.storage.from('avatars').upload(path, file, { contentType: file.type, upsert: true })
   if (uploadError) return NextResponse.json({ error: `Upload failed (avatars bucket may not exist yet): ${uploadError.message}` }, { status: 502 })
   const { data } = service.storage.from('avatars').getPublicUrl(path)
-  await service.from('profiles').update({ avatar_url: data.publicUrl }).eq('id', user.id)
+  // Upsert (not update): a user without a profiles row yet would otherwise
+  // match zero rows and the picture would silently never show anywhere.
+  const { error: profileError } = await service.from('profiles').upsert({ id: user.id, avatar_url: data.publicUrl })
+  if (profileError) return NextResponse.json({ error: `Picture uploaded but could not be saved to your profile: ${profileError.message}` }, { status: 502 })
   return NextResponse.json({ ok: true, avatarUrl: data.publicUrl })
 }
