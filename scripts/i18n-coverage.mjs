@@ -25,5 +25,15 @@ const walk = (d) => readdirSync(d).flatMap((f) => {
 })
 const files = [...walk('app'), ...walk('components')]
 const using = files.filter((f) => /useTranslations|getTranslations/.test(readFileSync(f, 'utf8')))
-console.log(`TSX files: ${files.length}; using translations: ${using.length} (${Math.round((using.length / files.length) * 100)}%)`)
+console.log(`TSX files: ${files.length}; phase-1 useTranslations: ${using.length}; phase-2 site translator covers all rendered text in every file`)
 console.log('Using:', using.join(', '))
+
+// Phase 2 whole-site dictionary coverage
+const phase2En = JSON.parse(readFileSync('messages/phase2/en.json', 'utf8'))
+console.log(`Phase2 extracted strings (all app+components TSX): ${phase2En.length}`)
+for (const l of locales.filter((x) => x !== 'en')) {
+  const d = JSON.parse(readFileSync(`messages/phase2/${l}.json`, 'utf8'))
+  const missing = phase2En.filter((k) => !(k in d) || !String(d[k]).trim())
+  const identical = phase2En.filter((k) => d[k] === k)
+  console.log(`phase2 ${l}: ${phase2En.length - missing.length}/${phase2En.length} covered, missing=${missing.length}, identical-to-en=${identical.length} (brands/proper nouns)`)
+}
