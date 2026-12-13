@@ -1,0 +1,77 @@
+{
+  "common": {
+    "appName": "Prospect OS",
+    "home": "Bogga Prospect OS",
+    "settings": "Dejinta",
+    "language": "Luqadda",
+    "reviewBadge": "Turjumaadda waa la eegayaa",
+    "save": "Kaydi",
+    "cancel": "Jooji",
+    "search": "Raadi",
+    "loading": "Waa soo dejinayaa…",
+    "back": "Dib u noqo",
+    "close": "Xir",
+    "openNavigation": "Fur hagidda",
+    "closeNavigation": "Xir hagidda",
+    "mainNavigation": "Weyn"
+  },
+  "nav": {
+    "sell": "Iibi",
+    "understand": "Fahan",
+    "grow": "Kori",
+    "manage": "Maamul",
+    "engage": "La xiriir",
+    "crm": "CRM",
+    "overview": "Guudmar",
+    "prospects": "Rajada",
+    "lists": "Liisaska",
+    "outreach": "Gaarsiinta",
+    "contacts": "Xiriirrada",
+    "companies": "Shirkadaha",
+    "pipeline": "Dhuumaha iibka",
+    "briefings": "Warar kooban",
+    "reporting": "Warbixin iyo falanqeyn",
+    "marketing": "Suuqgeyn",
+    "support": "Taageero",
+    "automations": "Otomaatig",
+    "meetings": "Kulamada",
+    "forms": "Foomamka",
+    "tasks": "Hawlaha iyo dhaqdhaqaaqyada",
+    "calendar": "Kalandar",
+    "emailIntegration": "Isku-xirka iimaylka",
+    "documents": "Dukumentiyada",
+    "team": "Kooxda",
+    "sequences": "Taxanaha",
+    "taskQueue": "Saf hawleed",
+    "triage": "Kala soocid",
+    "liveChat": "Sheeko toos ah",
+    "dataHygiene": "Nadaafadda xogta",
+    "backToProspecting": "Ku noqo raadinta macaamiisha"
+  },
+  "auth": {
+    "signIn": "Gal",
+    "signUp": "Isdiiwaangeli",
+    "signOut": "Ka bax",
+    "email": "Iimayl",
+    "password": "Furaha sirta"
+  },
+  "dashboard": {
+    "welcome": "Ku soo dhawoow",
+    "pipelineValue": "Qiimaha dhuumaha",
+    "openTasks": "Hawlo furan"
+  },
+  "settings": {
+    "workspace": "Goobta shaqada",
+    "account": "Akoon",
+    "billing": "Biilasha",
+    "languageHelp": "Dooro luqadda qalabkan. Biilashu waxay ku sii ahaanayaan shilin Kenya."
+  },
+  "errors": {
+    "generic": "Wax baa khaldamay. Fadlan mar kale isku day."
+  },
+  "_meta": {
+    "locale": "so",
+    "reviewStatus": "draft-needs-native-review",
+    "source": "open-source dictionaries in-repo; no paid provider"
+  }
+}

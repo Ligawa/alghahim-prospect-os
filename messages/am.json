@@ -1,0 +1,77 @@
+{
+  "common": {
+    "appName": "Prospect OS",
+    "home": "የProspect OS መነሻ",
+    "settings": "ቅንብሮች",
+    "language": "ቋንቋ",
+    "reviewBadge": "ትርጉሙ በመገምገም ላይ ነው",
+    "save": "አስቀምጥ",
+    "cancel": "ሰርዝ",
+    "search": "ፈልግ",
+    "loading": "በመጫን ላይ…",
+    "back": "ተመለስ",
+    "close": "ዝጋ",
+    "openNavigation": "አሰሳ ክፈት",
+    "closeNavigation": "አሰሳ ዝጋ",
+    "mainNavigation": "ዋና"
+  },
+  "nav": {
+    "sell": "ሽጥ",
+    "understand": "ተረዳ",
+    "grow": "አድግ",
+    "manage": "አስተዳድር",
+    "engage": "አሳትፍ",
+    "crm": "CRM",
+    "overview": "አጠቃላይ እይታ",
+    "prospects": "ተስፋዎች",
+    "lists": "ዝርዝሮች",
+    "outreach": "ግንኙነት",
+    "contacts": "እውቂያዎች",
+    "companies": "ኩባንያዎች",
+    "pipeline": "የሽያጭ ሂደት",
+    "briefings": "አጭር መግለጫዎች",
+    "reporting": "ሪፖርት እና ትንተና",
+    "marketing": "ግብይት",
+    "support": "ድጋፍ",
+    "automations": "ራስ-ሰር ስራዎች",
+    "meetings": "ስብሰባዎች",
+    "forms": "ቅጾች",
+    "tasks": "ተግባራት እና እንቅስቃሴዎች",
+    "calendar": "ቀን መቁጠሪያ",
+    "emailIntegration": "የኢሜይል ውህደት",
+    "documents": "ሰነዶች",
+    "team": "ቡድን",
+    "sequences": "ቅደም ተከተሎች",
+    "taskQueue": "የተግባር ወረፋ",
+    "triage": "ቅድሚያ መስጠት",
+    "liveChat": "ቀጥታ ውይይት",
+    "dataHygiene": "የውሂብ ንጽህና",
+    "backToProspecting": "ወደ ደንበኛ ፍለጋ ተመለስ"
+  },
+  "auth": {
+    "signIn": "ግባ",
+    "signUp": "ተመዝገብ",
+    "signOut": "ውጣ",
+    "email": "ኢሜይል",
+    "password": "የይለፍ ቃል"
+  },
+  "dashboard": {
+    "welcome": "እንኳን ደህና መጡ",
+    "pipelineValue": "የሽያጭ ሂደት ዋጋ",
+    "openTasks": "ክፍት ተግባራት"
+  },
+  "settings": {
+    "workspace": "የስራ ቦታ",
+    "account": "መለያ",
+    "billing": "ክፍያ",
+    "languageHelp": "ለዚህ መሣሪያ ቋንቋ ይምረጡ። ክፍያው በኬንያ ሺሊንግ ይቆያል።"
+  },
+  "errors": {
+    "generic": "ስህተት ተከስቷል። እባክዎ እንደገና ይሞክሩ።"
+  },
+  "_meta": {
+    "locale": "am",
+    "reviewStatus": "draft-needs-native-review",
+    "source": "open-source dictionaries in-repo; no paid provider"
+  }
+}

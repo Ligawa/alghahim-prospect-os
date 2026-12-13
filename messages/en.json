@@ -1,0 +1,77 @@
+{
+  "common": {
+    "appName": "Prospect OS",
+    "home": "Prospect OS home",
+    "settings": "Settings",
+    "language": "Language",
+    "reviewBadge": "Translation under review",
+    "save": "Save",
+    "cancel": "Cancel",
+    "search": "Search",
+    "loading": "Loading…",
+    "back": "Back",
+    "close": "Close",
+    "openNavigation": "Open navigation",
+    "closeNavigation": "Close navigation",
+    "mainNavigation": "Main"
+  },
+  "nav": {
+    "sell": "Sell",
+    "understand": "Understand",
+    "grow": "Grow",
+    "manage": "Manage",
+    "engage": "Engage",
+    "crm": "CRM",
+    "overview": "Overview",
+    "prospects": "Prospects",
+    "lists": "Lists",
+    "outreach": "Outreach",
+    "contacts": "Contacts",
+    "companies": "Companies",
+    "pipeline": "Pipeline",
+    "briefings": "Briefings",
+    "reporting": "Reporting & analytics",
+    "marketing": "Marketing",
+    "support": "Support",
+    "automations": "Automations",
+    "meetings": "Meetings",
+    "forms": "Forms",
+    "tasks": "Tasks & activities",
+    "calendar": "Calendar",
+    "emailIntegration": "Email integration",
+    "documents": "Documents",
+    "team": "Team",
+    "sequences": "Sequences",
+    "taskQueue": "Task queue",
+    "triage": "Triage",
+    "liveChat": "Live chat",
+    "dataHygiene": "Data hygiene",
+    "backToProspecting": "Back to Prospecting"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signUp": "Sign up",
+    "signOut": "Sign out",
+    "email": "Email",
+    "password": "Password"
+  },
+  "dashboard": {
+    "welcome": "Welcome",
+    "pipelineValue": "Pipeline value",
+    "openTasks": "Open tasks"
+  },
+  "settings": {
+    "workspace": "Workspace",
+    "account": "Account",
+    "billing": "Billing",
+    "languageHelp": "Choose the language for this device. Billing remains in Kenyan shillings."
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again."
+  },
+  "_meta": {
+    "locale": "en",
+    "reviewStatus": "source",
+    "source": "open-source dictionaries in-repo; no paid provider"
+  }
+}
