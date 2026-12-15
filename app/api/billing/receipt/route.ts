@@ -28,6 +28,7 @@ export async function GET(request: Request) {
   const data: ReceiptData = {
     workspaceName: workspace?.name ?? 'Prospect OS workspace',
     planName: isPlanKey(transaction.plan) ? PLANS[transaction.plan as keyof typeof PLANS].name : transaction.plan,
+    seats: transaction.seats ?? null,
     amountKes: fromSubunit(transaction.amount),
     baseAmountKes: transaction.base_amount ? fromSubunit(transaction.base_amount) : null,
     discountPercent: transaction.discount_percent ?? null,
@@ -50,5 +51,5 @@ export async function GET(request: Request) {
       },
     })
   }
-  return new Response(receiptHtml(data), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })
+  return new Response(receiptHtml(data), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "sandbox", 'X-Content-Type-Options': 'nosniff' } })
 }

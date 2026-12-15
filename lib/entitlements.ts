@@ -72,6 +72,10 @@ export type SubscriptionRow = {
   trial_ends_at?: string | null
   grace_ends_at?: string | null
   provider?: string | null
+  paid_seats?: number | null
+  billing_period?: string | null
+  founding_offer?: boolean | null
+  founding_payments_made?: number | null
 }
 
 export type BillingState = 'free' | 'trial' | 'active' | 'grace' | 'read_only' | 'attention' | 'non_renewing'
@@ -161,7 +165,7 @@ function resolveTier(subscription: SubscriptionRow | null): Tier {
 
 type Service = SupabaseClient
 
-const SUBSCRIPTION_COLUMNS = 'plan, status, current_period_end, current_period_start, trial_ends_at, grace_ends_at, provider'
+const SUBSCRIPTION_COLUMNS = 'plan, status, current_period_end, current_period_start, trial_ends_at, grace_ends_at, provider, paid_seats, billing_period, founding_offer, founding_payments_made'
 const LEGACY_SUBSCRIPTION_COLUMNS = 'plan, status, current_period_end'
 
 /**
@@ -178,6 +182,16 @@ export async function getSubscriptionRow(service: Service, workspaceId: string):
 
 export async function getWorkspaceEntitlements(service: Service, workspaceId: string) {
   return ENTITLEMENTS[resolveTier(await getSubscriptionRow(service, workspaceId))]
+}
+
+/** Paid-seat cap: members may not exceed seats actually paid for (per-seat
+ * pricing), bounded by plan limit. Trial/free use plan limit. Legacy rows
+ * without paid_seats fall back to plan limit until next payment. */
+export function seatCapFor(subscription: SubscriptionRow | null, now = new Date()): number {
+  const resolved = resolveSubscription(subscription, now)
+  const planCap = ENTITLEMENTS[resolved.tier].seats
+  if (resolved.state === 'active' && subscription?.paid_seats) return Math.min(planCap, Math.max(1, subscription.paid_seats))
+  return planCap
 }
 
 export async function getWorkspaceBillingState(service: Service, workspaceId: string) {

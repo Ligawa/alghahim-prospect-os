@@ -37,6 +37,7 @@ export type PaymentIntent = {
   base_amount?: number | null
   discount_percent?: number | null
   founding_offer?: boolean | null
+  seats?: number | null
   mpesa_receipt?: string | null
   created_at?: string | null
   expires_at?: string | null
@@ -299,6 +300,7 @@ async function sendReceiptEmail(service: Service, intent: PaymentIntent, mpesaRe
     const data: ReceiptData = {
       workspaceName: workspace?.name ?? 'Prospect OS workspace',
       planName: plan?.name ?? intent.plan,
+      seats: intent.seats ?? null,
       amountKes: fromSubunit(intent.amount),
       baseAmountKes: intent.base_amount ? fromSubunit(intent.base_amount) : null,
       discountPercent: intent.discount_percent ?? null,
@@ -406,7 +408,14 @@ export async function verifyAndActivatePayHeroIntent(
   }
 
   const periodStart = row.period_start && new Date(row.period_start) > now ? new Date(row.period_start) : now
-  const periodEnd = row.period_start && new Date(row.period_start) > now && row.period_end ? new Date(row.period_end) : addDays(periodStart, BILLING_CONFIG.cycleDays)
+  // Preserve the purchased duration from the intent (annual = 365 days).
+  // Previously a non-renewal annual intent fell through to cycleDays (30),
+  // charging 10x for 30 days (pen test H4, 15 Dec 2026).
+  const intentDurationMs = row.period_start && row.period_end ? new Date(row.period_end).getTime() - new Date(row.period_start).getTime() : 0
+  const periodEnd = row.period_start && new Date(row.period_start) > now && row.period_end
+    ? new Date(row.period_end)
+    : intentDurationMs > 0 ? new Date(periodStart.getTime() + intentDurationMs) : addDays(periodStart, BILLING_CONFIG.cycleDays)
+  const billingPeriod: BillingPeriod = intentDurationMs > BILLING_CONFIG.cycleDays * 86_400_000 ? 'annual' : 'monthly'
   const mpesaReceipt = status.providerReference || options.callback?.mpesaReference || null
   const fee = options.callback?.fee ?? payHeroFeeForAmount(expectedKes)
 
@@ -457,7 +466,9 @@ export async function verifyAndActivatePayHeroIntent(
       : existingSubscription?.price_lock_until
         ? { price_lock_until: existingSubscription.price_lock_until }
         : {}),
-    ...(testPayment ? { billing_period: 'monthly', pending_plan: null, pending_plan_at: null, suspended_at: null } : {}),
+    billing_period: testPayment ? 'monthly' : billingPeriod,
+    paid_seats: testPayment ? 1 : Math.max(1, row.seats ?? 1),
+    ...(testPayment ? { pending_plan: null, pending_plan_at: null, suspended_at: null } : {}),
     last_reference: reference,
     last_payment_at: now.toISOString(),
     updated_at: now.toISOString(),
@@ -594,7 +605,7 @@ export async function reconcileBilling(
       const email = accountUser?.email
       if (email) {
         const dateText = periodEnd.toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
-        const link = options.siteUrl ? `${options.siteUrl.replace(/\/$/, '')}/settings/billing` : null
+        const link = options.siteUrl ? `${options.siteUrl.replace(/\/$/, '')}/?view=Billing` : null
         const result = await sendResendEmail(
           {
             from: process.env.BILLING_EMAIL_FROM || 'Alghahim Africa Ltd <info@alghahim.co.ke>',

@@ -7,6 +7,7 @@
 export type ReceiptData = {
   workspaceName: string
   planName: string
+  seats?: number | null
   amountKes: number
   baseAmountKes?: number | null
   discountPercent?: number | null
@@ -37,6 +38,7 @@ export function receiptRows(data: ReceiptData): [string, string][] {
   return [
     ['Workspace', data.workspaceName],
     ['Plan', `${data.planName} (per seat)`],
+    ...(data.seats ? [['Seats', String(data.seats)] as [string, string]] : []),
     ...(data.baseAmountKes && data.discountPercent
       ? [['List price', `KES ${data.baseAmountKes.toLocaleString('en-KE')}`] as [string, string],
          ['Founding offer', `${data.discountPercent}% off applied`] as [string, string]]
