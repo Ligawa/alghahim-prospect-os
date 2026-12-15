@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { safeFetchText } from '@/lib/ssrf'
 import { recordAuditEvent } from '@/lib/audit'
 import { parseIcalEvents, validateIcalFeedUrl } from '@/lib/calendar-sync'
 import { authorizeWorkspaceMember } from '@/lib/integration-server'
@@ -33,12 +34,9 @@ export async function POST(request: Request) {
   // Verify the feed before saving: fetch once and count events.
   let eventCount: number
   try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 8000)
-    const response = await fetch(validated.url, { signal: controller.signal, headers: { Accept: 'text/calendar' } })
-      .finally(() => clearTimeout(timer))
-    if (!response.ok) return NextResponse.json({ error: `That feed returned an error (${response.status}). Check the URL is the secret iCal address.` }, { status: 400 })
-    const text = (await response.text()).slice(0, 2_000_000)
+    const response = await safeFetchText(validated.url, { maxBytes: 2_000_000, timeoutMs: 8000, httpsOnly: true, headers: { Accept: 'text/calendar' } })
+    if (!response.ok) return NextResponse.json({ error: 'That feed could not be fetched. Check the URL is the secret iCal address.' }, { status: 400 })
+    const text = response.text
     if (!text.includes('BEGIN:VCALENDAR')) return NextResponse.json({ error: 'That URL did not return a calendar feed.' }, { status: 400 })
     eventCount = parseIcalEvents(text).length
   } catch {

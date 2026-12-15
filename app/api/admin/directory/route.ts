@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
-import { getOwnerAdmin, getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
+import { getOwnerAdmin, requireAdminApi } from '@/lib/admin-auth'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 import { leadRowFromListing, type BusinessListing } from '@/lib/directory'
 
 
 export async function GET() {
-  const user = await requireSuperAdminUser()
-  if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
+  const auth = await requireAdminApi('directory')
+  if ('error' in auth) return auth.error
   const service = createServiceClient()
   const { data, error } = await service
     .from('business_listings')

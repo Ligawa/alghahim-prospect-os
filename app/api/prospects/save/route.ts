@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
-import { getUserEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
 import { claimDatasetReveal } from '@/lib/dataset-metering'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
@@ -65,7 +65,10 @@ export async function GET(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   const leadId = new URL(request.url).searchParams.get('leadId')
   if (!user || !leadId) return NextResponse.json({ error: 'Sign in and provide a prospect.' }, { status: 400 })
-  const { data, error } = await supabase.from('saved_leads').select('emails, contact_links').eq('user_id', user.id).or(`lead_id.eq.${leadId},place_id.eq.${leadId}`).maybeSingle()
+  // M4: never interpolate user input into a PostgREST .or() filter string.
+  let lookup = await supabase.from('saved_leads').select('emails, contact_links').eq('user_id', user.id).eq('lead_id', leadId).maybeSingle()
+  if (!lookup.data) lookup = await supabase.from('saved_leads').select('emails, contact_links').eq('user_id', user.id).eq('place_id', leadId).maybeSingle()
+  const { data, error } = lookup
   if (error) return NextResponse.json({ error: 'Unable to load saved prospect contacts.' }, { status: 500 })
   return NextResponse.json({ emails: data?.emails ?? [], contactLinks: data?.contact_links ?? [] })
 }
@@ -79,7 +82,9 @@ export async function PUT(request: NextRequest) {
     ? [...new Set(body.emails.filter((value: unknown): value is string => typeof value === 'string').map((value: string) => value.trim().toLowerCase()).filter((value: string) => /^\S+@\S+\.\S+$/.test(value)))].slice(0, 20)
     : []
   if (typeof body.leadId !== 'string' || !body.leadId.trim()) return NextResponse.json({ error: 'A prospect is required.' }, { status: 400 })
-  const { data, error } = await supabase.from('saved_leads').update({ emails }).eq('user_id', user.id).or(`lead_id.eq.${body.leadId},place_id.eq.${body.leadId}`).select('emails').maybeSingle()
+  let update = await supabase.from('saved_leads').update({ emails }).eq('user_id', user.id).eq('lead_id', body.leadId).select('emails').maybeSingle()
+  if (!update.data) update = await supabase.from('saved_leads').update({ emails }).eq('user_id', user.id).eq('place_id', body.leadId).select('emails').maybeSingle()
+  const { data, error } = update
   if (error || !data) return NextResponse.json({ error: 'Save the prospect before adding an email address.' }, { status: 404 })
   return NextResponse.json({ emails: data.emails ?? [] })
 }
@@ -111,7 +116,12 @@ export async function POST(request: NextRequest) {
     if (existingError) throw existingError
     if (existing) return NextResponse.json({ savedLead: existing, alreadySaved: true })
 
-    const plan = await getUserEntitlements(createServiceClient(), user.id)
+    const service = createServiceClient()
+    const { data: membership } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
+    if (!membership?.workspace_id) return NextResponse.json({ error: 'Join or create a workspace first.' }, { status: 403 })
+    // H1: limits come from the workspace being charged, never the best
+    // tier across every workspace the user belongs to.
+    const plan = await getWorkspaceEntitlements(service, membership.workspace_id)
     if (plan.savedLeads !== null) {
       const { count: savedCount, error: countError } = await supabase.from('saved_leads').select('id', { count: 'exact', head: true }).eq('user_id', user.id)
       if (countError) throw countError
@@ -122,9 +132,6 @@ export async function POST(request: NextRequest) {
 
     // Saving reveals the full contact record, so it counts against the
     // daily reveal cap (PR-B) unless already revealed for this workspace.
-    const service = createServiceClient()
-    const { data: membership } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
-    if (!membership?.workspace_id) return NextResponse.json({ error: 'Join or create a workspace first.' }, { status: 403 })
     const reveal = await claimDatasetReveal(service, membership.workspace_id, user.id, lead.place_id, plan)
     if (!reveal.ok) {
       return reveal.reason === 'unavailable'

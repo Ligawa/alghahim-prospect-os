@@ -340,10 +340,9 @@ export async function POST(request: Request) {
       const { data: legacyRows } = await auth.service.from('crm_tickets')
         .select('id, title, description, ticket_number, conversation_id')
         .eq('workspace_id', workspaceId)
-        .or(`conversation_id.eq.${conversationId},title.ilike.Chat:%`)
-        .order('created_at', { ascending: true }).limit(50)
+        .order('created_at', { ascending: true }).limit(200)
       const legacy = (legacyRows ?? []).find((row: Record<string, unknown>) =>
-        row.conversation_id === conversationId || !row.conversation_id)
+        row.conversation_id === conversationId || (!row.conversation_id && String(row.title ?? '').startsWith('Chat:')))
       if (legacy) {
         const [numbered] = await ensureTicketNumbers(auth.service, [{
           ...legacy, id: legacy.id as string,

@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   })
   if (userError || !created.user) {
     const duplicate = /already|exists|registered/i.test(userError?.message ?? '')
-    return NextResponse.json({ error: duplicate ? 'An account with this email already exists. Sign in instead, or reset your password.' : (userError?.message ?? 'Could not create account.') }, { status: 400 })
+    return NextResponse.json({ error: duplicate ? 'We could not create an account with those details. If you already have an account, sign in or reset your password.' : 'Could not create account. Please check your details and retry.' }, { status: 400 })
   }
 
   // Email verification (PR-A): send Supabase confirmation link via

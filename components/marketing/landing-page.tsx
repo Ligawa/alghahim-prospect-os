@@ -65,7 +65,7 @@ const featureGroups = [
   {
     icon: Database,
     title: 'East Africa business dataset',
-    body: 'Search 150,000+ business records across seven East African countries, with public contact channels and a source link where available.',
+    body: 'Search several businesses across Africa in one searchable database, across seven East African countries, with public contact channels and a source link where available.',
     points: ['Country, region and city filters', 'Category and expertise search', 'Email, phone, website and contact filters'],
   },
   {
@@ -174,7 +174,7 @@ export function LandingPage() {
                 Find the businesses. Work the follow-up. Win the account.
               </h1>
               <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-muted-foreground">
-                Prospect OS helps East African teams search 150,000+ business records, save the right prospects, prepare outreach, book meetings and manage every deal in one workspace.
+                Prospect OS helps East African teams search several businesses across Africa in one searchable database, save the right prospects, prepare outreach, book meetings and manage every deal in one workspace.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link
@@ -241,7 +241,7 @@ export function LandingPage() {
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.16em] text-accent">The dataset</p>
               <h2 id="dataset-heading" className="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
-                150,000+ East African businesses, ready to search
+                East African businesses, ready to search
               </h2>
               <p className="mt-4 max-w-xl leading-relaxed text-background/70">
                 Built for the way business is actually done here: branch locations, public phone numbers, websites, named contacts where available, and categories that match local markets.
@@ -258,7 +258,7 @@ export function LandingPage() {
               <dl className="mt-8 grid gap-6 sm:grid-cols-3">
                 {[
                   ['7', 'countries covered'],
-                  ['150,000+', 'business records'],
+                  ['7', 'East African countries'],
                   ['Source links', 'kept where available'],
                 ].map(([value, label]) => (
                   <div key={label} className="border-t border-background/20 pt-4">

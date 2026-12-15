@@ -1,11 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
-import { claimUsage, getUserEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
+import { claimUsage, getWorkspaceEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
 
-function csvCell(value: unknown) {
-  const text = String(value ?? '')
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
-}
+import { csvCell } from '@/lib/export-safety'
 
 /**
  * Export the user's own saved prospects as CSV, capped per day by plan
@@ -21,7 +18,7 @@ export async function GET() {
   if (!membership?.workspace_id) return NextResponse.json({ error: 'Join or create a workspace first.' }, { status: 403 })
   const billing = await getWorkspaceBillingState(service, membership.workspace_id)
   if (billing.suspended) return NextResponse.json({ error: 'Your workspace plan is suspended.' }, { status: 403 })
-  const plan = await getUserEntitlements(service, user.id)
+  const plan = await getWorkspaceEntitlements(service, membership.workspace_id)
 
   const { data: rows, error } = await service.from('saved_leads')
     .select('company, industry, location, website, phone, emails, status, created_at')

@@ -110,22 +110,45 @@ export function resolveSubscription(subscription: SubscriptionRow | null, now = 
       if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, suspended: false, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
       return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: trialEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
     }
+    // M9: a trial with no end date must not run forever — cap it at
+    // 28 days from period start, and fail closed if neither is known.
+    if (!trialEnd) {
+      const start = subscription.current_period_start ? new Date(subscription.current_period_start) : null
+      if (!start || addDays(start, 28) < now) return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: null, graceEndsAt: null, trialEndsAt }
+      return { tier: plan, state: 'trial', readOnly: false, suspended: false, periodEnd: addDays(start, 28).toISOString(), graceEndsAt: null, trialEndsAt }
+    }
     return { tier: plan, state: 'trial', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? trialEndsAt, graceEndsAt: null, trialEndsAt }
   }
 
   if (subscription.status === 'non-renewing') {
     if (periodEnd && periodEnd < now) return { tier: 'free', state: 'free', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
-    return { tier: plan, state: 'non_renewing', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+    if (!periodEnd) return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: null, graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'non_renewing', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
   }
 
   if (subscription.status === 'attention') {
-    return { tier: plan, state: 'attention', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
+    // M9: attention is a payment problem, not a lifetime pass — it ends
+    // at grace_ends_at, else period end + grace, else it is suspended.
+    const attentionEnd = subscription.grace_ends_at ? new Date(subscription.grace_ends_at) : periodEnd ? addDays(periodEnd, BILLING_CONFIG.graceDays) : null
+    if (!attentionEnd || now > attentionEnd) return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: attentionEnd?.toISOString() ?? null, trialEndsAt }
+    return { tier: plan, state: 'attention', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: attentionEnd.toISOString(), trialEndsAt }
+  }
+  if (subscription.status === 'read_only') {
+    // M9: an explicit read_only status suspends even with a future end.
+    return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: subscription.grace_ends_at ?? null, trialEndsAt }
   }
 
   // active / grace / past_due / read_only: derive from the period end so a
   // missed renewal degrades gracefully even if no job has run yet.
-  if (!periodEnd || periodEnd >= now) {
-    return { tier: plan, state: 'active', readOnly: false, suspended: false, periodEnd: periodEnd?.toISOString() ?? null, graceEndsAt: null, trialEndsAt }
+  if (!periodEnd) {
+    // M9: active with no period end caps at period start + 31 days;
+    // with no start either it cannot be verified, so it suspends.
+    const start = subscription.current_period_start ? new Date(subscription.current_period_start) : null
+    if (!start || addDays(start, 31) < now) return { tier: 'free', state: 'read_only', readOnly: true, suspended: true, periodEnd: null, graceEndsAt: null, trialEndsAt }
+    return { tier: plan, state: 'active', readOnly: false, suspended: false, periodEnd: addDays(start, 31).toISOString(), graceEndsAt: null, trialEndsAt }
+  }
+  if (periodEnd >= now) {
+    return { tier: plan, state: 'active', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: null, trialEndsAt }
   }
   const graceEnd = subscription.grace_ends_at ? new Date(subscription.grace_ends_at) : addDays(periodEnd, BILLING_CONFIG.graceDays)
   if (now <= graceEnd) return { tier: plan, state: 'grace', readOnly: false, suspended: false, periodEnd: periodEnd.toISOString(), graceEndsAt: graceEnd.toISOString(), trialEndsAt }
@@ -282,7 +305,7 @@ export function canManageWorkspace(role: string | null | undefined): boolean {
   return WORKSPACE_MANAGER_ROLES.includes(String(role ?? '').trim().toLowerCase())
 }
 
-export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports' | 'email_sends_day' | 'email_sends_month' | 'ai_requests' | 'hunter_lookups' | 'twilio_calls' | 'sms_sends' | 'import_rows' | 'payhero_stk_prompts'
+export type UsageMetric = 'searches' | 'sequence_sends' | 'dataset_reveals' | 'dataset_exports' | 'email_sends_day' | 'email_sends_month' | 'ai_requests' | 'hunter_lookups' | 'twilio_calls' | 'sms_sends' | 'import_rows' | 'payhero_stk_prompts' | 'dataset_filters'
 
 /**
  * Atomically claim metered usage (security PR-B). The claim_usage RPC

@@ -8,7 +8,7 @@ import { resolveSessionUser } from '@/lib/session-user'
 export const metadata: Metadata = {
   title: 'Prospect OS | Find East African business customers and manage your pipeline',
   description:
-    'Search 150,000+ East African business records across Kenya, Uganda, Tanzania, Rwanda, Ethiopia, South Sudan and Burundi. Save prospects, prepare outreach, book meetings and manage your pipeline. Start a free 4-week pilot.',
+    'Search East African businesses across Kenya, Uganda, Tanzania, Rwanda, Ethiopia, South Sudan and Burundi. Save prospects, prepare outreach, book meetings and manage your pipeline. Start a free 4-week pilot.',
   alternates: { canonical: 'https://prospect.alghahim.co.ke/' },
   openGraph: {
     title: 'Prospect OS by Alghahim Africa',
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Prospect OS by Alghahim Africa',
-    description: 'Search 150,000+ East African businesses and manage every follow-up in one workspace.',
+    description: 'Search East African businesses and manage every follow-up in one workspace.',
     images: ['https://prospect.alghahim.co.ke/images/prospect-os-prospecting.svg'],
   },
 }
