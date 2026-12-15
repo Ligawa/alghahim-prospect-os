@@ -18,8 +18,20 @@ export async function POST(request: NextRequest) {
   if (!leadId || leadId.length > 256) return NextResponse.json({ error: 'A valid prospect is required.' }, { status: 400 })
 
   const service = createServiceClient()
-  const { data: membership } = await service.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1).maybeSingle()
-  if (!membership?.workspace_id) return NextResponse.json({ error: 'Join or create a workspace first.' }, { status: 403 })
+  // The reveal is metered per workspace, so charge the workspace the user
+  // is actually in (security leftovers, 12 Dec 2026). Callers that know it
+  // (prospect detail, search cards) send workspaceId and membership is
+  // verified; older callers without one fall back to the first membership.
+  const requestedWorkspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : ''
+  let membershipQuery = service.from('workspace_members').select('workspace_id').eq('user_id', user.id)
+  if (requestedWorkspaceId) membershipQuery = membershipQuery.eq('workspace_id', requestedWorkspaceId)
+  const { data: membership } = await membershipQuery.limit(1).maybeSingle()
+  if (!membership?.workspace_id) {
+    return NextResponse.json(
+      { error: requestedWorkspaceId ? 'You do not have access to this workspace.' : 'Join or create a workspace first.' },
+      { status: 403 },
+    )
+  }
   const billing = await getWorkspaceBillingState(service, membership.workspace_id)
   if (billing.suspended) return NextResponse.json({ error: 'Your workspace plan is suspended. Renew billing to reveal contacts.' }, { status: 403 })
 

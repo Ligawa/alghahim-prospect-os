@@ -17,7 +17,11 @@ const nextConfig = {
       // Security PR-E: CSP in report-only mode first — enforcing blind
       // would break Next inline scripts / Supabase / widget embeds.
       // Violations post to /api/csp-report; enforce after a clean week.
-      { key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.amplitude.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://api2.amplitude.com https://*.supabase.co wss://*.supabase.co https://api.resend.com; media-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/csp-report" },
+      // challenges.cloudflare.com = Turnstile signup widget (script,
+      // iframe and its verification calls), added with the widget so
+      // enforcing later does not break signup. Amplitude hosts are the
+      // marketing-only analytics from the pen-test remediation (#87).
+      { key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.amplitude.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://api2.amplitude.com https://*.supabase.co wss://*.supabase.co https://api.resend.com https://challenges.cloudflare.com; media-src 'self' blob:; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/csp-report" },
     ] }]
   },
   images: {
