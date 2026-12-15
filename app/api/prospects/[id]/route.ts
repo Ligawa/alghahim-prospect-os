@@ -168,10 +168,34 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (candidate && normalize(candidate) !== normalize(savedWebsite)) discoveredWebsite = candidate
     }
 
-    // PR-B: unsaved prospects stay masked until reveal/save.
-    const visibleLead = saved || !lead ? lead : maskPlaceContact(lead as never)
-    const visibleDatasetContact = saved ? datasetContact : datasetContact ? { contactPerson: null, email: null, phone: null, sourceUrl: datasetContact.sourceUrl } : null
-    return NextResponse.json({ prospect: visibleLead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, datasetContact: visibleDatasetContact, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite })
+    // PR-B + security leftovers (12 Dec 2026): unsaved prospects stay
+    // masked until this workspace reveals (or saves) them. A record the
+    // workspace already revealed — from search cards or this page — comes
+    // back unmasked with no second charge; the masked response carries
+    // has* flags so the detail page can offer the Reveal button honestly
+    // instead of showing misleading "no contact" emptiness.
+    let alreadyRevealed = false
+    if (!saved && lead && typeof lead.place_id === 'string' && lead.place_id) {
+      const { data: revealRow, error: revealError } = await auth.service
+        .from('dataset_reveals')
+        .select('id')
+        .eq('workspace_id', workspaceId)
+        .eq('place_id', lead.place_id)
+        .maybeSingle()
+      // Fail closed: a lookup error keeps the record masked.
+      if (revealError) console.error('[prospects] reveal lookup failed; keeping contact masked', revealError)
+      else alreadyRevealed = Boolean(revealRow)
+    }
+    const contactVisible = Boolean(saved) || alreadyRevealed
+    const leadEmails = lead && Array.isArray(lead.emails) ? lead.emails : []
+    const hasPhone = Boolean((lead && typeof lead.phone === 'string' && lead.phone.trim()) || datasetContact?.phone)
+    const hasEmail = leadEmails.some((email) => typeof email === 'string' && email.trim() && !isPlaceholderEmail(email)) || Boolean(datasetContact?.email)
+    const hasContactPerson = Boolean(datasetContact?.contactPerson)
+    const visibleLead = !lead ? lead : contactVisible
+      ? { ...lead, contactMasked: false, hasPhone, hasEmail, hasContactPerson }
+      : { ...maskPlaceContact({ ...(lead as Record<string, unknown>), contactPerson: datasetContact?.contactPerson ?? null } as never), hasPhone, hasEmail, hasContactPerson }
+    const visibleDatasetContact = contactVisible ? datasetContact : datasetContact ? { contactPerson: null, email: null, phone: null, sourceUrl: datasetContact.sourceUrl } : null
+    return NextResponse.json({ prospect: visibleLead, saved: Boolean(saved), outcome: outcomeResult.data, contact: contactResult.data, datasetContact: visibleDatasetContact, crmEnabled: workspace?.crm_enabled !== false, discoveredWebsite, contactMasked: Boolean(lead) && !contactVisible, hasPhone, hasEmail, hasContactPerson })
   } catch (error) {
     console.error('[prospects] failed to load prospect', error)
     return NextResponse.json({ error: 'This prospect could not be loaded.' }, { status: 500 })
