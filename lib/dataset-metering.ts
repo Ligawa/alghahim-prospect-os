@@ -17,7 +17,7 @@ import { claimUsage, type Entitlements } from '@/lib/entitlements'
 export function maskPhone(phone: string | null | undefined): string {
   const digits = String(phone ?? '').replace(/\D/g, '')
   if (!digits) return ''
-  return `+${digits.slice(0, 3)} ••• ••• ${digits.slice(-2)}`
+  return `••• ••• ${digits.slice(-2)}`
 }
 
 export type MaskablePlace = {

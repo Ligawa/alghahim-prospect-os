@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword, encryptSmtpPassword } from '@/lib/smtp-crypto'
+import { safeFetchText } from '@/lib/ssrf'
 import {
   GOOGLE_CALENDAR_EVENTS_URL, GOOGLE_TOKEN_URL, googleClientId, googleClientSecret,
   isMissingGoogleTableError,
@@ -124,14 +125,9 @@ async function outlookBusy(service: ServiceClient, workspaceId: string, userId: 
 }
 
 export async function fetchIcalBusy(feedUrl: string, from: string, to: string): Promise<BusyInterval[]> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 8000)
-  try {
-    const response = await fetch(feedUrl, { signal: controller.signal, headers: { Accept: 'text/calendar' } })
-    if (!response.ok) return []
-    const text = (await response.text()).slice(0, 2_000_000)
-    return icalBusyInWindow(parseIcalEvents(text), from, to)
-  } catch { return [] } finally { clearTimeout(timer) }
+  const response = await safeFetchText(feedUrl, { maxBytes: 2_000_000, timeoutMs: 8000, httpsOnly: true, headers: { Accept: 'text/calendar' } })
+  if (!response.ok) return []
+  return icalBusyInWindow(parseIcalEvents(response.text), from, to)
 }
 
 async function icalBusy(service: ServiceClient, workspaceId: string, userId: string, from: string, to: string): Promise<BusyInterval[]> {

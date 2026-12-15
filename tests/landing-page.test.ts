@@ -43,7 +43,7 @@ describe('landing page content', () => {
 
   it('covers the dataset, workflow, features, FAQ and contact routes', () => {
     for (const text of [
-      '150,000+',
+      'several businesses across Africa',
       'Kenya',
       'Uganda',
       'Tanzania',
@@ -82,6 +82,6 @@ describe('landing page content', () => {
     const page = source('app/page.tsx')
     expect(page).toContain('openGraph')
     expect(page).toContain('canonical')
-    expect(page).toContain('150,000+ East African business records')
+    expect(page).not.toContain('150,000')
   })
 })

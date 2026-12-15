@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
-import { getOwnerAdmin, getSuperAdmin as requireSuperAdminUser } from '@/lib/admin-auth'
+import { getOwnerAdmin, requireAdminApi } from '@/lib/admin-auth'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
 
 
 export async function GET() {
-  const user = await requireSuperAdminUser()
-  if (!user) return NextResponse.json({ error: 'Super Admin access required.' }, { status: 403 })
+  const auth = await requireAdminApi('overview')
+  if ('error' in auth) return auth.error
   const service = createServiceClient()
   const [{ data: workspaces, error: workspaceError }, { data: members, error: memberError }, { data: subscriptions }, usersResult] = await Promise.all([
     service.from('workspaces').select('id, name, company_name, created_at, created_by').order('created_at', { ascending: false }),
@@ -14,7 +14,7 @@ export async function GET() {
     service.from('workspace_subscriptions').select('workspace_id, plan, status'),
     service.auth.admin.listUsers({ page: 1, perPage: 1000 }),
   ])
-  if (workspaceError || memberError) return NextResponse.json({ error: workspaceError?.message ?? memberError?.message }, { status: 500 })
+  if (workspaceError || memberError) { console.error('[admin overview]', workspaceError ?? memberError); return NextResponse.json({ error: 'Admin overview could not be loaded.' }, { status: 500 }) }
   const memberIds = [...new Set((members ?? []).map((member) => member.user_id))]
   const profiles = memberIds.length ? await service.from('profiles').select('id, full_name, company_name').in('id', memberIds) : { data: [] }
   const emails = Object.fromEntries((usersResult.data?.users ?? []).filter((candidate) => memberIds.includes(candidate.id)).map((candidate) => [candidate.id, candidate.email ?? '']))

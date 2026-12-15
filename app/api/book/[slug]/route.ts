@@ -16,6 +16,7 @@ import {
 import { sendBookingConfirmation } from '@/lib/booking-email'
 import { sendSlackAlert } from '@/lib/slack-server'
 import { ipHashFromRequest, isRateLimited, oneHourAgoIso, overHourlyCap } from '@/lib/public-rate-limit'
+import { claimPublicUsage, hashBucket } from '@/lib/provider-quotas'
 
 export const dynamic = 'force-dynamic'
 
@@ -103,6 +104,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     }
   }
 
+  const [byIp, byEmail] = await Promise.all([
+    claimPublicUsage(service, hashBucket(`book-ip:${slug}:${ipHashFromRequest(request)}`), 'bookings', 20),
+    email ? claimPublicUsage(service, hashBucket(`book-email:${slug}:${email}`), 'bookings', 10) : Promise.resolve(true),
+  ])
+  if (!byIp || !byEmail) return NextResponse.json({ error: 'Too many bookings today. Please try again tomorrow.' }, { status: 429 })
   const result = await createBooking(service, page, {
     date: typeof body.date === 'string' ? body.date : '',
     time: typeof body.time === 'string' ? body.time : '',

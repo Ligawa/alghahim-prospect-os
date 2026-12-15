@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { DIRECTORY_CATEGORIES, DIRECTORY_COUNTRIES, normalizeWebsite } from '@/lib/directory'
 import { sendResendEmail } from '@/lib/resend'
+import { claimPublicUsage, hashBucket } from '@/lib/provider-quotas'
+import { ipHashFromRequest } from '@/lib/public-rate-limit'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
@@ -44,9 +46,14 @@ export async function POST(request: Request) {
   if (!listing.consent_to_contact) return NextResponse.json({ error: 'Confirm that businesses on this platform may contact you.' }, { status: 400 })
 
   const service = createServiceClient()
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-  const { count } = await service.from('business_listings').select('id', { count: 'exact', head: true }).eq('email', listing.email).gte('created_at', since)
-  if ((count ?? 0) >= 3) return NextResponse.json({ error: 'We already received listings from this email today. Our team will review them shortly.' }, { status: 429 })
+  // M8: durable atomic caps (per IP, per email, global) — the old
+  // count-then-insert raced and rotating emails bypassed it.
+  const [byIp, byEmail, global] = await Promise.all([
+    claimPublicUsage(service, hashBucket(`directory-ip:${ipHashFromRequest(request)}`), 'directory_listings', 5),
+    claimPublicUsage(service, hashBucket(`directory-email:${listing.email}`), 'directory_listings', 3),
+    claimPublicUsage(service, hashBucket('directory-global'), 'directory_listings', 100),
+  ])
+  if (!byIp || !byEmail || !global) return NextResponse.json({ error: 'We already received listings from this email today. Our team will review them shortly.' }, { status: 429 })
 
   const { data, error } = await service.from('business_listings').insert(listing).select('id').single()
   if (error) {

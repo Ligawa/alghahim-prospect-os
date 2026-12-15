@@ -15,13 +15,14 @@ type AmplitudeWindow = Window & {
 function initAmplitude() {
   const w = window as AmplitudeWindow
   if (!w.amplitude) return
-  if (w.sessionReplay) {
-    w.amplitude.add(w.sessionReplay.plugin({ sampleRate: 1 }))
-  }
-  w.amplitude.init(AMPLITUDE_API_KEY, { fetchRemoteConfig: true, autocapture: true })
+  // H5: never session-replay or autocapture — the authenticated CRM holds
+  // prospect contact details. Marketing pageviews only (see pathname gate).
+  w.amplitude.init(AMPLITUDE_API_KEY, { fetchRemoteConfig: false, autocapture: false })
 }
 
 export function AmplitudeAnalytics() {
+  // H5: load only on public marketing routes, never inside the signed-in app.
+  if (typeof window !== 'undefined' && !['/', '/pricing', '/directory'].some((p) => window.location.pathname === p || window.location.pathname.startsWith(`${p}/`))) return null
   return (
     <Script
       src={`https://cdn.amplitude.com/script/${AMPLITUDE_API_KEY}.js`}

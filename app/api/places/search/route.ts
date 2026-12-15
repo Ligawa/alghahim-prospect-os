@@ -1,7 +1,8 @@
 import { unstable_cache } from 'next/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
-import { claimUsage, getUserEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
+import { claimUsage, getWorkspaceEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
+import { safeFetchText } from '@/lib/ssrf'
 import { maskPlaceContact } from '@/lib/dataset-metering'
 import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
@@ -49,21 +50,14 @@ function absoluteUrl(value: string, base: string) {
 
 async function enrichWebsite(website: string) {
   if (!website) return { emails: [], contactLinks: [] as string[] }
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), ENRICH_TIMEOUT_MS)
-  try {
-    const response = await fetch(website, { signal: controller.signal, headers: { 'User-Agent': 'AlghahimProspect/1.0 contact-discovery' }, cache: 'no-store' })
-    const contentType = response.headers.get('content-type') ?? ''
-    if (!response.ok || !contentType.includes('text/html')) return { emails: [], contactLinks: [] as string[] }
-    const html = (await response.text()).slice(0, 800_000)
-    const emails = [...new Set((html.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []).map((email) => email.toLowerCase()).filter((email) => !email.endsWith('.png') && !email.endsWith('.jpg')))].slice(0, 5)
-    const links = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((match) => ({ href: absoluteUrl(match[1], website), text: match[2].replace(/<[^>]+>/g, ' ').toLowerCase() })).filter(({ href, text }) => /contact|about|facebook\.com|instagram\.com|linkedin\.com|whatsapp|mailto:/i.test(`${href} ${text}`)).map(({ href }) => href).filter(Boolean)
-    return { emails, contactLinks: [...new Set(links)].slice(0, 8) }
-  } catch {
-    return { emails: [], contactLinks: [] as string[] }
-  } finally {
-    clearTimeout(timeout)
-  }
+  // H6: websiteUri is third-party data — validate host/redirects, cap bytes.
+  const response = await safeFetchText(website, { maxBytes: 800_000, timeoutMs: ENRICH_TIMEOUT_MS, headers: { 'User-Agent': 'AlghahimProspect/1.0 contact-discovery' } })
+  if (!response.ok || !response.contentType.includes('text/html')) return { emails: [], contactLinks: [] as string[] }
+  const html = response.text
+  const base = response.finalUrl || website
+  const emails = [...new Set((html.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []).map((email) => email.toLowerCase()).filter((email) => !email.endsWith('.png') && !email.endsWith('.jpg')))].slice(0, 5)
+  const links = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((match) => ({ href: absoluteUrl(match[1], base), text: match[2].replace(/<[^>]+>/g, ' ').toLowerCase() })).filter(({ href, text }) => /contact|about|facebook\.com|instagram\.com|linkedin\.com|whatsapp|mailto:/i.test(`${href} ${text}`)).map(({ href }) => href).filter(Boolean)
+  return { emails, contactLinks: [...new Set(links)].slice(0, 8) }
 }
 
 async function normalizePlace(place: any): Promise<Place> {
@@ -139,11 +133,7 @@ export async function GET(request: NextRequest) {
   if (billing.suspended) {
     return NextResponse.json({ error: 'Your workspace plan is suspended. Renew billing to search businesses.' }, { status: 403 })
   }
-  const plan = await getUserEntitlements(service, user.id)
-  const usage = await claimUsage(service, membership.workspace_id, 'searches', 1, plan.searchesPerDay, 1)
-  if (!usage.allowed) return usage.unavailable
-    ? NextResponse.json({ error: 'Search metering is temporarily unavailable. Please retry shortly.' }, { status: 503 })
-    : upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
+  const plan = await getWorkspaceEntitlements(service, membership.workspace_id)
   const params = request.nextUrl.searchParams
   const query = params.get('query')?.trim()
   const location = params.get('location')?.trim()
@@ -165,6 +155,12 @@ export async function GET(request: NextRequest) {
   if (!query || query.length < 2) return NextResponse.json({ error: 'Enter a business type or keyword.' }, { status: 400 })
   if (!location || location.length < 2) return NextResponse.json({ error: 'Enter a city, region, or country.' }, { status: 400 })
   if (query.length > 120 || location.length > 120) return NextResponse.json({ error: 'Search inputs are too long.' }, { status: 400 })
+  // M7: claim quota only after inputs validate — invalid requests must
+  // not burn the daily search allowance.
+  const usage = await claimUsage(service, membership.workspace_id, 'searches', 1, plan.searchesPerDay, 1)
+  if (!usage.allowed) return usage.unavailable
+    ? NextResponse.json({ error: 'Search metering is temporarily unavailable. Please retry shortly.' }, { status: 503 })
+    : upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
 
   const runImported = effectiveSources.includes('east_africa_dataset')
   const runDirectory = effectiveSources.includes('directory')

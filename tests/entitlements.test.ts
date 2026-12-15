@@ -56,8 +56,8 @@ describe('getWorkspaceEntitlements', () => {
     expect(await tierFor({ plan: 'professional', status: 'non-renewing', current_period_end: past })).toBe('free')
   })
 
-  it('keeps a non-renewing plan when no period end is recorded', async () => {
-    expect(await tierFor({ plan: 'growth', status: 'non-renewing', current_period_end: null })).toBe('growth')
+  it('suspends a non-renewing plan with no period end (M9 never-expire)', async () => {
+    expect(await tierFor({ plan: 'growth', status: 'non-renewing', current_period_end: null })).toBe('free')
   })
 
   it.each(['cancelled', 'completed', 'pending', 'amount_mismatch', ''])('gives free access for status "%s"', async (status) => {

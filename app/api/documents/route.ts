@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { looksLikeActiveContent, sniffImage } from '@/lib/upload-sniff'
 
 export const runtime = 'nodejs'
 
@@ -82,10 +83,19 @@ export async function POST(request: Request) {
   const auth = await authorizeWorkspace(workspaceId, { write: true })
   if ('response' in auth) return auth.response
 
+  const bytes = new Uint8Array(await item.arrayBuffer())
+  // M6: verify magic bytes / reject active content disguised by extension.
+  const head = new TextDecoder().decode(bytes.slice(0, 8))
+  const magicOk = extension === '.pdf' ? head.startsWith('%PDF-')
+    : extension === '.png' || extension === '.jpg' || extension === '.jpeg' ? sniffImage(bytes)?.contentType === contentType
+    : ['.docx', '.xlsx', '.pptx'].includes(extension) ? bytes[0] === 0x50 && bytes[1] === 0x4b
+    : ['.doc', '.xls', '.ppt'].includes(extension) ? bytes[0] === 0xd0 && bytes[1] === 0xcf
+    : !looksLikeActiveContent(bytes)
+  if (!magicOk) return NextResponse.json({ error: 'That file does not match its type. Upload the original document.' }, { status: 415 })
   const objectPath = `${workspaceId}/${randomUUID()}${extension}`
   const { error: uploadError } = await auth.service.storage
     .from(BUCKET)
-    .upload(objectPath, new Uint8Array(await item.arrayBuffer()), { contentType, upsert: false })
+    .upload(objectPath, bytes, { contentType, upsert: false })
   if (uploadError) {
     console.error('[documents] storage upload failed', uploadError)
     return NextResponse.json({ error: 'The document could not be uploaded.' }, { status: 500 })

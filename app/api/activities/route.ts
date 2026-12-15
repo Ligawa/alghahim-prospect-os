@@ -19,13 +19,12 @@ import { filterVisibleActivities } from '@/lib/activity-scope'
  */
 async function resolveCandidates(userId: string, leadId: string) {
   const service = createServiceClient()
-  const { data: saved } = await service
-    .from('saved_leads')
-    .select('id, lead_id')
-    .eq('user_id', userId)
-    .or(`lead_id.eq.${leadId},id.eq.${leadId},place_id.eq.${leadId}`)
-    .limit(1)
-    .maybeSingle()
+  // M4: eq() lookups only — never interpolate input into .or() filters.
+  let saved = null
+  for (const column of ['lead_id', 'id', 'place_id'] as const) {
+    const { data } = await service.from('saved_leads').select('id, lead_id').eq('user_id', userId).eq(column, leadId).limit(1).maybeSingle()
+    if (data) { saved = data; break }
+  }
   const candidates = [...new Set([leadId, saved?.id, saved?.lead_id].filter((value): value is string => Boolean(value)))]
   return { service, saved: saved ?? null, candidates }
 }

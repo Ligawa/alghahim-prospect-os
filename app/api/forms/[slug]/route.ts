@@ -11,6 +11,7 @@ import {
   type FormRow,
 } from '@/lib/forms'
 import { ipHashFromRequest, isRateLimited, oneHourAgoIso, overHourlyCap } from '@/lib/public-rate-limit'
+import { claimPublicUsage, hashBucket } from '@/lib/provider-quotas'
 
 export const dynamic = 'force-dynamic'
 
@@ -103,6 +104,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return NextResponse.json({ error: 'Too many submissions for this email address. Please try again in an hour.' }, { status: 429 })
   }
 
+  const [byIp, byEmail] = await Promise.all([
+    claimPublicUsage(service, hashBucket(`form-ip:${form.id}:${ipHashFromRequest(request)}`), 'form_submissions', 20),
+    claimPublicUsage(service, hashBucket(`form-email:${form.id}:${submission.email}`), 'form_submissions', 10),
+  ])
+  if (!byIp || !byEmail) return NextResponse.json({ error: 'Too many submissions today. Please try again tomorrow.' }, { status: 429 })
   const sourceUrl = typeof body.sourceUrl === 'string' ? body.sourceUrl.slice(0, 500) : null
   const recorded = await recordSubmission(service, form, submission, sourceUrl)
 

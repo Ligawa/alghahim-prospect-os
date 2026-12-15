@@ -4,6 +4,7 @@ import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { decryptSmtpPassword, encryptSmtpPassword } from '@/lib/smtp-crypto'
 import { recordAuditEvent } from '@/lib/audit'
 import { authorizeEmailSend } from '@/lib/email-send-gate'
+import { assertPublicHost } from '@/lib/ssrf'
 
 async function authorize(workspaceId: string) {
   const supabase = await createServerClient()
@@ -30,15 +31,17 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   if ('response' in auth) return auth.response
   const body = await request.json()
   const host = String(body.host ?? '').trim(); const port = Number(body.port ?? 587); const username = String(body.username ?? '').trim(); const password = String(body.password ?? ''); const encryption = String(body.encryption ?? 'starttls'); const fromName = String(body.fromName ?? '').trim(); const fromEmail = String(body.fromEmail ?? '').trim()
-  if (!host || !username || !password || !fromName || !fromEmail || !Number.isInteger(port) || port < 1 || port > 65535 || !['starttls', 'ssl', 'none'].includes(encryption)) return NextResponse.json({ error: 'Complete all SMTP fields with a valid port and encryption mode.' }, { status: 400 })
+  if (!host || !username || !password || !fromName || !fromEmail || !Number.isInteger(port) || ![25, 465, 587, 2525].includes(port) || !['starttls', 'ssl'].includes(encryption) || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(fromEmail)) return NextResponse.json({ error: 'Complete all SMTP fields with a valid port and encryption mode.' }, { status: 400 })
+  if (!(await assertPublicHost(host))) return NextResponse.json({ error: 'That SMTP host is not allowed.' }, { status: 400 })
   try {
     const transporter = nodemailer.createTransport({ host, port, secure: encryption === 'ssl', requireTLS: encryption === 'starttls', auth: { user: username, pass: password }, connectionTimeout: 10000, greetingTimeout: 10000 })
     await transporter.verify()
   } catch (verifyError) {
-    return NextResponse.json({ error: `SMTP validation failed — settings not saved: ${verifyError instanceof Error ? verifyError.message : 'could not connect'}` }, { status: 400 })
+    console.error('[smtp] validation failed', verifyError)
+    return NextResponse.json({ error: 'SMTP validation failed — settings not saved. Check the host, port and credentials.' }, { status: 400 })
   }
   const { error } = await auth.service.from('workspace_smtp_settings').upsert({ workspace_id: id, host, port, username, password_encrypted: encryptSmtpPassword(password), encryption, from_name: fromName, from_email: fromEmail, updated_by: auth.user.id, updated_at: new Date().toISOString() }, { onConflict: 'workspace_id' })
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'SMTP settings could not be saved.' }, { status: 500 })
   await recordAuditEvent(auth.service, { workspaceId: id, actorId: auth.user.id, eventType: 'smtp_settings_updated', metadata: { host, port, username, encryption, fromEmail } })
   return NextResponse.json({ ok: true })
 }
@@ -58,5 +61,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await transporter.sendMail({ from: `${settings.from_name} <${settings.from_email}>`, to: recipient, subject: 'Prospect OS SMTP test', text: `This test confirms internal email sending is configured for workspace ${id}.` })
     await recordAuditEvent(auth.service, { workspaceId: id, actorId: auth.user.id, eventType: 'smtp_test_sent', metadata: { recipient } })
     return NextResponse.json({ ok: true })
-  } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'SMTP test failed.' }, { status: 502 }) }
+  } catch (error) { console.error('[smtp] test failed', error); return NextResponse.json({ error: 'SMTP test failed. Check the saved settings.' }, { status: 502 }) }
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
-import { getUserEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
+import { getWorkspaceEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
 import { claimDatasetReveal } from '@/lib/dataset-metering'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   if (!lead?.place_id) return NextResponse.json({ error: 'This prospect is no longer available. Search again.' }, { status: 404 })
 
   const { data: saved } = await service.from('saved_leads').select('id').eq('user_id', user.id).eq('place_id', lead.place_id).maybeSingle()
-  const plan = await getUserEntitlements(service, user.id)
+  const plan = await getWorkspaceEntitlements(service, membership.workspace_id)
   if (!saved) {
     const reveal = await claimDatasetReveal(service, membership.workspace_id, user.id, lead.place_id, plan)
     if (!reveal.ok) {
