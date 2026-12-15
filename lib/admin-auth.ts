@@ -19,7 +19,7 @@ export type AdminRole = 'owner' | AdminTeamRole
 const ROLE_SCOPES: Record<AdminRole, string[]> = {
   owner: ['*'],
   admin_manager: ['overview', 'users', 'workspaces', 'requests', 'directory', 'analytics', 'exports'],
-  billing_manager: ['overview', 'billing', 'analytics', 'exports'],
+  billing_manager: ['overview', 'billing', 'analytics'],
   support: ['overview', 'requests', 'users'],
 }
 export function adminRoleCan(role: AdminRole, scope: string): boolean {
