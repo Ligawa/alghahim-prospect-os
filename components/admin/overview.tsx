@@ -64,7 +64,7 @@ export function AdminOverview() {
             <StatCard icon={CreditCard} label="Revenue collected" value={fmtMoney((t.revenueTotal ?? 0) * 100)} hint={`${fmtMoney((t.revenue30d ?? 0) * 100)} in last 30 days`} />
             <StatCard icon={CalendarClock} label="Pilots / trials" value={t.trials ?? 0} hint={`${t.inGrace ?? 0} in grace, ${t.suspended ?? 0} suspended`} />
             <StatCard icon={Target} label="Dataset businesses" value={(t.datasetBusinesses ?? 0).toLocaleString()} hint="East Africa imported dataset" />
-            <StatCard icon={Inbox} label="Form submissions" value={(t.formSubmissions ?? 0).toLocaleString()} hint={data?.health ? `Billing ${data.health.billingEnabled ? 'ON' : 'OFF'} · ${data.health.cycleDays}-day cycle · ${data.health.graceDays}-day grace` : undefined} />
+            <Link href="/admin/requests" className="block rounded-2xl transition-opacity hover:opacity-90" aria-label="View form submissions and sales inquiries in Requests"><StatCard icon={Inbox} label="Form submissions" value={(t.formSubmissions ?? 0).toLocaleString()} hint={`${(t.salesInquiries7d ?? 0).toLocaleString()} sales ${(t.salesInquiries7d ?? 0) === 1 ? 'inquiry' : 'inquiries'} this week · view details in Requests`} /></Link>
           </>
         )}
       </div>

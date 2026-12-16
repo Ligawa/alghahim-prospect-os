@@ -15,7 +15,11 @@ export async function GET() {
   // Currency column arrives with migration 202612130001; fall back to the
   // pre-migration column list (currency defaults KES) so a deploy that
   // lands before the migration never breaks workspace loading.
-  let { data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled, currency, created_at, updated_at').in('id', workspaceIdsFilter).order('created_at', { ascending: true })
+  let { data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled, currency, status, suspended_at, deleted_at, created_at, updated_at').in('id', workspaceIdsFilter).order('created_at', { ascending: true })
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    // Lifecycle columns (202612160001) may lag currency (202612130001).
+    ;({ data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled, currency, created_at, updated_at').in('id', workspaceIdsFilter).order('created_at', { ascending: true }) as typeof data extends never ? never : { data: typeof data; error: typeof error })
+  }
   if (error && (error.code === '42703' || error.code === 'PGRST204')) {
     ;({ data, error } = await supabase.from('workspaces').select('id, name, company_name, description, offer, audience, geography, tone, goals, outreach_rules, crm_enabled, created_at, updated_at').in('id', workspaceIdsFilter).order('created_at', { ascending: true }) as typeof data extends never ? never : { data: typeof data; error: typeof error })
   }
@@ -35,7 +39,10 @@ export async function GET() {
     countOwnedWorkspaces(service, user.id),
   ])
   return NextResponse.json({
-    workspaces: (data ?? []).map((workspace) => ({ ...workspace, currency: normaliseCurrency((workspace as { currency?: string }).currency), role: roleByWorkspace.get(workspace.id) ?? null })),
+    // Soft-deleted workspaces disappear for members; suspended ones stay
+    // listed with their status, and workspace APIs return the clear
+    // suspended message via authorizeWorkspace.
+    workspaces: (data ?? []).filter((workspace) => (workspace as { status?: string }).status !== 'deleted' && !(workspace as { deleted_at?: string | null }).deleted_at).map((workspace) => ({ ...workspace, currency: normaliseCurrency((workspace as { currency?: string }).currency), role: roleByWorkspace.get(workspace.id) ?? null })),
     workspaceLimit: { owned, limit: plan.workspaces, planLabel: plan.label, atLimit: owned >= plan.workspaces },
   })
 }

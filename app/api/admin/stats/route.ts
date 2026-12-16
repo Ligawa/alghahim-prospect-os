@@ -129,7 +129,7 @@ export async function GET() {
   if (wallet?.lowFloat) attention.push({ tone: 'danger', label: `PayHero service wallet float is low: ${wallet.currency} ${wallet.availableBalance.toLocaleString()} — top up or M-Pesa collections may fail`, href: '/admin/billing' })
 
   return NextResponse.json({
-    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings, revenueTotal, revenue30d, trials, inGrace, suspended, datasetBusinesses: datasetCount, formSubmissions },
+    totals: { workspaces: workspaceRows.length, users: users.length, superAdmins: admins, paidWorkspaces, mrr, pendingInvites: inviteRows.length, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, pendingListings, revenueTotal, revenue30d, trials, inGrace, suspended, datasetBusinesses: datasetCount, formSubmissions, salesInquiries7d: inquiries7d },
     health: { billingEnabled: payHeroBillingEnabled(), cycleDays: BILLING_CONFIG.cycleDays, graceDays: BILLING_CONFIG.graceDays, lastBillingRunAt: lastCron.data?.sent_at ?? null, wallet, walletError },
     planBreakdown, signups, recentAudit, attention,
   })
