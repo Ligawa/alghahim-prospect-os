@@ -27,10 +27,10 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
   // existing lower() indexes (migration 202612090001). They AND with the
   // text/location search above. The ilike calls carry no wildcards, so
   // they match the whole value, not a substring.
-  if (filters.category) search = search.ilike('category', filters.category)
-  if (filters.country) search = search.ilike('country', filters.country)
-  if (filters.region) search = search.ilike('region', filters.region)
-  if (filters.city) search = search.ilike('city', filters.city)
+  if (filters.category) search = search.ilike('category', escapeIlikeValue(filters.category))
+  if (filters.country) search = search.ilike('country', escapeIlikeValue(filters.country))
+  if (filters.region) search = search.ilike('region', escapeIlikeValue(filters.region))
+  if (filters.city) search = search.ilike('city', escapeIlikeValue(filters.city))
   if (filters.hasEmail === true) search = search.not('email', 'is', null).neq('email', '')
   else if (filters.hasEmail === false) search = search.or('email.is.null,email.eq.')
   if (filters.hasWebsite === true) search = search.not('website', 'is', null).neq('website', '')
@@ -86,6 +86,11 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
   })
 }
 
+/** Escape LIKE wildcards so filter values match literally in ilike. */
+export function escapeIlikeValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
+}
+
 const FILTER_OPTION_SCAN_PAGE_SIZE = 1000
 const FILTER_OPTION_SCAN_TIMEOUT_MS = 10000
 const FILTER_OPTION_SCAN_CONCURRENCY = 8
@@ -99,11 +104,19 @@ async function scanFilterPage(
     .from('imported_businesses')
     .select('category,country,region,city')
     .order('id', { ascending: true })
-  if (narrow.country) query = query.ilike('country', narrow.country)
-  if (narrow.region) query = query.ilike('region', narrow.region)
-  const { data, error } = await query
+  if (narrow.country) query = query.ilike('country', escapeIlikeValue(narrow.country))
+  if (narrow.region) query = query.ilike('region', escapeIlikeValue(narrow.region))
+  // Counts must match search: quarantined rows are excluded there, so
+  // exclude them here too (retry without filter pre-migration).
+  let { data, error } = await query
+    .is('quarantine_reason', null)
     .range(page * FILTER_OPTION_SCAN_PAGE_SIZE, (page + 1) * FILTER_OPTION_SCAN_PAGE_SIZE - 1)
     .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ;({ data, error } = await query
+      .range(page * FILTER_OPTION_SCAN_PAGE_SIZE, (page + 1) * FILTER_OPTION_SCAN_PAGE_SIZE - 1)
+      .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS)))
+  }
   if (error) {
     console.error('[v0] dataset filter options scan failed', { code: error.code, message: error.message, page })
     throw new Error('East Africa dataset filter options failed.')
@@ -127,9 +140,12 @@ export async function getDatasetFilterOptions(
   narrow: Pick<DatasetFilters, 'country' | 'region'> = {},
 ): Promise<DatasetFilterOptions> {
   let countQuery = service.from('imported_businesses').select('id', { count: 'exact', head: true })
-  if (narrow.country) countQuery = countQuery.ilike('country', narrow.country)
-  if (narrow.region) countQuery = countQuery.ilike('region', narrow.region)
-  const { count, error: countError } = await countQuery.abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+  if (narrow.country) countQuery = countQuery.ilike('country', escapeIlikeValue(narrow.country))
+  if (narrow.region) countQuery = countQuery.ilike('region', escapeIlikeValue(narrow.region))
+  let { count, error: countError } = await countQuery.is('quarantine_reason', null).abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
+  if (countError && (countError.code === '42703' || countError.code === 'PGRST204')) {
+    ;({ count, error: countError } = await countQuery.abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS)))
+  }
   if (countError) {
     console.error('[v0] dataset filter options count failed', { code: countError.code, message: countError.message })
     throw new Error('East Africa dataset filter options failed.')
@@ -161,7 +177,8 @@ export async function getDatasetFilterOptions(
     const { count } = await service
       .from('imported_businesses')
       .select('id', { count: 'exact', head: true })
-      .ilike('country', option.value)
+      .ilike('country', escapeIlikeValue(option.value))
+      .is('quarantine_reason', null)
       .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))
     if (typeof count === 'number') exact.set(option.value.toLowerCase(), count)
   }))
@@ -176,6 +193,7 @@ async function scanAllCountryRows(service: SupabaseClient): Promise<DatasetFilte
     const { data, error } = await service
       .from('imported_businesses')
       .select('country')
+      .is('quarantine_reason', null)
       .order('id', { ascending: true })
       .range(page * FILTER_OPTION_SCAN_PAGE_SIZE, (page + 1) * FILTER_OPTION_SCAN_PAGE_SIZE - 1)
       .abortSignal(AbortSignal.timeout(FILTER_OPTION_SCAN_TIMEOUT_MS))

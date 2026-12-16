@@ -51,7 +51,12 @@ export function looksAutomated(body: Record<string, unknown>, now = Date.now()):
 /** Turnstile when configured; fail closed if secret set but token bad. */
 export async function verifyTurnstile(token: unknown, ip: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY
-  if (!secret) return true
+  if (!secret) {
+    // Misconfiguration: widget shown (site key set) but server cannot
+    // verify — fail closed in production instead of silently passing.
+    if (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY) return false
+    return true
+  }
   if (typeof token !== 'string' || !token) return false
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
