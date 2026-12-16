@@ -2,7 +2,7 @@
  *  Prefix matching without a boundary let /api/contactXYZ inherit the
  *  public status of /api/contact. Dynamic public routes keep an explicit
  *  trailing-slash prefix. */
-export const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/forgot-password', '/pricing', '/contact', '/privacy', '/terms', '/directory/join', '/live-chat-widget.js', '/ticket-widget.js'])
+export const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approval', '/forgot-password', '/pricing', '/contact', '/privacy', '/terms', '/docs', '/api-docs', '/directory/join', '/live-chat-widget.js', '/ticket-widget.js'])
 export const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/', '/sounds/']
 export const PUBLIC_API_PREFIXES = ['/api/book/', '/api/forms/', '/api/live-chat/public/', '/api/support/', '/api/subscribe/', '/api/cron/']
 export const PUBLIC_API_PATHS = new Set([
