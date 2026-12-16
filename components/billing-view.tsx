@@ -19,7 +19,6 @@ type BillingData = {
   configured: boolean
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
   webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean
-  adminTestPayment?: { available: boolean; amount?: number; plan?: string; days?: number }
   seats?: number; plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
   billingConfig?: { pilotDays: number; graceDays: number; softWarnPercent: number; founding: { discountPercent: number; discountMonths: number; priceLockMonths: number; slotsLeft: number; eligible: boolean } }
   pilot?: { available: boolean; days: number }
@@ -129,8 +128,6 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [phone, setPhone] = useState('')
   const [promoCode, setPromoCode] = useState('')
-  const [testPhone, setTestPhone] = useState('')
-  const [startingTestPayment, setStartingTestPayment] = useState(false)
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
   const [paymentMessage, setPaymentMessage] = useState('')
   const [actionError, setActionError] = useState('')
@@ -217,26 +214,6 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
     }
   }
 
-  async function startAdminTestPayment(testPeriod: 'monthly' | 'annual' = 'monthly') {
-    if (!workspaceId || !data?.adminTestPayment?.available) return
-    setStartingTestPayment(true)
-    setActionError('')
-    setPaymentMessage('')
-    try {
-      const response = await fetch('/api/billing/payhero/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId, plan: 'starter', period: 'monthly', phoneNumber: testPhone, testPayment: true, testPaymentPeriod: testPeriod }),
-      })
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.error)
-      setPendingPayment({ reference: body.reference, amount: body.amount, maskedPhone: body.maskedPhone, planName: testPeriod === 'annual' ? 'Starter annual test payment (365 days)' : 'Starter test payment' })
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'Could not send the KES 1 test prompt.')
-    } finally {
-      setStartingTestPayment(false)
-    }
-  }
 
   async function startPilot() {
     if (!workspaceId) return
@@ -390,45 +367,6 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         </ul>
       </section>
 
-      {payHeroEnabled && data.adminTestPayment?.available && (
-        <section aria-labelledby="admin-test-payment" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
-          <p className="font-mono text-xs uppercase tracking-[0.2em] text-amber-700 dark:text-amber-300">Super-admin only</p>
-          <h3 id="admin-test-payment" className="mt-2 text-lg font-semibold">Test payment — KES {data.adminTestPayment.amount ?? 1}</h3>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Sends a real PayHero M-Pesa prompt for exactly KES {data.adminTestPayment.amount ?? 1}. On verified payment, this workspace activates on Starter for 30 days (monthly test) or 365 days (annual test). The transaction and audit log are marked as an admin test; normal plan prices are unchanged. Use a test workspace for the annual test — it will replace this workspace&apos;s current plan period.
-          </p>
-          <div className="mt-4 flex flex-wrap items-end gap-3">
-            <label className="block w-full max-w-sm text-sm font-medium">
-              M-Pesa phone number
-              <input
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="0712 345 678"
-                value={testPhone}
-                onChange={(event) => setTestPhone(event.target.value)}
-                className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3"
-              />
-            </label>
-            <Button
-              onClick={() => startAdminTestPayment('monthly')}
-              disabled={!data.canManage || !data.payhero?.configured || startingTestPayment || pendingPlan !== null || Boolean(pendingPayment) || testPhone.trim().length < 9}
-            >
-              {startingTestPayment && <Loader2 className="size-4 animate-spin" />}
-              Send KES {data.adminTestPayment.amount ?? 1} monthly test prompt
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => startAdminTestPayment('annual')}
-              disabled={!data.canManage || !data.payhero?.configured || startingTestPayment || pendingPlan !== null || Boolean(pendingPayment) || testPhone.trim().length < 9}
-            >
-              {startingTestPayment && <Loader2 className="size-4 animate-spin" />}
-              Send KES {data.adminTestPayment.amount ?? 1} annual test prompt (365 days)
-            </Button>
-          </div>
-          {!data.canManage && <p className="mt-3 text-sm text-muted-foreground">Only the Workspace Owner/Admin can run this test in this workspace.</p>}
-        </section>
-      )}
 
       <div className="flex items-center gap-2" role="group" aria-label="Billing period">
         {([['monthly', 'Every 30 days'], ['annual', 'Annual — 2 months free']] as const).map(([value, label]) => (
