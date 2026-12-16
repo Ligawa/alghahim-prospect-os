@@ -29,7 +29,7 @@
  *   SESSION_DIR             default ./sessions (persist this volume!)
  */
 import { createServer } from 'node:http'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import pino from 'pino'
 import QRCode from 'qrcode'
@@ -81,6 +81,102 @@ function textOf(message) {
     ?? ''
 }
 
+const MAX_MESSAGES_PER_CHAT = 500
+function isUserJid(jid) {
+  return typeof jid === 'string' && (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid'))
+}
+function tsToIso(ts) {
+  const n = Number(ts)
+  return n > 0 ? new Date(n * 1000).toISOString() : null
+}
+function storePath(key) { return path.join(sessionDir(key), 'store.json') }
+
+async function loadStore(key, entry) {
+  try {
+    const data = JSON.parse(await readFile(storePath(key), 'utf8'))
+    for (const c of data.contacts ?? []) if (isUserJid(c.jid)) entry.contacts.set(c.jid, c)
+    for (const c of data.chats ?? []) if (isUserJid(c.jid)) entry.chats.set(c.jid, c)
+    for (const [jid, msgs] of Object.entries(data.messages ?? {})) {
+      if (!isUserJid(jid) || !Array.isArray(msgs)) continue
+      const seen = new Set(); const list = []
+      for (const m of msgs) { if (m?.id && !seen.has(m.id)) { seen.add(m.id); list.push(m) } }
+      list.sort((a,b)=>String(a.sentAt).localeCompare(String(b.sentAt)))
+      entry.messages.set(jid, list.slice(-MAX_MESSAGES_PER_CHAT))
+    }
+  } catch { /* first pairing: no store yet */ }
+}
+function scheduleSave(key, entry) {
+  if (entry.saveTimer) return
+  entry.saveTimer = setTimeout(async () => {
+    entry.saveTimer = null
+    try {
+      await mkdir(sessionDir(key), { recursive: true })
+      const tmp = `${storePath(key)}.tmp`
+      await writeFile(tmp, JSON.stringify({
+        chats: [...entry.chats.values()],
+        contacts: [...entry.contacts.values()],
+        messages: Object.fromEntries(entry.messages),
+      }))
+      await rename(tmp, storePath(key))
+    } catch (e) { logger.warn({ err: e }, 'whatsapp store save failed') }
+  }, 500)
+  entry.saveTimer.unref?.()
+}
+function contactName(entry, jid) {
+  const c = entry.contacts.get(jid)
+  return c?.name || c?.notify || c?.verifiedName || null
+}
+function upsertChat(key, entry, chat) {
+  const jid = chat?.id ?? chat?.jid
+  if (!isUserJid(jid)) return
+  const prev = entry.chats.get(jid) ?? {}
+  const lastAt = tsToIso(chat.conversationTimestamp) ?? prev.lastMessageAt ?? null
+  entry.chats.set(jid, {
+    jid,
+    name: chat.name ?? prev.name ?? contactName(entry, jid),
+    phone: jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : (prev.phone ?? null),
+    lastMessageAt: lastAt,
+    unreadCount: typeof chat.unreadCount === 'number' ? Math.max(0, chat.unreadCount) : (prev.unreadCount ?? 0),
+  })
+  scheduleSave(key, entry)
+}
+function upsertContact(key, entry, contact) {
+  const jid = contact?.id ?? contact?.jid
+  if (!isUserJid(jid)) return
+  const prev = entry.contacts.get(jid) ?? {}
+  entry.contacts.set(jid, { ...prev, jid,
+    name: contact.name ?? prev.name ?? null,
+    notify: contact.notify ?? prev.notify ?? null,
+    verifiedName: contact.verifiedName ?? prev.verifiedName ?? null })
+  const chat = entry.chats.get(jid)
+  if (chat && !chat.name) chat.name = contactName(entry, jid)
+  scheduleSave(key, entry)
+}
+function addMessage(key, entry, msg) {
+  const chatJid = msg?.key?.remoteJid
+  if (!isUserJid(chatJid) || !msg.key?.id) return null
+  const body = textOf(msg.message)
+  if (!body) return null
+  const record = { id: msg.key.id, chatJid, fromMe: Boolean(msg.key.fromMe), body,
+    sentAt: tsToIso(msg.messageTimestamp) ?? new Date().toISOString() }
+  const list = entry.messages.get(chatJid) ?? []
+  if (!list.some((m) => m.id === record.id)) {
+    list.push(record)
+    list.sort((a,b)=>String(a.sentAt).localeCompare(String(b.sentAt)))
+    entry.messages.set(chatJid, list.slice(-MAX_MESSAGES_PER_CHAT))
+  }
+  const prev = entry.chats.get(chatJid)
+  entry.chats.set(chatJid, {
+    jid: chatJid,
+    name: prev?.name ?? (!record.fromMe ? (msg.pushName ?? contactName(entry, chatJid)) : contactName(entry, chatJid)),
+    phone: chatJid.endsWith('@s.whatsapp.net') ? chatJid.split('@')[0] : (prev?.phone ?? null),
+    lastMessageAt: !prev?.lastMessageAt || record.sentAt > prev.lastMessageAt ? record.sentAt : prev.lastMessageAt,
+    unreadCount: prev?.unreadCount ?? 0,
+  })
+  scheduleSave(key, entry)
+  return record
+}
+
 async function startSession(key) {
   const existing = sessions.get(key)
   if (existing && existing.status !== 'disconnected' && existing.status !== 'logged_out') return existing
@@ -92,16 +188,24 @@ async function startSession(key) {
   const entry = {
     sock: null, status: 'connecting', qrDataUrl: null, phone: null,
     chats: existing?.chats ?? new Map(), messages: existing?.messages ?? new Map(),
+    contacts: existing?.contacts ?? new Map(), saveTimer: null,
     checkTimes: existing?.checkTimes ?? [],
   }
   sessions.set(key, entry)
+  if (!existing) await loadStore(key, entry)
 
   const sock = makeWASocket({
     version, auth: state, logger, printQRInTerminal: false,
     // No message store: retry receipts ask for the original message, and
     // Baileys crashes if getMessage is missing/throws. Returning undefined
     // tells it the message is unavailable instead of taking the worker down.
-    getMessage: async () => undefined,
+    syncFullHistory: true,
+    markOnlineOnConnect: false,
+    getMessage: async (key_) => {
+      const list = entry.messages.get(key_?.remoteJid) ?? []
+      const found = list.find((m) => m.id === key_?.id)
+      return found ? { conversation: found.body } : undefined
+    },
   })
   entry.sock = sock
   sock.ev.on('creds.update', saveCreds)
@@ -140,43 +244,30 @@ async function startSession(key) {
     }
   })
 
-  sock.ev.on('chats.upsert', (chats) => {
-    for (const chat of chats) {
-      if (!chat.id?.endsWith('@s.whatsapp.net')) continue // one-to-one only, no groups/broadcast
-      entry.chats.set(chat.id, {
-        jid: chat.id,
-        name: chat.name ?? null,
-        phone: chat.id.split('@')[0],
-        lastMessageAt: chat.conversationTimestamp
-          ? new Date(Number(chat.conversationTimestamp) * 1000).toISOString() : null,
-        unreadCount: chat.unreadCount ?? 0,
-      })
-    }
+  // History sync: without these, a freshly linked device shows no chats.
+  sock.ev.on('messaging-history.set', ({ chats = [], contacts = [], messages = [] }) => {
+    for (const c of contacts) upsertContact(key, entry, c)
+    for (const c of chats) upsertChat(key, entry, c)
+    for (const m of messages) addMessage(key, entry, m)
+    logger.info({ chats: entry.chats.size }, 'whatsapp history synced')
+    scheduleSave(key, entry)
   })
+  sock.ev.on('chats.set', ({ chats = [] }) => { for (const c of chats) upsertChat(key, entry, c) })
+  sock.ev.on('chats.upsert', (chats) => { for (const c of chats) upsertChat(key, entry, c) })
+  sock.ev.on('chats.update', (updates) => { for (const c of updates) upsertChat(key, entry, c) })
+  sock.ev.on('chats.delete', (jids) => {
+    for (const jid of jids) { entry.chats.delete(jid); entry.messages.delete(jid) }
+    scheduleSave(key, entry)
+  })
+  sock.ev.on('contacts.set', ({ contacts = [] }) => { for (const c of contacts) upsertContact(key, entry, c) })
+  sock.ev.on('contacts.upsert', (contacts) => { for (const c of contacts) upsertContact(key, entry, c) })
+  sock.ev.on('contacts.update', (updates) => { for (const c of updates) upsertContact(key, entry, c) })
+  sock.ev.on('messages.set', ({ messages = [] }) => { for (const m of messages) addMessage(key, entry, m) })
 
-  sock.ev.on('messages.upsert', async ({ messages }) => {
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
     for (const msg of messages) {
-      const chatJid = msg.key?.remoteJid
-      if (!chatJid?.endsWith('@s.whatsapp.net')) continue
-      const body = textOf(msg.message)
-      if (!body) continue
-      const record = {
-        id: msg.key.id,
-        chatJid,
-        fromMe: Boolean(msg.key.fromMe),
-        body,
-        sentAt: new Date(Number(msg.messageTimestamp ?? Date.now() / 1000) * 1000).toISOString(),
-      }
-      const list = entry.messages.get(chatJid) ?? []
-      if (!list.some((m) => m.id === record.id)) list.push(record)
-      entry.messages.set(chatJid, list.slice(-200))
-      if (!entry.chats.has(chatJid)) {
-        entry.chats.set(chatJid, {
-          jid: chatJid, name: msg.pushName ?? null, phone: chatJid.split('@')[0],
-          lastMessageAt: record.sentAt, unreadCount: record.fromMe ? 0 : 1,
-        })
-      }
-      await notify(key, { type: 'message', message: record })
+      const record = addMessage(key, entry, msg)
+      if (record && type === 'notify') await notify(key, { type: 'message', message: record })
     }
   })
 
@@ -189,15 +280,15 @@ function publicStatus(entry) {
     status: entry.status,
     phone: entry.phone,
     qrDataUrl: entry.status === 'awaiting_qr' ? entry.qrDataUrl : null,
-    chats: entry.status === 'connected'
-      ? [...entry.chats.values()]
-        .map((chat) => {
-          const msgs = entry.messages.get(chat.jid) ?? []
-          const last = msgs[msgs.length - 1]
-          return { ...chat, lastMessage: last ? `${last.fromMe ? 'You: ' : ''}${last.body}` : null }
-        })
-        .sort((a, b) => String(b.lastMessageAt).localeCompare(String(a.lastMessageAt)))
-      : [],
+    chats: [...entry.chats.values()]
+      .map((chat) => {
+        const msgs = entry.messages.get(chat.jid) ?? []
+        const last = msgs[msgs.length - 1]
+        return { ...chat, name: chat.name ?? contactName(entry, chat.jid),
+          lastMessageAt: chat.lastMessageAt ?? last?.sentAt ?? null,
+          lastMessage: last ? `${last.fromMe ? 'You: ' : ''}${last.body}` : null }
+      })
+      .sort((a, b) => String(b.lastMessageAt ?? '').localeCompare(String(a.lastMessageAt ?? ''))),
   }
 }
 
@@ -226,7 +317,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && action === 'messages') {
       const entry = sessions.get(key)
       const chatJid = url.searchParams.get('chatJid') ?? ''
-      return json(res, 200, { messages: entry?.messages.get(chatJid) ?? [] })
+      return json(res, 200, { messages: [...(entry?.messages.get(chatJid) ?? [])].sort((a,b)=>String(a.sentAt).localeCompare(String(b.sentAt))) })
     }
     if (req.method === 'POST' && action === 'connect') {
       const entry = await startSession(key)
@@ -254,6 +345,7 @@ const server = createServer(async (req, res) => {
         return json(res, 400, { error: 'Invalid phone or message' })
       }
       const sent = await entry.sock.sendMessage(`${phone}@s.whatsapp.net`, { text })
+      if (sent?.key) addMessage(key, entry, { key: sent.key, message: { conversation: text }, messageTimestamp: Math.floor(Date.now()/1000) })
       return json(res, 200, { ok: true, messageId: sent?.key?.id ?? null })
     }
     if (req.method === 'POST' && action === 'check') {
