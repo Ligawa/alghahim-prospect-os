@@ -16,13 +16,14 @@ type ClientOptions = { cookies: { getAll: () => unknown; setAll: (cookies: Cooki
 
 // Simulates Supabase validating the session and refreshing the token:
 // getUser() calls setAll with the rotated auth cookie before returning.
-function mockAuth(user: unknown, refreshes: CookieToSet[][] = [[{ name: 'sb-test-auth-token', value: 'refreshed-token', options: { path: '/', httpOnly: true } }]]) {
+function mockAuth(user: unknown, refreshes: CookieToSet[][] = [[{ name: 'sb-test-auth-token', value: 'refreshed-token', options: { path: '/', httpOnly: true } }]], claims: Record<string, unknown> | null = null) {
   mocks.createServerClient.mockImplementation((_url: string, _key: string, options: ClientOptions) => ({
     auth: {
       getUser: async () => {
         for (const cookies of refreshes) options.cookies.setAll(cookies)
         return { data: { user } }
       },
+      getClaims: async () => ({ data: claims ? { claims } : null }),
     },
   }))
 }
@@ -56,6 +57,26 @@ describe('proxy session cookies (11 Dec 2026 sign-out regression)', () => {
     expect(response.status).toBe(307)
     expect(response.headers.get('location')).toBe('http://localhost/')
     expect(response.headers.get('set-cookie')).toContain('sb-test-auth-token=refreshed-token')
+  })
+
+  it('lets an aal1 admin reach the MFA prompt instead of bouncing to Overview (16 Dec 2026)', async () => {
+    mockAuth(signedIn, undefined, { sub: 'user-1', aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 3600 })
+    const response = await proxy(request('/login?mfa=required&next=%2Fadmin'))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('sends an already-aal2 admin from the MFA login link to the safe next path', async () => {
+    mockAuth(signedIn, undefined, { sub: 'user-1', aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3600 })
+    const response = await proxy(request('/login?mfa=required&next=%2Fadmin'))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('http://localhost/admin')
+  })
+
+  it('never uses the MFA next param as an open redirect', async () => {
+    mockAuth(signedIn, undefined, { sub: 'user-1', aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3600 })
+    const response = await proxy(request('/login?mfa=required&next=https%3A%2F%2Fevil.example'))
+    expect(response.headers.get('location')).toBe('http://localhost/')
   })
 
   it('forwards the refreshed cookie header to route handlers, not the stale one', async () => {
