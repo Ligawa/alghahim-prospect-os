@@ -75,6 +75,7 @@ export type WhatsAppChat = {
   name: string | null
   phone: string | null
   lastMessageAt: string | null
+  lastMessage?: string | null
   unreadCount: number
 }
 
