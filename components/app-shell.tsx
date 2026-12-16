@@ -78,8 +78,8 @@ export function AppShell({
       .catch(() => { if (active) setAccountId(null) })
     return () => { active = false }
   }, [])
-  const active = normalizeReturnView(activeView)
-  const inCrm = crmEnabled && isCrmReturnView(active)
+  const active = activeView === 'WhatsApp' ? 'WhatsApp' : normalizeReturnView(activeView)
+  const inCrm = crmEnabled && active !== 'WhatsApp' && isCrmReturnView(active)
 
   const navGroups = [
     { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach', 'WhatsApp'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
@@ -105,7 +105,7 @@ export function AppShell({
           <div className="flex min-h-0 flex-1 flex-col p-3">
             {inCrm ? (
               <CrmSidebar
-                active={active}
+                active={active as CrmView}
                 onNavigate={(view: CrmView) => go(view)}
                 onBackToProspecting={() => go('Prospects')}
               />
