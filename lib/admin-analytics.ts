@@ -1,6 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { datasetCountsNeon } from '@/lib/dataset-db'
-import { resolveSubscription, type SubscriptionRow } from '@/lib/entitlements'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 type Service = SupabaseClient
 const DAY = 86_400_000
@@ -61,45 +60,6 @@ export async function exactCountryCounts(
   return exact.sort((a, b) => b.businesses - a.businesses)
 }
 
-
-export type SubscriptionPlanRow = { plan: string; active: number; trial: number; pastDue: number; suspended: number; other: number; total: number }
-
-/**
- * Bucket subscriptions by RESOLVED state, not raw status (16 Dec 2026:
- * Analytics showed all zeros). Raw-status counting missed every row whose
- * status is inactive (signup chosen-plan / unpaid onboard), attention,
- * non-renewing (manual grant with an end date), trialing, cancelled or
- * completed, and mis-bucketed active/trial rows past their period end.
- * resolveSubscription is the same source of truth Admin Workspaces,
- * Billing and Overview use. `other` keeps inactive/cancelled/free rows
- * visible instead of silently dropping them; plan/status are normalised
- * so casing/whitespace variants cannot fall out of the table.
- */
-export function subscriptionsByPlan(subs: SubscriptionRow[], now = new Date()): SubscriptionPlanRow[] {
-  return ['free', 'starter', 'growth', 'professional'].map((plan) => {
-    const rows = subs.filter((sub) => String(sub.plan ?? '').trim().toLowerCase() === plan)
-    const bucket = { plan, active: 0, trial: 0, pastDue: 0, suspended: 0, other: 0, total: rows.length }
-    for (const sub of rows) {
-      const resolved = resolveSubscription({ ...sub, plan, status: String(sub.status ?? '').trim().toLowerCase() }, now)
-      if (resolved.state === 'active' || resolved.state === 'non_renewing') bucket.active += 1
-      else if (resolved.state === 'trial') bucket.trial += 1
-      else if (resolved.state === 'grace' || resolved.state === 'attention') bucket.pastDue += 1
-      else if (resolved.state === 'read_only') bucket.suspended += 1
-      else bucket.other += 1
-    }
-    return bucket
-  })
-}
-
-export function subscriptionTotals(subs: SubscriptionRow[], now = new Date()) {
-  const rows = subscriptionsByPlan(subs, now)
-  return {
-    trials: rows.reduce((sum, row) => sum + row.trial, 0),
-    pastDue: rows.reduce((sum, row) => sum + row.pastDue, 0),
-    suspended: rows.reduce((sum, row) => sum + row.suspended, 0),
-  }
-}
-
 export async function getAdminAnalytics(service: Service) {
   const now = Date.now()
   const since30 = new Date(now - 30 * DAY).toISOString()
@@ -109,18 +69,9 @@ export async function getAdminAnalytics(service: Service) {
     return error ? 0 : total ?? 0
   }
 
-  // Full subscription columns, with the same legacy fallback
-  // getSubscriptionRow uses: selecting a not-yet-migrated column
-  // (trial_ends_at/grace_ends_at) fails the WHOLE query, and the old code
-  // swallowed that error as subs=[] — every plan bucket showed a false
-  // "verified zero". Surface any remaining error instead of hiding it.
-  let subscriptions = await service.from('workspace_subscriptions').select('plan, status, current_period_start, current_period_end, trial_ends_at, grace_ends_at')
-  if (subscriptions.error && (subscriptions.error.code === '42703' || subscriptions.error.code === 'PGRST204')) {
-    subscriptions = await service.from('workspace_subscriptions').select('plan, status, current_period_end') as typeof subscriptions
-  }
-  const subscriptionsError = subscriptions.error ? subscriptions.error.message : null
-  const [transactions, workspaces, inquiries, formSubs, datasetByCountry] = await Promise.all([
+  const [transactions, subscriptions, workspaces, inquiries, formSubs, datasetByCountry] = await Promise.all([
     fetchAllRows<any>(() => service.from('billing_transactions').select('amount, status, plan, created_at').order('created_at', { ascending: true })),
+    service.from('workspace_subscriptions').select('plan, status, current_period_end, trial_ends_at'),
     service.from('workspaces').select('id, created_at'),
     service.from('sales_inquiries').select('id, created_at'),
     service.from('form_submissions').select('id, created_at'),
@@ -135,10 +86,15 @@ export async function getAdminAnalytics(service: Service) {
     return { date: start.toISOString().slice(0, 10), revenueKes: rows.reduce((sum, row) => sum + (row.amount ?? 0), 0) / 100, payments: rows.length }
   })
 
-  const subs = (subscriptions.data ?? []) as SubscriptionRow[]
-  const byPlan = subscriptionsByPlan(subs, new Date(now))
-  const subTotals = subscriptionTotals(subs, new Date(now))
-  const byStatus = [...new Set(subs.map((s) => String(s.status ?? '').trim().toLowerCase() || 'unknown'))].map((status) => ({ status, count: subs.filter((s) => (String(s.status ?? '').trim().toLowerCase() || 'unknown') === status).length }))
+  const subs = subscriptions.data ?? []
+  const byPlan = ['starter', 'growth', 'professional'].map((plan) => ({
+    plan,
+    active: subs.filter((s) => s.plan === plan && s.status === 'active').length,
+    trial: subs.filter((s) => s.plan === plan && s.status === 'trial').length,
+    pastDue: subs.filter((s) => s.plan === plan && (s.status === 'past_due' || s.status === 'grace')).length,
+    suspended: subs.filter((s) => s.plan === plan && s.status === 'read_only').length,
+  }))
+  const byStatus = [...new Set(subs.map((s) => s.status))].map((status) => ({ status, count: subs.filter((s) => s.status === status).length }))
 
   const signupsByDay = Array.from({ length: 30 }, (_, i) => {
     const start = new Date(now - (29 - i) * DAY); start.setUTCHours(0, 0, 0, 0)
@@ -169,7 +125,7 @@ export async function getAdminAnalytics(service: Service) {
     generatedAt: new Date(now).toISOString(),
     sources: {
       revenueByDay: 'billing_transactions where status=success (amount in cents /100)',
-      subscriptionsByPlan: 'workspace_subscriptions grouped by plan + resolved state (active/non-renewing, trial, grace/attention, read-only/suspended, other incl. inactive/cancelled)',
+      subscriptionsByPlan: 'workspace_subscriptions grouped by plan+status',
       subscriptionsByStatus: 'workspace_subscriptions grouped by status',
       signupsByDay: 'workspaces.created_at per day',
       formsByDay: 'sales_inquiries + form_submissions per day',
@@ -182,10 +138,9 @@ export async function getAdminAnalytics(service: Service) {
       successfulPayments: paid.length,
       workspaces: (workspaces.data ?? []).length,
       profiles: usersTotal,
-      trials: subTotals.trials,
-      pastDue: subTotals.pastDue,
-      suspended: subTotals.suspended,
-      subscriptions: subs.length,
+      trials: subs.filter((s) => s.status === 'trial').length,
+      pastDue: subs.filter((s) => s.status === 'past_due' || s.status === 'grace').length,
+      suspended: subs.filter((s) => s.status === 'read_only').length,
       datasetBusinesses: datasetTotal,
       datasetWithEmail,
       datasetWithPhone,
@@ -193,7 +148,6 @@ export async function getAdminAnalytics(service: Service) {
       salesInquiries: (inquiries.data ?? []).length,
       formSubmissions: (formSubs.data ?? []).length,
     },
-    subscriptionsError,
     revenueByDay,
     subscriptionsByPlan: byPlan,
     subscriptionsByStatus: byStatus,
