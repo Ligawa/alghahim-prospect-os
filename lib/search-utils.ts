@@ -19,6 +19,13 @@ export type SearchablePlace = {
   phone?: string | null
   website?: string | null
   source?: string
+  emails?: string[]
+  contactLinks?: string[]
+  rating?: number | null
+  reviewsCount?: number
+  mapsUrl?: string
+  location?: string
+  industry?: string
 }
 
 const SOURCE_PRIORITY: Record<string, number> = {
@@ -53,11 +60,23 @@ export function normalizeCompanyName(value: string): string {
     .trim()
 }
 
-/** Kenyan numbers in +254 / 254 / 0 formats collapse to the same 9-digit key. */
+/**
+ * East African numbers in international (+254…) and local trunk (0…)
+ * formats collapse to the same national key, so a dataset row and a
+ * Google Places row for one business dedupe in every covered country,
+ * not only Kenya. Calling codes: KE 254, TZ 255, UG 256, RW 250,
+ * BI 257, SS 211, ET 251.
+ */
+const EA_CALLING_CODES = ['254', '255', '256', '250', '257', '211', '251']
+
 export function normalizePhone(value: string | null | undefined): string {
   const digits = (value ?? '').replace(/\D/g, '')
-  if (digits.length === 12 && digits.startsWith('254')) return digits.slice(3)
-  if (digits.length === 10 && digits.startsWith('0')) return digits.slice(1)
+  for (const code of EA_CALLING_CODES) {
+    if (digits.startsWith(code) && digits.length >= code.length + 7) {
+      return digits.slice(code.length).replace(/^0/, '')
+    }
+  }
+  if (digits.length >= 9 && digits.startsWith('0')) return digits.slice(1)
   return digits
 }
 
@@ -88,8 +107,8 @@ function sourcePriority(place: SearchablePlace): number {
  */
 export function dedupePlaces<T extends SearchablePlace>(places: T[]): T[] {
   const ordered = [...places].sort((a, b) => sourcePriority(a) - sourcePriority(b))
-  const seenPhones = new Set<string>()
-  const seenHosts = new Set<string>()
+  const seenPhones = new Map<string, T>()
+  const seenHosts = new Map<string, T>()
   const kept: T[] = []
   for (const place of ordered) {
     const name = normalizeCompanyName(place.company)
@@ -101,15 +120,42 @@ export function dedupePlaces<T extends SearchablePlace>(places: T[]): T[] {
     const host = normalizeWebsiteHost(place.website)
     const phoneKey = phone ? `${name}|phone:${phone}` : ''
     const hostKey = host ? `${name}|host:${host}` : ''
-    const duplicate =
-      (phoneKey && seenPhones.has(phoneKey)) ||
-      (!phoneKey && hostKey && seenHosts.has(hostKey))
-    if (duplicate) continue
-    if (phoneKey) seenPhones.add(phoneKey)
-    if (hostKey) seenHosts.add(hostKey)
+    const existing =
+      (phoneKey ? seenPhones.get(phoneKey) : undefined) ??
+      (!phoneKey && hostKey ? seenHosts.get(hostKey) : undefined)
+    if (existing) {
+      mergeMissingFields(existing, place)
+      continue
+    }
+    if (phoneKey) seenPhones.set(phoneKey, place)
+    if (hostKey) seenHosts.set(hostKey, place)
     kept.push(place)
   }
   return kept
+}
+
+/**
+ * The surviving (higher-priority) row keeps its identity and contacts;
+ * fields it lacks are filled from the duplicate — e.g. a dataset row
+ * gains the Google rating, review count and Maps link instead of those
+ * being thrown away with the Google row.
+ */
+function mergeMissingFields<T extends SearchablePlace>(target: T, duplicate: T): void {
+  if (!target.phone && duplicate.phone) target.phone = duplicate.phone
+  if (!target.website && duplicate.website) target.website = duplicate.website
+  if (!target.mapsUrl && duplicate.mapsUrl) target.mapsUrl = duplicate.mapsUrl
+  if ((target.rating === null || target.rating === undefined) && duplicate.rating != null) {
+    target.rating = duplicate.rating
+    target.reviewsCount = duplicate.reviewsCount
+  }
+  if (!target.location && duplicate.location) target.location = duplicate.location
+  if (!target.industry && duplicate.industry) target.industry = duplicate.industry
+  if (duplicate.emails?.length) {
+    target.emails = [...new Set([...(target.emails ?? []), ...duplicate.emails])]
+  }
+  if (duplicate.contactLinks?.length) {
+    target.contactLinks = [...new Set([...(target.contactLinks ?? []), ...duplicate.contactLinks])]
+  }
 }
 
 /** Keep only results from the requested sources. */

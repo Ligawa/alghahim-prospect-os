@@ -186,6 +186,11 @@ export async function GET(request: NextRequest) {
     console.error('[v0] business directory search failed', directoryResult.reason)
     warnings.push('The business directory could not be searched.')
   }
+  if (runGoogle && !process.env.GOOGLE_MAPS_API_KEY) {
+    // Never silently dataset-only: if Google was requested but no key is
+    // configured, say so instead of returning googleCount 0 with no note.
+    warnings.push('Google Places is not configured on this deployment, so only the dataset and directory were searched.')
+  }
   if (googleResult.status === 'rejected') {
     console.error('[v0] Google Places search failed', googleResult.reason)
     warnings.push('Google Places timed out or is temporarily unavailable.')
