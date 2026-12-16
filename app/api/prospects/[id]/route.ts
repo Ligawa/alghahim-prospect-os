@@ -4,6 +4,7 @@ import { isPlaceholderEmail } from '@/lib/email-utils'
 import { isUuid } from '@/lib/uuid'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { maskPlaceContact } from '@/lib/dataset-metering'
+import { datasetByKeyNeon } from '@/lib/dataset-db'
 import {withProbabilityFallback, outcomeLeadIdCandidates } from '@/lib/lead-outcomes'
 
 const LEAD_FIELDS = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status, notes'
@@ -135,12 +136,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (lead) {
       const placeId = typeof lead.place_id === 'string' ? lead.place_id : ''
       if (placeId.startsWith('east-africa:')) {
-        const { data: datasetRow, error: datasetError } = await auth.service
-          .from('imported_businesses')
-          .select('contact_person, email, phone, source_url')
-          .eq('dataset_key', placeId.slice('east-africa:'.length))
-          .maybeSingle()
-        if (datasetError) throw datasetError
+        const neonRow = await datasetByKeyNeon(placeId.slice('east-africa:'.length)).catch(() => undefined)
+        let datasetRow: { contact_person: string | null; email: string | null; phone: string | null; source_url: string | null } | null
+        if (neonRow !== undefined) {
+          datasetRow = neonRow
+        } else {
+          const { data, error: datasetError } = await auth.service
+            .from('imported_businesses')
+            .select('contact_person, email, phone, source_url')
+            .eq('dataset_key', placeId.slice('east-africa:'.length))
+            .maybeSingle()
+          if (datasetError) throw datasetError
+          datasetRow = data
+        }
         if (datasetRow) {
           const datasetEmail = typeof datasetRow.email === 'string' ? datasetRow.email.trim() : ''
           datasetContact = {

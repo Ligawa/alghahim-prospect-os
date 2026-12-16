@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { datasetCountsNeon } from '@/lib/dataset-db'
 
 type Service = SupabaseClient
 const DAY = 86_400_000
@@ -108,12 +109,14 @@ export async function getAdminAnalytics(service: Service) {
     return { date: start.toISOString().slice(0, 10), inquiries: within(inquiries.data ?? []), formSubmissions: within(formSubs.data ?? []) }
   })
 
-  const datasetCountries = await exactCountryCounts(service, countByCountry(datasetByCountry))
+  const neonCounts = await datasetCountsNeon().catch(() => null)
+  const datasetCountries = neonCounts?.byCountry
+    ?? await exactCountryCounts(service, countByCountry(datasetByCountry))
 
   const [datasetTotal, datasetWithEmail, datasetWithPhone, activity7d, usersTotal] = await Promise.all([
-    count('imported_businesses'),
-    count('imported_businesses', (q) => q.not('email', 'is', null).neq('email', '')),
-    count('imported_businesses', (q) => q.not('phone', 'is', null).neq('phone', '')),
+    neonCounts ? Promise.resolve(neonCounts.total) : count('imported_businesses'),
+    neonCounts ? Promise.resolve(neonCounts.withEmail) : count('imported_businesses', (q) => q.not('email', 'is', null).neq('email', '')),
+    neonCounts ? Promise.resolve(neonCounts.withPhone) : count('imported_businesses', (q) => q.not('phone', 'is', null).neq('phone', '')),
     count('activity_events', (q) => q.gte('created_at', new Date(now - 7 * DAY).toISOString())),
     count('profiles'),
   ])

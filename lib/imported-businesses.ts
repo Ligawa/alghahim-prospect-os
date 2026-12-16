@@ -8,11 +8,19 @@ import {
   type DatasetFilterRow,
   type DatasetFilters,
 } from '@/lib/dataset-filters'
+import { datasetFilterOptionsNeon, searchDatasetNeon } from '@/lib/dataset-db'
 
 export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 300, filters: DatasetFilters = {}) {
   const term = sanitizeSearchTerm(query)
   const placeTerms = searchLocationTerms(location)
   if (!term || !placeTerms.length) return []
+
+  // Neon dataset (DATASET_DATABASE_URL set): same shape, Supabase untouched.
+  const neonRows = await searchDatasetNeon(term, placeTerms, limit, filters).catch((reason) => {
+    console.error('[dataset] Neon search failed, falling back to Supabase', reason)
+    return null
+  })
+  if (neonRows) return neonRows.map(mapDatasetRow)
 
   let search = service
     .from('imported_businesses')
@@ -59,7 +67,10 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
     throw new Error('East Africa dataset search failed.')
   }
 
-  return (data ?? []).map((business) => {
+  return (data ?? []).map(mapDatasetRow)
+}
+
+function mapDatasetRow(business: any) {
     const locationLabel = [business.locality, business.city, business.region, business.country].filter(Boolean).join(', ')
     const id = `east-africa:${business.dataset_key}`
     return {
@@ -83,7 +94,6 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
       contactPerson: business.contact_person ?? '',
       expertise: business.expertise ?? '',
     }
-  })
 }
 
 /** Escape LIKE wildcards so filter values match literally in ilike. */
@@ -139,6 +149,11 @@ export async function getDatasetFilterOptions(
   service: SupabaseClient,
   narrow: Pick<DatasetFilters, 'country' | 'region'> = {},
 ): Promise<DatasetFilterOptions> {
+  const neonOptions = await datasetFilterOptionsNeon(narrow).catch((reason) => {
+    console.error('[dataset] Neon filter options failed, falling back to Supabase', reason)
+    return null
+  })
+  if (neonOptions) return neonOptions
   let countQuery = service.from('imported_businesses').select('id', { count: 'exact', head: true })
   if (narrow.country) countQuery = countQuery.ilike('country', escapeIlikeValue(narrow.country))
   if (narrow.region) countQuery = countQuery.ilike('region', escapeIlikeValue(narrow.region))

@@ -3,6 +3,7 @@ import { authorizeWorkspace } from '@/lib/workspace-authorization'
 import { withProbabilityFallback } from '@/lib/lead-outcomes'
 import { loadSavedProspects } from '@/lib/saved-prospects'
 import { buildOverview, type DatasetCoverage } from '@/lib/overview-dashboard'
+import { datasetCountsNeon } from '@/lib/dataset-db'
 
 /**
  * Overview dashboard data (Phase 3 §3.6). One fixed view whose numbers
@@ -36,6 +37,11 @@ async function liveDatasetCoverage(service: any): Promise<DatasetCoverage | null
     return total
   }
   try {
+    const neonCounts = await datasetCountsNeon().catch(() => null)
+    if (neonCounts) {
+      const percent = (value: number) => (neonCounts.total ? Math.round((value / neonCounts.total) * 1000) / 10 : 0)
+      return { businesses: neonCounts.total, emailPercent: percent(neonCounts.withEmail), namedContactPercent: percent(neonCounts.withContact) }
+    }
     const [businesses, withEmail, withContact] = await Promise.all([
       count(),
       count((q) => q.not('email', 'is', null).neq('email', '')),
