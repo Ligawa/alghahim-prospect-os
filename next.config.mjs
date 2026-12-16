@@ -5,6 +5,16 @@ const withNextIntl = createNextIntlPlugin('./i18n/request.ts')
 const nextConfig = {
   poweredByHeader: false,
   typescript: { ignoreBuildErrors: true },
+  async rewrites() {
+    // Documentation subdomains (Wilson, 16 Dec 2026): docs.* serves the
+    // product documentation, api-docs.* / api.* serve the partner API
+    // documentation. Domains are added in Vercel + Cloudflare DNS.
+    return [
+      { source: '/', has: [{ type: 'host', value: 'docs.prospect.alghahim.co.ke' }], destination: '/docs' },
+      { source: '/', has: [{ type: 'host', value: 'api-docs.prospect.alghahim.co.ke' }], destination: '/api-docs' },
+      { source: '/', has: [{ type: 'host', value: 'api.prospect.alghahim.co.ke' }], destination: '/api-docs' },
+    ]
+  },
   async headers() {
     return [{ source: '/(.*)', headers: [
       { key: 'X-Content-Type-Options', value: 'nosniff' },
