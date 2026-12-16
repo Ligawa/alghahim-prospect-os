@@ -4,6 +4,9 @@ import { recordAuditEvent } from '@/lib/audit'
 import { getWorkspaceEntitlements, ENTITLEMENTS } from '@/lib/entitlements'
 import { seatCount } from '@/lib/admin-workspace-stats'
 import { mirroredCampaignCount } from '@/lib/campaign-sequence-reconcile'
+import { formatActiveDuration, isProtectedWorkspace, subscriptionExpiry, workspaceLifecycleStatus } from '@/lib/admin-lifecycle'
+import { resolveSubscription } from '@/lib/entitlements'
+import { applyWorkspaceLifecycle } from '@/lib/admin-workspace-lifecycle-server'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdminApi('workspaces')
@@ -54,8 +57,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const owner = workspace.created_by ? userById.get(workspace.created_by) : null
   const savedLeads = workspace.created_by ? (await service.from('saved_leads').select('id', { count: 'exact', head: true }).eq('user_id', workspace.created_by)).count ?? 0 : 0
 
+  const lifecycle = workspaceLifecycleStatus(workspace)
+  const expiry = subscriptionExpiry(subscription.data ?? null, resolveSubscription(subscription.data ?? null))
   return NextResponse.json({
-    workspace: { ...workspace, owner_email: owner?.email ?? null },
+    workspace: { ...workspace, owner_email: owner?.email ?? null, lifecycle_status: lifecycle, protected: isProtectedWorkspace({ ...workspace, owner_email: owner?.email ?? null, actorId: auth.user.id }), active_for: formatActiveDuration(workspace.created_at, workspace.deleted_at ?? workspace.suspended_at ?? null), subscription_expires_at: expiry.expiresAt, subscription_expiry_label: expiry.label },
+    currentUserRole: auth.role,
     subscription: subscription.data,
     entitlements,
     plans: ENTITLEMENTS,
@@ -92,15 +98,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Soft-delete only (16 Dec 2026): the previous hard delete cascaded into
+  // subscription/billing rows. Owner-only, exact-name confirmation, extra
+  // safeguard for protected/internal workspaces, billing/audit preserved.
   const auth = await requireAdminApi('owner')
   if ('error' in auth) return auth.error
   const { id } = await params
   const body = await request.json().catch(() => ({}))
-  const { data: workspace } = await auth.service.from('workspaces').select('name').eq('id', id).maybeSingle()
-  if (!workspace) return NextResponse.json({ error: 'Workspace not found.' }, { status: 404 })
-  if (String(body.confirm ?? '').trim() !== workspace.name) return NextResponse.json({ error: 'Type the exact workspace name to confirm deletion.' }, { status: 400 })
-  const { error } = await auth.service.from('workspaces').delete().eq('id', id)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await recordAuditEvent(auth.service, { actorId: auth.user.id, eventType: 'admin_workspace_deleted', metadata: { workspaceId: id, name: workspace.name } })
-  return NextResponse.json({ deleted: true })
+  return applyWorkspaceLifecycle(auth.service, auth.user, id, {
+    action: 'delete',
+    confirmName: String(body.confirmName ?? body.confirm ?? ''),
+    confirmProtected: String(body.confirmProtected ?? ''),
+    reason: String(body.reason ?? ''),
+  })
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { needsMfaStep, normalizeTotpCode, pickVerifiedTotpFactor, safeNextPath } from '@/lib/auth-flow'
+import { INACTIVE_ACCOUNT_MESSAGE, isInactiveAccount } from '@/lib/admin-lifecycle'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -57,6 +58,11 @@ export default function LoginPage() {
       try {
         const supabase = createClient()
         const { data: sessionData } = await supabase.auth.getSession()
+        if (new URLSearchParams(window.location.search).get('inactive') === '1' || isInactiveAccount(sessionData.session?.user?.app_metadata)) {
+          if (sessionData.session) { try { await supabase.auth.signOut() } catch { /* already signed out */ } }
+          if (!cancelled) setError(INACTIVE_ACCOUNT_MESSAGE)
+          return
+        }
         if (cancelled || !sessionData.session) return
         const mfaState = await checkMfa()
         if (!cancelled && new URLSearchParams(window.location.search).get('mfa') === 'required') {
@@ -76,9 +82,16 @@ export default function LoginPage() {
     setSuccess('')
     try {
       const supabase = createClient()
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (signInError) {
-        setError(signInError.message || 'Unable to sign in. Check your email and password.')
+        // Soft-deleted (and suspended) accounts are banned in Auth; surface
+        // the clear inactive message instead of Supabase's generic ban text.
+        setError(/banned/i.test(signInError.message) ? INACTIVE_ACCOUNT_MESSAGE : signInError.message || 'Unable to sign in. Check your email and password.')
+        return
+      }
+      if (isInactiveAccount(signInData.user?.app_metadata)) {
+        try { await supabase.auth.signOut() } catch { /* already signed out */ }
+        setError(INACTIVE_ACCOUNT_MESSAGE)
         return
       }
       if ((await checkMfa()) === 'step') return

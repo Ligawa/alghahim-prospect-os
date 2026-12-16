@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isPublicPath, pendingApprovalBlocked } from '@/lib/public-paths'
+import { INACTIVE_ACCOUNT_MESSAGE, isInactiveAccount } from '@/lib/admin-lifecycle'
 
 export async function proxy(request: NextRequest) {
   const forwardedHeaders = new Headers(request.headers)
@@ -82,12 +83,21 @@ export async function proxy(request: NextRequest) {
     }
     return withSessionCookies(NextResponse.redirect(new URL('/login', request.url)))
   }
+  // Soft-deleted/inactive accounts (16 Dec 2026): existing sessions are
+  // blocked everywhere except the login page, which signs them out and
+  // shows the inactive message. New logins are also banned in Auth.
+  if (user && isInactiveAccount(user.app_metadata) && request.nextUrl.pathname !== '/login') {
+    if (request.nextUrl.pathname.startsWith('/api/')) {
+      return withSessionCookies(NextResponse.json({ error: INACTIVE_ACCOUNT_MESSAGE, code: 'account_inactive' }, { status: 403 }))
+    }
+    return withSessionCookies(NextResponse.redirect(new URL('/login?inactive=1', request.url)))
+  }
   const approvalStatus = user?.app_metadata?.approval_status ?? (user ? 'approved' : null)
   if (user && approvalStatus === 'pending' && pendingApprovalBlocked(request.nextUrl.pathname)) {
     if (request.nextUrl.pathname.startsWith('/api/')) return withSessionCookies(NextResponse.json({ error: 'Your account is pending approval.' }, { status: 403 }))
     return withSessionCookies(NextResponse.redirect(new URL('/pending-approval', request.url)))
   }
-  if (user && request.nextUrl.pathname === '/login') return withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url)))
+  if (user && request.nextUrl.pathname === '/login' && !isInactiveAccount(user.app_metadata)) return withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url)))
   return response
 }
 

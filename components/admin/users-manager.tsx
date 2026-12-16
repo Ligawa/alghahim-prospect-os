@@ -9,34 +9,38 @@ import { Badge, EmptyState, Notice, PageHeader, ROLE_LABELS, Skeleton, fetcher, 
 
 type UserRow = {
   id: string; email: string | null; full_name: string | null; company_name: string | null; phone?: string | null; created_at: string; last_sign_in_at: string | null
-  confirmed: boolean; suspended: boolean; super_admin: boolean; approval_status: string; memberships: { workspace_id: string; workspace_name: string; role: string }[]
+  confirmed: boolean; suspended: boolean; super_admin: boolean; approval_status: string; account_status?: string; deleted_at?: string | null; is_owner?: boolean; memberships: { workspace_id: string; workspace_name: string; role: string }[]
 }
 
-const FILTERS = [['all', 'All'], ['admins', 'Super admins'], ['suspended', 'Suspended'], ['no-workspace', 'No workspace'], ['unconfirmed', 'Unconfirmed']] as const
+const FILTERS = [['all', 'All'], ['admins', 'Super admins'], ['suspended', 'Suspended'], ['inactive', 'Inactive/deleted'], ['no-workspace', 'No workspace'], ['unconfirmed', 'Unconfirmed']] as const
 
 export function UsersManager() {
-  const { data, error, isLoading, mutate } = useSWR<{ users: UserRow[]; currentUserId: string }>('/api/admin/users', fetcher)
+  const { data, error, isLoading, mutate } = useSWR<{ users: UserRow[]; currentUserId: string; currentUserRole?: string }>('/api/admin/users', fetcher)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('all')
   const [message, setMessage] = useState<{ tone: 'primary' | 'danger'; text: string } | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null)
+  const [confirmEmail, setConfirmEmail] = useState('')
+  const isOwner = data?.currentUserRole === 'owner'
 
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase()
     return (data?.users ?? []).filter((user) => {
       if (filter === 'admins' && !user.super_admin) return false
       if (filter === 'suspended' && !user.suspended) return false
+      if (filter === 'inactive' && user.account_status !== 'inactive') return false
       if (filter === 'no-workspace' && user.memberships.length > 0) return false
       if (filter === 'unconfirmed' && user.confirmed) return false
       return !term || [user.email ?? '', user.full_name ?? '', user.company_name ?? '', ...user.memberships.map((membership) => membership.workspace_name)].some((value) => value.toLowerCase().includes(term))
     })
   }, [data, query, filter])
 
-  async function act(userId: string, action: string, success: string) {
+  async function act(userId: string, action: string, success: string, extra: Record<string, string> = {}) {
     setBusyId(userId)
     setMessage(null)
     try {
-      await postJson('/api/admin/users', { userId, action })
+      await postJson('/api/admin/users', { userId, action, ...extra })
       await mutate()
       setMessage({ tone: 'primary', text: success })
     } catch (caught) {
@@ -48,7 +52,7 @@ export function UsersManager() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader eyebrow="Platform" title="Users" description="Every account on the platform with its workspace memberships. Suspend access or manage Super Admins." />
+      <PageHeader eyebrow="Platform" title="Users" description="Every account on the platform with its workspace memberships. Suspend access, manage Super Admins, or (owner only) delete a user." />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -74,7 +78,7 @@ export function UsersManager() {
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate font-semibold">{user.full_name || user.email}</p>
                       {user.super_admin && <Badge tone="primary"><ShieldCheck className="mr-1 size-3" />Super admin</Badge>}
-                      {user.suspended && <Badge tone="danger">Suspended</Badge>}{user.approval_status === 'pending' && <Badge tone="warning">Awaiting approval</Badge>}{user.approval_status === 'approved' && <Badge tone="primary">Approved</Badge>}
+                      {user.account_status === 'inactive' ? <Badge tone="danger">Inactive/deleted</Badge> : user.suspended && <Badge tone="danger">Suspended</Badge>}{user.approval_status === 'pending' && <Badge tone="warning">Awaiting approval</Badge>}{user.approval_status === 'approved' && <Badge tone="primary">Approved</Badge>}
                       {!user.confirmed && <Badge tone="warning">Unconfirmed</Badge>}
                       {self && <Badge>You</Badge>}
                     </div>
@@ -92,7 +96,10 @@ export function UsersManager() {
                       : <Button size="sm" variant="outline" disabled={busyId === user.id || self} onClick={() => { if (window.confirm(`Suspend ${user.email}? They will be signed out and unable to sign in.`)) void act(user.id, 'suspend', 'Account suspended.') }}>Suspend</Button>}
                     {user.super_admin
                       ? <Button size="sm" variant="outline" disabled={busyId === user.id || self} onClick={() => { if (window.confirm(`Remove Super Admin access from ${user.email}?`)) void act(user.id, 'revoke_super_admin', 'Super Admin access removed.') }}>Remove admin</Button>
-                      : <Button size="sm" variant="outline" disabled={busyId === user.id} onClick={() => { if (window.confirm(`Make ${user.email} a Super Admin? They will have full control of the platform.`)) void act(user.id, 'grant_super_admin', 'Super Admin access granted.') }}>Make admin</Button>}
+                      : <Button size="sm" variant="outline" disabled={busyId === user.id || user.account_status === 'inactive'} onClick={() => { if (window.confirm(`Make ${user.email} a Super Admin? They will have full control of the platform.`)) void act(user.id, 'grant_super_admin', 'Super Admin access granted.') }}>Make admin</Button>}
+                    {isOwner && user.account_status !== 'inactive' && (
+                      <Button size="sm" variant="destructive" disabled={busyId === user.id || self || user.is_owner} title={self ? 'You cannot delete your own account' : user.is_owner ? 'The platform owner account cannot be deleted' : undefined} onClick={() => { setDeleteTarget(user); setConfirmEmail('') }}>Delete</Button>
+                    )}
                   </div>
                 </div>
               </li>
@@ -101,6 +108,29 @@ export function UsersManager() {
         </ul>
       )}
       <p className="text-xs text-muted-foreground">{rows.length} of {data?.users.length ?? 0} accounts</p>
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" role="presentation" onClick={() => setDeleteTarget(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg" onClick={(event) => event.stopPropagation()}>
+            <h2 id="delete-user-title" className="font-semibold text-destructive">Delete user</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Soft-delete <strong className="text-foreground">{deleteTarget.email}</strong>? Their account becomes inactive and they cannot sign in
+              (&ldquo;account is inactive, contact admin&rdquo;). Workspace memberships and admin roles are removed.
+              Billing and audit records are preserved. This is owner-only and cannot be undone from here.
+            </p>
+            <label className="mt-4 flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+              Type {deleteTarget.email} to confirm
+              <input autoFocus className={inputClass} value={confirmEmail} onChange={(event) => setConfirmEmail(event.target.value)} placeholder={deleteTarget.email ?? ''} />
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button size="sm" variant="outline" disabled={busyId === deleteTarget.id} onClick={() => setDeleteTarget(null)}>Cancel</Button>
+              <Button size="sm" variant="destructive" disabled={busyId === deleteTarget.id || confirmEmail.trim().toLowerCase() !== (deleteTarget.email ?? '').toLowerCase()}
+                onClick={() => { const target = deleteTarget; setDeleteTarget(null); void act(target.id, 'delete_user', 'User deleted. The account is inactive; billing and audit records are preserved.', { confirmEmail }) }}>
+                Delete user
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
