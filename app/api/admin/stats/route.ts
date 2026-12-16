@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
 import { PLANS } from '@/lib/paystack'
-import { BILLING_CONFIG, addDays } from '@/lib/billing-plans'
+import { BILLING_CONFIG, addDays, planPriceFor, type PlanKey } from '@/lib/billing-plans'
 import { payHeroBillingEnabled } from '@/lib/payhero-billing'
 import { planBreakdownKey, resolveSubscription } from '@/lib/entitlements'
 import { getPayHeroConfig, getServiceWalletBalance, payHeroConfigured } from '@/lib/payhero'
@@ -25,7 +25,7 @@ export async function GET() {
   const [users, workspaces, subscriptions, admins, invites, audit, leads, savedLeads, campaigns, emailEvents, smsMonth, openTasks, upcomingMeetings, inquiries7d, pendingListings] = await Promise.all([
     listAllAuthUsers(service),
     service.from('workspaces').select('id, created_at'),
-    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end, trial_ends_at, grace_ends_at'),
+    service.from('workspace_subscriptions').select('workspace_id, plan, status, current_period_end, trial_ends_at, grace_ends_at, paid_seats, billing_period, founding_offer, founding_payments_made'),
     count('app_admin_roles'),
     service.from('onboarding_invites').select('workspace_id, status, expires_at').in('status', ['pending', 'password_set']),
     service.from('workspace_audit_events').select('id, workspace_id, actor_id, event_type, metadata, created_at').order('created_at', { ascending: false }).limit(8),
@@ -78,7 +78,10 @@ export async function GET() {
     const resolved = resolveSubscription(sub)
     if (resolved.state === 'active' && resolved.tier !== 'free') {
       paidWorkspaces += 1
-      mrr += PLANS[resolved.tier as keyof typeof PLANS].monthlyPrice
+      const seats = Math.max(1, sub?.paid_seats ?? 1)
+      const price = planPriceFor(resolved.tier as PlanKey, { founding: Boolean(sub?.founding_offer), foundingPaymentsMade: sub?.founding_payments_made ?? 0, seats })
+      // Annual pays 10x for 365 days; monthly equivalent is amount*10/12 of the 30-day price.
+      mrr += sub?.billing_period === 'annual' ? Math.round(price.amount * BILLING_CONFIG.annualMultiplier / 12) : price.amount
     }
   }
 

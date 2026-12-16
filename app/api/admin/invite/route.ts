@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { recordAuditEvent } from '@/lib/audit'
-import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
+import { getSubscriptionRow, getWorkspaceEntitlements, seatCapFor, upgradeRequired } from '@/lib/entitlements'
 import { isAdminEmail } from '@/lib/admin-auth'
 
 export async function POST(request: Request) {
@@ -15,8 +15,9 @@ export async function POST(request: Request) {
     if (!['workspace_admin', 'manager', 'sdr'].includes(role)) return NextResponse.json({ error: 'Choose a valid workspace role.' }, { status: 400 })
     const service = createServiceClient()
     const plan = await getWorkspaceEntitlements(service, workspaceId)
+    const cap = seatCapFor(await getSubscriptionRow(service, workspaceId))
     const { count: memberCount } = await service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', workspaceId)
-    if ((memberCount ?? 0) >= plan.seats) return upgradeRequired(`${plan.label} includes ${plan.seats} seat${plan.seats === 1 ? '' : 's'} and this workspace has used them all.`)
+    if ((memberCount ?? 0) >= cap) return upgradeRequired(`${plan.label} paid seats: this workspace has paid for ${cap} seat${cap === 1 ? '' : 's'} and they are all in use. Pay for an extra seat in Billing before inviting.`)
     const { data: created, error: createError } = await service.auth.admin.createUser({ email: String(email).trim().toLowerCase(), password, email_confirm: true, app_metadata: { role }, user_metadata: { full_name: displayName } })
     if (createError) return NextResponse.json({ error: createError.message }, { status: 400 })
     const { error: memberError } = await service.from('workspace_members').upsert({ workspace_id: workspaceId, user_id: created.user.id, role }, { onConflict: 'workspace_id,user_id' })

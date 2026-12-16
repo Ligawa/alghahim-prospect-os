@@ -55,7 +55,7 @@ export function AdminOverview() {
           <>
             <StatCard icon={Building2} label="Workspaces" value={t.workspaces} hint={`${t.paidWorkspaces} paid, ${t.trials ?? 0} on trial`} />
             <StatCard icon={Users} label="User accounts" value={t.users} hint={`${t.superAdmins} super admin${t.superAdmins === 1 ? '' : 's'}`} />
-            <StatCard icon={CreditCard} label="Monthly recurring revenue" value={fmtMoney(t.mrr * 100)} hint="Active paid plans at list price" />
+            <StatCard icon={CreditCard} label="Monthly recurring revenue" value={fmtMoney(t.mrr * 100)} hint="Active paid plans, per-seat founding-aware" />
             <StatCard icon={Mail} label="Pending onboarding" value={t.pendingInvites} hint="Unpaid subscription links" />
             <StatCard icon={Target} label="Saved prospects" value={t.savedLeads.toLocaleString()} hint={`${t.leads.toLocaleString()} leads in database`} />
             <StatCard icon={Megaphone} label="Campaigns" value={t.campaigns.toLocaleString()} hint={`${t.emailEvents.toLocaleString()} email events in 30 days`} />

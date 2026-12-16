@@ -165,3 +165,29 @@ describe('pilot and reconciliation', () => {
     expect(db.rows('billing_reminders')).toHaveLength(1)
   })
 })
+
+describe('annual billing + paid seats (15 Dec 2026 defects)', () => {
+  it('annual checkout charges 10x and activates 365 days, storing paid_seats/billing_period', async () => {
+    const db = statefulSupabase({ workspace_members: [
+      { workspace_id: 'ws-1', user_id: 'user-1', role: 'workspace_admin' },
+      { workspace_id: 'ws-1', user_id: 'user-2', role: 'sdr' },
+    ] })
+    ;(db.client as unknown as { auth: unknown }).auth = { admin: {
+      getUserById: async (id: string) => ({ data: { user: { id, email: 'owner@example.com', app_metadata: {} } } }),
+      updateUserById: async () => ({ data: { user: null } }),
+    } }
+    const result = await startPayHeroCheckout(db.client, {
+      workspaceId: 'ws-1', userId: 'user-1', userEmail: 'owner@example.com',
+      plan: 'growth', phoneNumber: '0712 345 678', origin: 'https://app.example.com', period: 'annual',
+    }, { env, fetchImpl: payHeroFetch({}), now })
+    expect(result.amount).toBe(2399 * 2 * 10)
+    expect(result.seats).toBe(2)
+    const verified = await verifyAndActivatePayHeroIntent(db.client, result.reference, {
+      env, fetchImpl: payHeroFetch(successStatus(result.reference, { amount: result.amount })), now,
+    })
+    expect(verified.ok).toBe(true)
+    const sub = db.rows('workspace_subscriptions')[0]
+    expect(sub.current_period_end).toBe('2027-12-11T12:00:00.000Z')
+    expect(sub).toMatchObject({ billing_period: 'annual', paid_seats: 2 })
+  })
+})
