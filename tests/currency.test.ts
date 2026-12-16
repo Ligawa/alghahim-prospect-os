@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_CURRENCIES, currencyForGeography, formatMoney, isSupportedCurrency, normaliseCurrency } from '@/lib/currency'
 import { BILLING_CURRENCY } from '@/lib/billing-plans'
@@ -38,6 +39,16 @@ describe('workspace currency', () => {
     expect(currencyForGeography('Mogadishu, Somalia')).toBe('SOS')
     expect(currencyForGeography('Nairobi, Kenya')).toBe('KES')
     expect(currencyForGeography('')).toBe('KES')
+  })
+
+  it('reporting/overview use workspace currency, never a hardcoded dollar', () => {
+    const pipeline = readFileSync('components/pipeline-analytics.tsx', 'utf8')
+    const reports = readFileSync('components/reports-view.tsx', 'utf8')
+    const overview = readFileSync('components/overview-dashboard.tsx', 'utf8')
+    expect(pipeline).not.toContain('DollarSign')
+    expect(pipeline).toContain('formatMoney(pipelineValue, currencyCode)')
+    expect(reports).toContain('currencyCode={currencyCode}')
+    expect(overview).toContain('formatMoney(value, currencyCode)')
   })
 
   it('keeps subscription billing in KES regardless of workspace currency', () => {

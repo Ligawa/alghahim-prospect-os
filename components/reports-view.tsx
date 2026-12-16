@@ -7,6 +7,7 @@ import { PipelineAnalytics } from '@/components/pipeline-analytics'
 import { CrmReportSummary } from '@/components/crm-report-summary'
 import { OverviewDashboard } from '@/components/overview-dashboard'
 import type { ReportingSummary } from '@/lib/reporting'
+import { reportPdf } from '@/lib/report-pdf'
 
 type LegacyReports = { metrics: unknown; reports: unknown }
 type Contact = { lead_id: string }
@@ -32,16 +33,11 @@ function Bars({ entries, labels = {}, empty }: { entries: [string, number][]; la
   )
 }
 
-function downloadReport(report: ReportingSummary, range: 1 | 7 | 30) {
-  const rows = report.activityByType
-    .map(([type, count]) => `<tr><td>${type.replaceAll('_', ' ')}</td><td>${count}</td></tr>`)
-    .join('')
-  const title = range === 1 ? 'Daily activity report' : range === 7 ? 'Weekly activity report' : 'Monthly activity report'
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:Arial,sans-serif;color:#17202a;max-width:900px;margin:40px auto;padding:0 24px}h1{margin-bottom:4px}p{color:#667085}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:28px 0}.card{border:1px solid #d9e0e7;border-radius:10px;padding:16px}.value{font-size:28px;font-weight:700;margin-top:8px}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{text-align:left;padding:11px;border-bottom:1px solid #e5e7eb;text-transform:capitalize}</style></head><body><h1>${title}</h1><p>Alghahim Prospect OS · Generated ${new Date(report.generatedAt).toLocaleString()} · Previous ${range} day${range === 1 ? '' : 's'} · Live workspace data</p><div class="summary"><div class="card">Tasks completed<div class="value">${report.metrics.tasksCompleted}</div></div><div class="card">Completion rate (tasks created in window)<div class="value">${report.metrics.completionRate}%</div></div><div class="card">Overdue tasks (current)<div class="value">${report.metrics.overdueTasks}</div></div></div><h2>Activity by type</h2><table><thead><tr><th>Activity</th><th>Count</th></tr></thead><tbody>${rows || '<tr><td colspan="2">No activity recorded in this window</td></tr>'}</tbody></table></body></html>`
-  const blob = new Blob([html], { type: 'text/html' })
+function downloadReport(report: ReportingSummary, range: 1 | 7 | 30, currencyCode = 'KES') {
+  const blob = new Blob([reportPdf(report, range, currencyCode) as BlobPart], { type: 'application/pdf' })
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
-  link.download = `prospect-os-${range === 1 ? 'daily' : range === 7 ? 'weekly' : 'monthly'}-report.html`
+  link.download = `prospect-os-${range === 1 ? 'daily' : range === 7 ? 'weekly' : 'monthly'}-report.pdf`
   link.click()
   URL.revokeObjectURL(link.href)
 }
@@ -109,7 +105,7 @@ export function ReportsView({ workspaceId, loading = false, currencyCode = 'KES'
     setDownloading(days)
     try {
       // Fetch that exact window live — never relabel another range's data.
-      downloadReport(days === range && report ? report : await fetchReport(workspaceId, days), days)
+      downloadReport(days === range && report ? report : await fetchReport(workspaceId, days), days, currencyCode)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Report download failed.')
     } finally {
@@ -161,7 +157,7 @@ export function ReportsView({ workspaceId, loading = false, currencyCode = 'KES'
         <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center"><p className="font-medium">Reports could not be loaded for the {summary}</p><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Pick another range or reload the page to try again.</p></div>
       )}
       {report && <>
-      <PipelineAnalytics contacts={report.contacts} outcomes={report.outcomes} emailCounts={report.emailCounts} range={range} />
+      <PipelineAnalytics contacts={report.contacts} outcomes={report.outcomes} emailCounts={report.emailCounts} range={range} currencyCode={currencyCode} />
       <CrmReportSummary workspaceId={workspaceId} range={range} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map(({ icon: Icon, value, label, note }) => (
