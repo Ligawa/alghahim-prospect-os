@@ -174,7 +174,13 @@ function publicStatus(entry) {
     phone: entry.phone,
     qrDataUrl: entry.status === 'awaiting_qr' ? entry.qrDataUrl : null,
     chats: entry.status === 'connected'
-      ? [...entry.chats.values()].sort((a, b) => String(b.lastMessageAt).localeCompare(String(a.lastMessageAt)))
+      ? [...entry.chats.values()]
+        .map((chat) => {
+          const msgs = entry.messages.get(chat.jid) ?? []
+          const last = msgs[msgs.length - 1]
+          return { ...chat, lastMessage: last ? `${last.fromMe ? 'You: ' : ''}${last.body}` : null }
+        })
+        .sort((a, b) => String(b.lastMessageAt).localeCompare(String(a.lastMessageAt)))
       : [],
   }
 }
