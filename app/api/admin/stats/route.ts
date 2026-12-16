@@ -6,6 +6,7 @@ import { payHeroBillingEnabled } from '@/lib/payhero-billing'
 import { planBreakdownKey, resolveSubscription } from '@/lib/entitlements'
 import { getPayHeroConfig, getServiceWalletBalance, payHeroConfigured } from '@/lib/payhero'
 import { mirroredCampaignCount } from '@/lib/campaign-sequence-reconcile'
+import { datasetCountsNeon } from '@/lib/dataset-db'
 
 const DAY = 86_400_000
 
@@ -54,7 +55,10 @@ export async function GET() {
   ])
   const [revenueRows, datasetCount, formSubmissions, lastCron] = await Promise.all([
     service.from('billing_transactions').select('amount, status, created_at').eq('status', 'success').limit(5000),
-    count('imported_businesses'),
+    // Dataset lives in Neon since the 16 Dec 2026 cutover; the Supabase
+    // table was dropped, so counting it always returned 0.
+    datasetCountsNeon().then((counts) => counts?.total ?? null).catch(() => null)
+      .then((total) => total ?? count('imported_businesses')),
     count('form_submissions'),
     service.from('billing_reminders').select('sent_at').order('sent_at', { ascending: false }).limit(1).maybeSingle(),
   ])

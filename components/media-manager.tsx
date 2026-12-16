@@ -628,6 +628,10 @@ function ProspectSearchWorkspace({
   const [filterOptionsError, setFilterOptionsError] = useState('')
   const filtersRef = useRef(filters)
   filtersRef.current = filters
+  // Un-narrowed options, restored instantly on Clear filters so facet
+  // lists never stay stuck on the previously narrowed subset (e.g.
+  // when the refetch is rate-limited or fails).
+  const baseFilterOptionsRef = useRef<DatasetFilterOptions | null>(null)
   useEffect(() => {
     let cancelled = false
     const params = new URLSearchParams()
@@ -640,6 +644,7 @@ function ProspectSearchWorkspace({
       })
       .then((options) => {
         if (cancelled) return
+        if (!filters.country && !filters.region) baseFilterOptionsRef.current = options
         setFilterOptions(options)
         setFilterOptionsError('')
         // Drop any child selection the narrowed lists no longer offer
@@ -672,7 +677,8 @@ function ProspectSearchWorkspace({
     onFilters(next)
   }
   const selectClassName = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring'
-  const optionLabel = (option: { value: string; count: number }) => `${option.value} (${option.count.toLocaleString()})`
+  // No prospect counts in filter labels (Wilson, 16 Dec 2026).
+  const optionLabel = (option: { value: string; count: number }) => option.value
   return <div className="space-y-6">
     <header className="rounded-3xl bg-gradient-to-r from-orange-800 via-orange-700 to-amber-700 p-6 text-white shadow-lg shadow-orange-900/10 sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">Discover and qualify</p>
@@ -688,7 +694,7 @@ function ProspectSearchWorkspace({
     <div className="rounded-2xl border border-border bg-card p-4" aria-label="Dataset filters">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Filter the East Africa dataset</h3>
-        <Button size="sm" variant="outline" onClick={() => onFilters({})} disabled={!filtersActive}>Clear filters</Button>
+        <Button size="sm" variant="outline" onClick={() => { if (baseFilterOptionsRef.current) setFilterOptions(baseFilterOptionsRef.current); onFilters({}) }} disabled={!filtersActive}>Clear filters</Button>
       </div>
       <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Category

@@ -205,7 +205,7 @@ export function CrmWorkspace({
       <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h3 className="font-semibold">Sales pipeline</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">{contacts.length} saved {contacts.length === 1 ? 'contact' : 'contacts'}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{filtered.length === contacts.length ? `${contacts.length} saved ${contacts.length === 1 ? 'contact' : 'contacts'}` : `${filtered.length} of ${contacts.length} saved contacts`}</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <label className="relative min-w-0 sm:w-64">
