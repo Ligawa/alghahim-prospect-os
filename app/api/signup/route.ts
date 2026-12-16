@@ -6,6 +6,7 @@ import { claimPromoCode, validatePromoCode, type PromoCodeRow } from '@/lib/prom
 import { SIGNUP_LIMITS, hashForRateLimit, isBlockedSignupEmail, looksAutomated, normalizePhone, verifyTurnstile } from '@/lib/signup-guard'
 import { ipHashFromRequest, isRateLimited } from '@/lib/public-rate-limit'
 import { isResendConfigured, sendResendEmail } from '@/lib/resend'
+import { apiError } from '@/lib/api-error'
 
 /**
  * Self-serve signup (Wilson, 11 Dec 2026): pricing CTA -> create account ->
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
     .single()
   if (workspaceError || !workspace) {
     await service.auth.admin.deleteUser(created.user.id)
-    return NextResponse.json({ error: workspaceError?.message ?? 'Could not create workspace.' }, { status: 500 })
+    return apiError('signup:workspace', workspaceError, 500, 'Could not create workspace.')
   }
   const { error: memberError } = await service.from('workspace_members').insert({ workspace_id: workspace.id, user_id: created.user.id, role: 'workspace_admin' })
   if (memberError) {
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
     // duplicate by a half-created account.
     await service.from('workspaces').delete().eq('id', workspace.id)
     await service.auth.admin.deleteUser(created.user.id)
-    return NextResponse.json({ error: memberError.message }, { status: 500 })
+    return apiError('signup:member', memberError, 500, 'Could not create workspace.')
   }
 
   // Record the chosen plan + billing phone so Settings > Billing and the
