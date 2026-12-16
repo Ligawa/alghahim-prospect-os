@@ -5,6 +5,7 @@ import { getWorkspaceEntitlements, upgradeRequired } from '@/lib/entitlements'
 import { claimDatasetReveal } from '@/lib/dataset-metering'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { activityWarning, recordActivityEvent } from '@/lib/activity-events'
+import { datasetByKeyNeon } from '@/lib/dataset-db'
 
 const savedLeadColumns = 'id, lead_id, place_id, company, industry, location, website, phone, emails, contact_links, rating, reviews_count, maps_url, status'
 
@@ -34,12 +35,19 @@ async function seedDatasetContact(
   if (existing) return
 
   const datasetKey = placeId.slice('east-africa:'.length)
-  const { data: row, error: rowError } = await service
-    .from('imported_businesses')
-    .select('contact_person, email, phone')
-    .eq('dataset_key', datasetKey)
-    .maybeSingle()
-  if (rowError) throw rowError
+  const neonRow = await datasetByKeyNeon(datasetKey).catch(() => undefined)
+  let row: { contact_person: string | null; email: string | null; phone: string | null } | null
+  if (neonRow !== undefined) {
+    row = neonRow
+  } else {
+    const { data, error: rowError } = await service
+      .from('imported_businesses')
+      .select('contact_person, email, phone')
+      .eq('dataset_key', datasetKey)
+      .maybeSingle()
+    if (rowError) throw rowError
+    row = data
+  }
   const contactName = typeof row?.contact_person === 'string' ? row.contact_person.trim() : ''
   if (!contactName) return
 

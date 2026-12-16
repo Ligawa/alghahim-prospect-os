@@ -3,6 +3,7 @@ import { createServerClient, createServiceClient } from '@/lib/supabase/server'
 import { getWorkspaceEntitlements, getWorkspaceBillingState, upgradeRequired } from '@/lib/entitlements'
 import { claimDatasetReveal } from '@/lib/dataset-metering'
 import { isPlaceholderEmail } from '@/lib/email-utils'
+import { datasetByKeyNeon } from '@/lib/dataset-db'
 
 /**
  * Reveal one record's contact details (security PR-B). Counts once per
@@ -54,8 +55,10 @@ export async function POST(request: NextRequest) {
 
   let contactPerson: string | null = null
   if (lead.place_id.startsWith('east-africa:')) {
-    const { data: row } = await service.from('imported_businesses')
-      .select('contact_person').eq('dataset_key', lead.place_id.slice('east-africa:'.length)).maybeSingle()
+    const key = lead.place_id.slice('east-africa:'.length)
+    const neonRow = await datasetByKeyNeon(key).catch(() => undefined)
+    const row = neonRow !== undefined ? neonRow : (await service.from('imported_businesses')
+      .select('contact_person').eq('dataset_key', key).maybeSingle()).data
     contactPerson = typeof row?.contact_person === 'string' ? row.contact_person.trim() || null : null
   }
   const emails = (Array.isArray(lead.emails) ? lead.emails : []).filter((e: string) => e && !isPlaceholderEmail(e))
