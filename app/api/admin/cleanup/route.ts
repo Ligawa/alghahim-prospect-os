@@ -3,6 +3,7 @@ import { requireAdminApi } from '@/lib/admin-auth'
 import { recordAdminAuditLog } from '@/lib/audit'
 import { cleanDatasetRow, isTestRecord } from '@/lib/dataset-cleaning'
 import { isOpenTaskStatus, verifiedArchiveUpdate } from '@/lib/admin-cleanup'
+import { datasetCountsNeon } from '@/lib/dataset-db'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -21,7 +22,7 @@ async function counts(service: any) {
     service.from('meeting_bookings').select('id, guest_name, guest_email, status').limit(1000),
     service.from('sequences').select('id, name, status').limit(500),
     service.from('campaigns').select('id, name, status').limit(500),
-    service.from('imported_businesses').select('id', { count: 'exact', head: true }),
+    datasetCountsNeon().then((c) => ({ count: c?.total ?? null })).catch(() => ({ count: null })) as Promise<{ count: number | null }>,
   ])
   return {
     testSavedProspects: (saved.data ?? []).filter((r: any) => !r.archived_at && isTestRecord(r.company)).length,
@@ -30,7 +31,7 @@ async function counts(service: any) {
     testBookings: (bookings.data ?? []).filter((r: any) => r.status === 'booked' && isTestRecord(r.guest_name, r.guest_email)).length,
     testSequences: (sequences.data ?? []).filter((r: any) => r.status === 'active' && isTestRecord(r.name)).length,
     testCampaigns: (campaigns.data ?? []).filter((r: any) => r.status !== 'archived' && isTestRecord(r.name)).length,
-    datasetBusinesses: dataset.count ?? 0,
+    datasetBusinesses: dataset.count ?? (await service.from('imported_businesses').select('id', { count: 'exact', head: true })).count ?? 0,
   }
 }
 

@@ -16,7 +16,7 @@ export type ReportingTask = {
   created_at: string | null
   completed_at: string | null
 }
-export type ReportingSaved = { lead_id: string; created_at: string | null; archived_at?: string | null }
+export type ReportingSaved = { id?: string; lead_id: string; created_at: string | null; archived_at?: string | null }
 export type ReportingOutcome = { lead_id: string; stage: string; deal_value: number | null; next_action?: string | null; next_action_at?: string | null }
 export type ReportingEvent = { event_type: string; created_at: string | null }
 
@@ -60,7 +60,15 @@ export function summarizeReporting(input: ReportingInput, rangeDays: number, now
   const openTaskLeadIds = new Set(
     input.tasks.filter((task) => !DONE(task.status) && task.lead_id).map((task) => task.lead_id as string),
   )
-  const outcomeByLead = new Map(input.outcomes.map((outcome) => [outcome.lead_id, outcome]))
+  // lead_outcomes.lead_id may hold the saved_leads row id instead of
+  // leads.id (see lib/lead-outcomes); normalise like the dashboard
+  // does, or every prospect defaults to New with no deal value.
+  const leadIdBySavedRowId = new Map(saved.filter((s) => s.id).map((s) => [s.id as string, s.lead_id]))
+  const outcomes = input.outcomes.map((outcome) => ({
+    ...outcome,
+    lead_id: leadIdBySavedRowId.get(outcome.lead_id) ?? outcome.lead_id,
+  }))
+  const outcomeByLead = new Map(outcomes.map((outcome) => [outcome.lead_id, outcome]))
   const noNextAction = saved.filter((prospect) => {
     const outcome = outcomeByLead.get(prospect.lead_id)
     return !outcome?.next_action?.trim() && !outcome?.next_action_at
@@ -126,7 +134,7 @@ export function summarizeReporting(input: ReportingInput, rangeDays: number, now
     // Population for PipelineAnalytics stage math — same saved
     // prospects and outcomes, so stage counts tally with the board.
     contacts: saved.map((prospect) => ({ lead_id: prospect.lead_id })),
-    outcomes: input.outcomes.map((outcome) => ({
+    outcomes: outcomes.map((outcome) => ({
       lead_id: outcome.lead_id,
       stage: outcome.stage,
       deal_value: outcome.deal_value,

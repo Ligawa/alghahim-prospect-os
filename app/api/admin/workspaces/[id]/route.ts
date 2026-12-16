@@ -55,7 +55,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const profiles = memberIds.length ? (await service.from('profiles').select('id, full_name').in('id', memberIds)).data ?? [] : []
   const nameById = new Map(profiles.map((profile) => [profile.id, profile.full_name]))
   const owner = workspace.created_by ? userById.get(workspace.created_by) : null
-  const savedLeads = workspace.created_by ? (await service.from('saved_leads').select('id', { count: 'exact', head: true }).eq('user_id', workspace.created_by)).count ?? 0 : 0
+  // Match Pipeline/Reporting population: saved prospects of all
+  // workspace members, archived (merged-away) excluded, one per lead.
+  // Counting only the creator including archived rows disagreed.
+  let savedRows: { lead_id: string; archived_at?: string | null }[] = []
+  if (memberIds.length) {
+    const withArchive = await service.from('saved_leads').select('lead_id, archived_at').in('user_id', memberIds)
+    savedRows = withArchive.error
+      ? (await service.from('saved_leads').select('lead_id').in('user_id', memberIds)).data ?? []
+      : withArchive.data ?? []
+  }
+  const savedLeads = new Set(savedRows.filter((row) => !row.archived_at).map((row) => row.lead_id)).size
 
   const lifecycle = workspaceLifecycleStatus(workspace)
   const expiry = subscriptionExpiry(subscription.data ?? null, resolveSubscription(subscription.data ?? null))

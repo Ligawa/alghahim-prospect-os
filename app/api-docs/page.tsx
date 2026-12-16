@@ -53,7 +53,7 @@ export default function ApiDocsPage() {
         <DocTable head={['Scope', 'Allows']} rows={[
           [<code key="1">prospects:read</code>, 'Read saved prospects in your workspace'],
           [<code key="2">prospects:write</code>, 'Create/update prospects (later phase)'],
-          [<code key="3">lists:read</code> / <code key="4">lists:write</code>, 'Read and manage prospect lists'],
+          [<span key="3"><code>lists:read</code> / <code>lists:write</code></span>, 'Read and manage prospect lists'],
           [<code key="5">webhooks:manage</code>, 'Register webhook endpoints (later phase)'],
         ]} />
         <p>Keys are scoped to one workspace and can be rotated or revoked on request. There are no admin, billing or bulk dataset-export scopes.</p>
@@ -96,7 +96,7 @@ export default function ApiDocsPage() {
           [<code key="3">stage</code>, 'string', 'new · contacted · in_conversation · meeting · won · lost'],
           [<code key="4">owner</code>, 'string | null', 'Teammate responsible, if assigned'],
           [<code key="5">notes</code>, 'string | null', 'Your team’s notes'],
-          [<code key="6">created_at</code> / <code key="7">updated_at</code>, 'timestamp', 'ISO 8601, UTC'],
+          [<span key="6"><code>created_at</code> / <code>updated_at</code></span>, 'timestamp', 'ISO 8601, UTC'],
         ]} />
       </Section>
 

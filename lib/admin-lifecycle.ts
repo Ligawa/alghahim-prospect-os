@@ -167,6 +167,15 @@ export type SubscriptionExpiry = {
  * folds in trial ends and the derived 28/31-day caps, so prefer it; fall
  * back to raw fields so cancelled/inactive rows still show their last end.
  */
+
+/** YYYY-MM-DD in Africa/Nairobi — labels must match the date the UI
+ *  renders locally, not the UTC date (off-by-one near midnight EAT). */
+export function nairobiDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
+  return date.toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' })
+}
+
 export function subscriptionExpiry(
   subscription: {
     status?: string | null
@@ -184,7 +193,7 @@ export function subscriptionExpiry(
   if (status === 'trial' || status === 'trialing') {
     const expiresAt = subscription.trial_ends_at ?? resolvedEnd ?? subscription.current_period_end ?? null
     return expiresAt
-      ? { expiresAt, kind: 'trial', label: `Pilot/trial expires ${expiresAt.slice(0, 10)}` }
+      ? { expiresAt, kind: 'trial', label: `Pilot/trial expires ${nairobiDate(expiresAt)}` }
       : { expiresAt: null, kind: 'none', label: 'Pilot/trial — no expiry date set' }
   }
   const expiresAt = resolvedEnd ?? subscription.current_period_end ?? subscription.comp_until ?? null
@@ -197,12 +206,12 @@ export function subscriptionExpiry(
   }
   const grace = subscription.grace_ends_at ?? resolved?.graceEndsAt ?? null
   if (grace && new Date(expiresAt) < now && new Date(grace) >= now) {
-    return { expiresAt, kind: 'grace', label: `Expired ${expiresAt.slice(0, 10)} — grace until ${grace.slice(0, 10)}` }
+    return { expiresAt, kind: 'grace', label: `Expired ${nairobiDate(expiresAt)} — grace until ${nairobiDate(grace)}` }
   }
   return {
     expiresAt,
     kind: 'period',
-    label: new Date(expiresAt) < now ? `Subscription expired ${expiresAt.slice(0, 10)}` : `Subscription expires ${expiresAt.slice(0, 10)}`,
+    label: new Date(expiresAt) < now ? `Subscription expired ${nairobiDate(expiresAt)}` : `Subscription expires ${nairobiDate(expiresAt)}`,
   }
 }
 
