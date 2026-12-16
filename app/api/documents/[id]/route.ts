@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { authorizeWorkspace } from '@/lib/workspace-authorization'
+import { isPreviewableDocument } from '@/lib/document-preview'
 
 const BUCKET = 'workspace-documents'
 const ADMIN_ROLES = new Set(['admin', 'owner', 'workspace_admin', 'workspace_owner'])
@@ -55,7 +56,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const { data: document, error } = await auth.service
     .from('workspace_documents')
-    .select('file_name, object_path')
+    .select('file_name, object_path, content_type')
     .eq('id', id)
     .eq('workspace_id', workspaceId)
     .maybeSingle()
@@ -65,9 +66,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   if (!document) return NextResponse.json({ error: 'Document not found.' }, { status: 404 })
 
+  // ?preview=1 serves previewable files inline for the in-app viewer;
+  // anything else (and the default) forces a download as before.
+  const preview = new URL(request.url).searchParams.get('preview') === '1'
+    && isPreviewableDocument(document.content_type ?? '', document.file_name)
   const { data: signed, error: signingError } = await auth.service.storage
     .from(BUCKET)
-    .createSignedUrl(document.object_path, 60, { download: document.file_name })
+    .createSignedUrl(document.object_path, preview ? 300 : 60, preview ? undefined : { download: document.file_name })
   if (signingError) {
     console.error('[documents] download link creation failed', signingError)
     return NextResponse.json({ error: 'A document download link could not be created.' }, { status: 500 })

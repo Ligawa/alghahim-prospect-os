@@ -1,8 +1,9 @@
 'use client'
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { Download, FileText, FolderOpen, Trash2, Upload } from 'lucide-react'
+import { Download, Eye, FileText, FolderOpen, Trash2, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { documentPreviewKind, isPreviewableDocument } from '@/lib/document-preview'
 
 type DocumentRecord = {
   id: string
@@ -28,6 +29,7 @@ export function DocumentsWorkspace({ workspaceId, userId, role }: { workspaceId:
   const [deletingId, setDeletingId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [previewing, setPreviewing] = useState<DocumentRecord | null>(null)
 
   const loadDocuments = useCallback(async () => {
     if (!workspaceId) {
@@ -124,10 +126,25 @@ export function DocumentsWorkspace({ workspaceId, userId, role }: { workspaceId:
           <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted"><FileText className="size-4 text-muted-foreground" /></span>
           <div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{document.file_name}</p><p className="mt-0.5 text-xs text-muted-foreground">{formatSize(document.file_size)} · {new Date(document.created_at).toLocaleDateString()}</p></div>
           <div className="flex items-center gap-1">
+            {isPreviewableDocument(document.content_type, document.file_name) && <Button size="sm" variant="outline" onClick={() => setPreviewing(document)}><Eye className="size-3.5" />View</Button>}
             <a href={`/api/documents/${document.id}?${new URLSearchParams({ workspaceId: workspaceId ?? '' })}`} className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"><Download className="size-3.5" />Download</a>
             {canDelete(document) && <Button size="icon-sm" variant="ghost" aria-label={`Delete ${document.file_name}`} disabled={deletingId === document.id} onClick={() => void deleteDocument(document)}><Trash2 className="size-4 text-muted-foreground" /></Button>}
           </div>
         </article>)}</div>}
     </section>
+
+    {previewing && <div role="dialog" aria-modal="true" aria-label={`Preview ${previewing.file_name}`} className="fixed inset-0 z-50 flex flex-col bg-black/70 p-3 sm:p-6" onClick={() => setPreviewing(null)}>
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col overflow-hidden rounded-xl bg-background shadow-xl" onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold">{previewing.file_name}</p>
+          <a href={`/api/documents/${previewing.id}?${new URLSearchParams({ workspaceId: workspaceId ?? '' })}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-sm font-medium hover:bg-muted"><Download className="size-3.5" />Download</a>
+          <Button size="icon-sm" variant="ghost" aria-label="Close preview" onClick={() => setPreviewing(null)}><X className="size-4" /></Button>
+        </div>
+        {documentPreviewKind(previewing.content_type, previewing.file_name) === 'image'
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={`/api/documents/${previewing.id}?${new URLSearchParams({ workspaceId: workspaceId ?? '', preview: '1' })}`} alt={previewing.file_name} className="min-h-0 flex-1 object-contain" />
+          : <iframe title={previewing.file_name} src={`/api/documents/${previewing.id}?${new URLSearchParams({ workspaceId: workspaceId ?? '', preview: '1' })}`} className="min-h-0 w-full flex-1 border-0" />}
+      </div>
+    </div>}
   </div>
 }
