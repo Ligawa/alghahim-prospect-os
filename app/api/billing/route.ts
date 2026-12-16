@@ -4,8 +4,7 @@ import { BILLING_CONFIG, BILLING_CURRENCY, PLANS, isPlanKey, planPriceFor } from
 import { paystackConfigured } from '@/lib/paystack'
 import {getSubscriptionRow, getWorkspaceEntitlements, getWorkspaceUsage, resolveSubscription, canManageWorkspace } from '@/lib/entitlements'
 import { getPayHeroConfig, maskPhone, payHeroConfigured } from '@/lib/payhero'
-import { ADMIN_TEST_PAYMENT_AMOUNT, foundingWorkspacesCount } from '@/lib/payhero-billing'
-import { isAdminEmail } from '@/lib/admin-identity'
+import { foundingWorkspacesCount } from '@/lib/payhero-billing'
 
 export async function GET(request: Request) {
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')
@@ -71,10 +70,6 @@ export async function GET(request: Request) {
     seats,
     pricingUnit: 'per_seat',
     canManage: canManageWorkspace(membership.role),
-    // Server-decided visibility: only the super-admin ever receives this flag.
-    adminTestPayment: isAdminEmail(user.email) && payHero.enabled
-      ? { available: true, amount: ADMIN_TEST_PAYMENT_AMOUNT, plan: 'starter', days: BILLING_CONFIG.cycleDays }
-      : { available: false },
     plans: Object.values(PLANS).map((plan) => ({
       ...plan,
       priceDue: planPriceFor(plan.key, { founding: foundingEligible, foundingPaymentsMade, seats }),
