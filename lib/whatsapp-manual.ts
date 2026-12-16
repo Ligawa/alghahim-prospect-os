@@ -145,6 +145,86 @@ export function validateManualSend(input: ManualSendInput): ManualSendValidation
 }
 
 /**
+ * "Is this number on WhatsApp?" verification (Wilson, 16 Dec 2026).
+ *
+ * A member may manually check ONE prospect number at a time through the
+ * connected workspace channel (Baileys `onWhatsApp`), and the CRM shows a
+ * badge with the result. This is presence probing, so it is deliberately
+ * NOT automated: no bulk/list checks, no check-on-search or check-on-render,
+ * a human must press the button for each number, checks are paced and
+ * capped per workspace, and a fresh cached result is reused instead of
+ * asking WhatsApp again. Mass-checking numbers is exactly the behaviour
+ * that gets linked-device numbers restricted/banned.
+ */
+export const WHATSAPP_CHECK_LIMITS = {
+  /** Minimum seconds between two presence checks in one workspace. */
+  minSecondsBetweenChecks: 10,
+  /** Max presence checks per workspace per rolling hour. */
+  maxChecksPerHour: 30,
+  /** A cached result younger than this is shown without re-checking. */
+  cacheHours: 24,
+} as const
+
+export type WhatsAppPresence = 'on_whatsapp' | 'not_on_whatsapp' | 'unknown'
+
+export type WhatsAppVerification = {
+  presence: WhatsAppPresence
+  /** ISO timestamp of the check, or null when never checked. */
+  checkedAt: string | null
+  /** True when the cached result is still within the cache window. */
+  fresh: boolean
+}
+
+export function whatsappPresenceFromExists(exists: unknown): WhatsAppPresence {
+  if (exists === true) return 'on_whatsapp'
+  if (exists === false) return 'not_on_whatsapp'
+  return 'unknown'
+}
+
+export function isWhatsAppCheckFresh(checkedAtMs: number, nowMs: number): boolean {
+  return nowMs - checkedAtMs < WHATSAPP_CHECK_LIMITS.cacheHours * 60 * 60 * 1000
+}
+
+export type WhatsAppCheckValidation =
+  | { ok: true; phone: string }
+  | { ok: false; error: string }
+
+/**
+ * Validate one manual presence check. Same anti-automation rules as sends:
+ * one number, human-initiated, no bulk/list/template/schedule fields.
+ */
+export function validateWhatsAppCheck(input: ManualSendInput): WhatsAppCheckValidation {
+  for (const field of AUTOMATION_FIELDS) {
+    if (input[field] !== undefined && input[field] !== null && input[field] !== false) {
+      return { ok: false, error: 'WhatsApp checks in Prospect OS are manual only — one number at a time, no bulk checking.' }
+    }
+  }
+  if (input.humanInitiated !== true) {
+    return { ok: false, error: 'WhatsApp checks must be started manually by a person.' }
+  }
+  const phone = normalizeWhatsAppPhone(input.phone)
+  if (!phone) return { ok: false, error: 'Enter a valid phone number with country code.' }
+  return { ok: true, phone }
+}
+
+/**
+ * Rate-limit check from recent presence-check timestamps (ms). Returns an
+ * error string when the manual caps are hit, otherwise null.
+ */
+export function whatsappCheckRateError(recentCheckTimesMs: number[], nowMs: number): string | null {
+  const sorted = [...recentCheckTimesMs].sort((a, b) => b - a)
+  const last = sorted[0]
+  if (last !== undefined && nowMs - last < WHATSAPP_CHECK_LIMITS.minSecondsBetweenChecks * 1000) {
+    return 'Please wait a few seconds between WhatsApp checks.'
+  }
+  const inLastHour = sorted.filter((t) => nowMs - t < 60 * 60 * 1000).length
+  if (inLastHour >= WHATSAPP_CHECK_LIMITS.maxChecksPerHour) {
+    return 'Hourly WhatsApp-check limit reached for this workspace. Try again later.'
+  }
+  return null
+}
+
+/**
  * Rate-limit check from recent send timestamps (ms). Returns an error string
  * when the manual caps are hit, otherwise null.
  */
