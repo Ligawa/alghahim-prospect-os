@@ -161,7 +161,7 @@ export function ReportsView({ workspaceId, loading = false, currencyCode = 'KES'
         <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center"><p className="font-medium">Reports could not be loaded for the {summary}</p><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Pick another range or reload the page to try again.</p></div>
       )}
       {report && <>
-      <PipelineAnalytics contacts={report.contacts} outcomes={report.outcomes} emailCounts={report.emailCounts} range={range} />
+      <PipelineAnalytics contacts={report.contacts} outcomes={report.outcomes} emailCounts={report.emailCounts} range={range} currencyCode={currencyCode} />
       <CrmReportSummary workspaceId={workspaceId} range={range} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map(({ icon: Icon, value, label, note }) => (
