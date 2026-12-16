@@ -1,10 +1,10 @@
 /**
  * Manual WhatsApp inbox — pure guardrails (no I/O).
  *
- * Wilson's direction (16 Dec 2026): users connect their OWN WhatsApp account
- * as a linked device (QR scan, like WhatsApp Web) and chat manually from
- * inside Prospect OS. The app may read their chats so the inbox can display
- * them. There is NO automation: no bulk sending, no sequences, no scheduled
+ * Wilson's direction (16 Dec 2026): a workspace manager/admin connects the
+ * workspace's WhatsApp account as a linked device (QR scan, like WhatsApp
+ * Web); every workspace member can then read the shared inbox and chat
+ * manually from inside Prospect OS through that one connected number. There is NO automation: no bulk sending, no sequences, no scheduled
  * or triggered messages, no auto-replies. Every outbound message is typed by
  * a human and sent one at a time from the composer.
  *
@@ -17,11 +17,40 @@
  */
 
 export const WHATSAPP_MANUAL_WARNING =
-  'Connecting links your own WhatsApp number as a linked device, like WhatsApp Web. ' +
+  'Connecting links this workspace\'s WhatsApp number as a linked device, like WhatsApp Web. ' +
+  'Every member of the workspace will be able to read these chats and send manual messages ' +
+  'from this number, and each send is recorded against the member who sent it. ' +
   'This is not an official WhatsApp integration: WhatsApp can restrict or ban numbers ' +
   'it detects using unofficial clients, especially for bulk or cold outreach. ' +
   'Prospect OS only supports manual, one-to-one chatting here — no automation, no bulk sending. ' +
-  'Use a number you can afford to lose, and only message people who expect to hear from you.'
+  'Use a number the business can afford to lose, and only message people who expect to hear from you.'
+
+/** Roles allowed to connect/disconnect the shared workspace channel. */
+export const WHATSAPP_CHANNEL_MANAGER_ROLES = [
+  'workspace_admin', 'workspace_owner', 'manager', 'admin', 'owner',
+] as const
+
+export function canManageWhatsAppChannel(role: unknown): boolean {
+  return typeof role === 'string'
+    && (WHATSAPP_CHANNEL_MANAGER_ROLES as readonly string[]).includes(role.toLowerCase())
+}
+
+/** One linked-device session per workspace — the shared channel. */
+export function whatsappChannelSessionKey(workspaceId: string): string {
+  return `workspace:${workspaceId}`
+}
+
+/**
+ * Workspace id from a worker session key. Accepts the shared
+ * `workspace:<id>` form and the legacy per-user `<workspaceId>:<userId>`
+ * form from PR #104 so in-flight worker events still land correctly.
+ */
+export function workspaceIdFromWhatsAppSessionKey(sessionKey: unknown): string | null {
+  if (typeof sessionKey !== 'string') return null
+  const [first, second] = sessionKey.split(':')
+  if (first === 'workspace') return second || null
+  return first || null
+}
 
 /** Hard caps that keep this manual-only. Enforced server-side, not just in UI. */
 export const WHATSAPP_MANUAL_LIMITS = {

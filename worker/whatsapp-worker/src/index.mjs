@@ -1,8 +1,9 @@
 /**
  * Prospect OS WhatsApp worker — manual inbox only.
  *
- * Holds one linked-device session per `${workspaceId}:${userId}` using
- * Baileys (WhatsApp Web protocol). Users pair by scanning a QR code, exactly
+ * Holds ONE linked-device session per workspace (`workspace:${workspaceId}`) —
+ * the shared channel — using Baileys (WhatsApp Web protocol). A workspace
+ * manager pairs it by scanning a QR code, exactly
  * like WhatsApp Web. The worker exposes a tiny bearer-authenticated HTTP API
  * used only by the Prospect OS server:
  *

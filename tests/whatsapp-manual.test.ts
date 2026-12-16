@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  WHATSAPP_MANUAL_LIMITS, jidToPhone, manualSendRateError,
-  normalizeWhatsAppPhone, phoneToJid, validateManualSend,
+  WHATSAPP_MANUAL_LIMITS, canManageWhatsAppChannel, jidToPhone,
+  manualSendRateError, normalizeWhatsAppPhone, phoneToJid,
+  validateManualSend, whatsappChannelSessionKey,
+  workspaceIdFromWhatsAppSessionKey,
 } from '@/lib/whatsapp-manual'
 
 describe('manual WhatsApp guardrails', () => {
@@ -48,6 +50,24 @@ describe('manual WhatsApp guardrails', () => {
       (_, i) => now - (i + 1) * 30_000,
     )
     expect(manualSendRateError(many, now)).toMatch(/limit/i)
+  })
+
+  it('only managers/admins manage the shared channel; members just send', () => {
+    for (const role of ['workspace_admin', 'workspace_owner', 'manager', 'admin', 'owner', 'Manager']) {
+      expect(canManageWhatsAppChannel(role)).toBe(true)
+    }
+    for (const role of ['sdr', 'member', '', null, undefined, 42]) {
+      expect(canManageWhatsAppChannel(role)).toBe(false)
+    }
+  })
+
+  it('uses one shared session per workspace', () => {
+    expect(whatsappChannelSessionKey('ws-1')).toBe('workspace:ws-1')
+    expect(workspaceIdFromWhatsAppSessionKey('workspace:ws-1')).toBe('ws-1')
+    // Legacy per-user key from PR #104 still resolves to its workspace.
+    expect(workspaceIdFromWhatsAppSessionKey('ws-1:user-9')).toBe('ws-1')
+    expect(workspaceIdFromWhatsAppSessionKey('')).toBeNull()
+    expect(workspaceIdFromWhatsAppSessionKey(null)).toBeNull()
   })
 
   it('normalises phones and jids', () => {
