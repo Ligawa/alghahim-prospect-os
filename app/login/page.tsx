@@ -66,6 +66,9 @@ export default function LoginPage() {
         if (cancelled || !sessionData.session) return
         const mfaState = await checkMfa()
         if (!cancelled && new URLSearchParams(window.location.search).get('mfa') === 'required') {
+          // Already aal2 (e.g. verified in another tab): continue to the
+          // requested page instead of leaving the password form up.
+          if (mfaState === 'verified') { router.replace(nextPath()); return }
           if (mfaState === 'step') setError('Complete two-factor sign-in to continue.')
           else if (mfaState === 'no-factor') setError('Admin requires two-factor sign-in, but this account has no authenticator enrolled yet. Open your workspace, go to Settings > Account > Two-factor authentication, enrol, then sign in again.')
         }

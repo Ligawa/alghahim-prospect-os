@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { isPublicPath, pendingApprovalBlocked } from '@/lib/public-paths'
 import { INACTIVE_ACCOUNT_MESSAGE, isInactiveAccount } from '@/lib/admin-lifecycle'
 import { buildCsp, cspHeaderName } from '@/lib/csp'
+import { safeNextPath } from '@/lib/auth-flow'
 
 const DOCS_HOST_ROUTES: Record<string, string> = {
   'docs.prospect.alghahim.co.ke': '/docs',
@@ -127,7 +128,24 @@ export async function proxy(request: NextRequest) {
     if (request.nextUrl.pathname.startsWith('/api/')) return applyCsp(withSessionCookies(NextResponse.json({ error: 'Your account is pending approval.' }, { status: 403 })))
     return applyCsp(withSessionCookies(NextResponse.redirect(new URL('/pending-approval', request.url))))
   }
-  if (user && request.nextUrl.pathname === '/login' && !isInactiveAccount(user.app_metadata)) return applyCsp(withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url))))
+  if (user && request.nextUrl.pathname === '/login' && !isInactiveAccount(user.app_metadata)) {
+    // Admin MFA gate (16 Dec 2026 bounce): /admin sends an aal1 admin to
+    // /login?mfa=required&next=/admin for the code prompt, but the
+    // signed-in login redirect below bounced that straight to '/' before
+    // the prompt could render — Admin looked like it silently returned
+    // to Overview. Let an unverified session reach the prompt; an
+    // already-aal2 session goes to the safe next path instead.
+    if (approvalStatus !== 'pending' && request.nextUrl.searchParams.get('mfa') === 'required') {
+      let aal: unknown = null
+      try {
+        const { data } = await supabase.auth.getClaims()
+        aal = (data?.claims as Record<string, unknown> | undefined)?.aal
+      } catch { /* claims unreadable: show the prompt; /admin still gates */ }
+      if (aal !== 'aal2') return applyCsp(response)
+      return applyCsp(withSessionCookies(NextResponse.redirect(new URL(safeNextPath(request.nextUrl.searchParams.get('next')), request.url))))
+    }
+    return applyCsp(withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url))))
+  }
   return applyCsp(response)
 }
 
