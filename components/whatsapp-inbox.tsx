@@ -10,14 +10,16 @@ type StatusResponse = {
   phone?: string | null
   qrDataUrl?: string | null
   chats?: WhatsAppChat[]
+  canManage?: boolean
   warning?: string
   error?: string
 }
 
 /**
- * Manual WhatsApp inbox. Connect your own number (QR, like WhatsApp Web),
- * read your chats, and reply manually one message at a time.
- * No automation, bulk, templates or scheduling — by design.
+ * Workspace-shared manual WhatsApp channel. A manager/admin connects the
+ * workspace number (QR, like WhatsApp Web); every member can read the
+ * shared inbox and reply manually one message at a time. Sends are audited
+ * per member. No automation, bulk, templates or scheduling — by design.
  */
 export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
   const [data, setData] = useState<StatusResponse | null>(null)
@@ -94,10 +96,12 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
           <MessageCircle className="size-5" />
         </span>
         <div>
-          <h2 className="text-xl font-semibold">WhatsApp inbox (manual)</h2>
+          <h2 className="text-xl font-semibold">Workspace WhatsApp channel (manual)</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Connect your own WhatsApp number and chat manually from here. One-to-one only —
-            no automation, bulk sending, templates or scheduling.
+            One WhatsApp number for the whole workspace: a manager connects it, then every
+            member can read chats and message manually from here. One-to-one only —
+            no automation, bulk sending, templates or scheduling. Sends are recorded
+            against the member who sent them.
           </p>
         </div>
       </div>
@@ -113,20 +117,28 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
       {status === 'not_configured' && (
         <p className="mt-5 text-sm text-muted-foreground">
           The WhatsApp inbox service is not set up yet. Once the worker is deployed and configured,
-          you will be able to connect your number here.
+          a workspace manager will be able to connect the workspace number here.
         </p>
       )}
 
-      {(status === 'disconnected' || status === 'logged_out') && (
+      {(status === 'disconnected' || status === 'logged_out') && !data?.canManage && (
+        <p className="mt-5 text-sm text-muted-foreground">
+          No WhatsApp number is connected to this workspace yet. Ask a workspace
+          manager or admin to connect the workspace number — once connected, you
+          will be able to read chats and send manual messages here.
+        </p>
+      )}
+
+      {(status === 'disconnected' || status === 'logged_out') && data?.canManage && (
         <div className="mt-5 grid gap-4">
           <label className="flex items-start gap-3 text-sm leading-6">
             <input type="checkbox" className="mt-1" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
-            <span>I understand this links my own number as a linked device, it is not an official WhatsApp integration, and WhatsApp may restrict or ban the number. I will only chat manually, one-to-one.</span>
+            <span>I understand this links the workspace number as a linked device, every workspace member will be able to read these chats and send manual messages from it, it is not an official WhatsApp integration, and WhatsApp may restrict or ban the number.</span>
           </label>
           <div>
             <Button disabled={!acknowledged || busy} onClick={() => post({ action: 'connect', acknowledgedWarning: true })}>
               {busy ? <Loader2 className="mr-2 size-4 animate-spin" /> : <QrCode className="mr-2 size-4" />}
-              Connect my WhatsApp
+              Connect workspace WhatsApp
             </Button>
           </div>
         </div>
@@ -135,7 +147,9 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
       {(status === 'awaiting_qr' || status === 'connecting') && (
         <div className="mt-5 grid justify-items-start gap-3">
           <p className="text-sm text-muted-foreground">
-            On your phone open WhatsApp → Settings → Linked devices → Link a device, then scan:
+{data?.canManage
+              ? 'On the workspace phone open WhatsApp → Settings → Linked devices → Link a device, then scan:'
+              : 'A workspace manager is connecting the workspace number…'}
           </p>
           {data?.qrDataUrl
             // eslint-disable-next-line @next/next/no-img-element
@@ -149,9 +163,11 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
           <div>
             <div className="mb-3 flex items-center justify-between gap-2">
               <p className="text-sm font-medium">Connected{data?.phone ? ` · +${data.phone}` : ''}</p>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => post({ action: 'disconnect' })}>
-                <Unplug className="mr-1 size-3.5" /> Disconnect
-              </Button>
+              {data?.canManage && (
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => post({ action: 'disconnect' })}>
+                  <Unplug className="mr-1 size-3.5" /> Disconnect
+                </Button>
+              )}
             </div>
             <ul className="grid max-h-[420px] gap-1 overflow-y-auto">
               {(data?.chats ?? []).map((chat) => (
@@ -209,7 +225,7 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Messages are sent from your own number, one at a time, exactly as you type them.
+              Messages are sent from the workspace number, one at a time, exactly as you type them, and recorded against you.
             </p>
           </div>
         </div>

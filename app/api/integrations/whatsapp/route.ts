@@ -2,33 +2,36 @@ import { NextResponse } from 'next/server'
 import { authorizeWorkspaceMember } from '@/lib/integration-server'
 import { recordAuditEvent } from '@/lib/audit'
 import {
-  WHATSAPP_MANUAL_WARNING, manualSendRateError, validateManualSend,
+  WHATSAPP_MANUAL_WARNING, canManageWhatsAppChannel, manualSendRateError,
+  validateManualSend, whatsappChannelSessionKey,
 } from '@/lib/whatsapp-manual'
 import { whatsappWorker, whatsappWorkerConfigured } from '@/lib/whatsapp-server'
 
 /**
- * Manual WhatsApp inbox (linked device).
+ * Workspace-shared manual WhatsApp channel (linked device).
  *
- * Per-user: each member connects their OWN WhatsApp number. The session key
- * is `${workspaceId}:${userId}` so members never see each other's chats.
- * Manual only — see lib/whatsapp-manual.ts. No bulk/automation endpoints
- * exist here by design.
+ * Wilson, 16 Dec 2026: a manager/admin connects ONE WhatsApp number to the
+ * workspace; every member can then read the shared inbox and send manual
+ * one-to-one messages through it (including starting a conversation from a
+ * CRM prospect record). Only managers may connect/disconnect or see the
+ * pairing QR. Every send is audited against the member who sent it.
+ * Manual only — see lib/whatsapp-manual.ts. No bulk/automation endpoints.
  */
 
-function sessionKey(workspaceId: string, userId: string) {
-  return `${workspaceId}:${userId}`
-}
+const MANAGER_ONLY = 'Only a workspace manager or admin can connect or disconnect the WhatsApp channel.'
 
-/** GET ?workspaceId= — connection status (+ QR while awaiting scan, chats/messages when connected). */
+/** GET ?workspaceId= — shared channel status (+ QR for managers, chats/messages). */
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const workspaceId = url.searchParams.get('workspaceId')
   const auth = await authorizeWorkspaceMember(workspaceId)
   if ('response' in auth) return auth.response
+  const canManage = canManageWhatsAppChannel(auth.role)
+  const meta = { shared: true, canManage, role: auth.role, warning: WHATSAPP_MANUAL_WARNING }
   if (!whatsappWorkerConfigured()) {
-    return NextResponse.json({ status: 'not_configured', warning: WHATSAPP_MANUAL_WARNING })
+    return NextResponse.json({ status: 'not_configured', ...meta })
   }
-  const key = sessionKey(workspaceId!, auth.user.id)
+  const key = whatsappChannelSessionKey(workspaceId!)
   const chatJid = url.searchParams.get('chatJid')
   const path = chatJid
     ? `/sessions/${encodeURIComponent(key)}/messages?chatJid=${encodeURIComponent(chatJid)}`
@@ -37,14 +40,18 @@ export async function GET(request: Request) {
   if (!res.ok || !res.data) {
     return NextResponse.json({ error: 'WhatsApp service is unavailable right now.' }, { status: 502 })
   }
-  return NextResponse.json({ ...res.data, warning: WHATSAPP_MANUAL_WARNING })
+  const data = { ...(res.data as Record<string, unknown>) }
+  // The pairing QR is a credential: only managers connecting the channel see it.
+  if (!canManage) delete data.qrDataUrl
+  return NextResponse.json({ ...data, ...meta })
 }
 
 /**
  * POST { workspaceId, action, ... }
- *   action: 'connect'    { acknowledgedWarning: true } — start QR pairing
- *   action: 'disconnect' — log the linked device out and wipe its session
- *   action: 'send'       { phone, body, humanInitiated: true } — ONE manual message
+ *   action: 'connect'    { acknowledgedWarning: true } — managers only, QR pairing
+ *   action: 'disconnect' — managers only, log out + wipe session
+ *   action: 'send'       { phone, body, humanInitiated: true } — any member,
+ *                        ONE manual message through the shared number, audited
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
@@ -54,25 +61,30 @@ export async function POST(request: Request) {
   if (!whatsappWorkerConfigured()) {
     return NextResponse.json({ error: 'WhatsApp inbox is not set up yet.' }, { status: 503 })
   }
-  const key = sessionKey(workspaceId!, auth.user.id)
+  const key = whatsappChannelSessionKey(workspaceId!)
+  const canManage = canManageWhatsAppChannel(auth.role)
 
   if (body.action === 'connect') {
+    if (!canManage) return NextResponse.json({ error: MANAGER_ONLY }, { status: 403 })
     if (body.acknowledgedWarning !== true) {
       return NextResponse.json({ error: 'Please read and accept the connection warning first.', warning: WHATSAPP_MANUAL_WARNING }, { status: 400 })
     }
     const res = await whatsappWorker(`/sessions/${encodeURIComponent(key)}/connect`, {})
     if (!res.ok) return NextResponse.json({ error: 'Could not start WhatsApp pairing.' }, { status: 502 })
     await recordAuditEvent(auth.service, {
-      workspaceId: workspaceId!, actorId: auth.user.id, eventType: 'whatsapp_connect_started',
+      workspaceId: workspaceId!, actorId: auth.user.id,
+      eventType: 'whatsapp_channel_connect_started', metadata: { role: auth.role },
     })
     return NextResponse.json(res.data ?? { status: 'awaiting_qr' })
   }
 
   if (body.action === 'disconnect') {
+    if (!canManage) return NextResponse.json({ error: MANAGER_ONLY }, { status: 403 })
     const res = await whatsappWorker(`/sessions/${encodeURIComponent(key)}/disconnect`, {})
     if (!res.ok) return NextResponse.json({ error: 'Could not disconnect WhatsApp.' }, { status: 502 })
     await recordAuditEvent(auth.service, {
-      workspaceId: workspaceId!, actorId: auth.user.id, eventType: 'whatsapp_disconnected',
+      workspaceId: workspaceId!, actorId: auth.user.id,
+      eventType: 'whatsapp_channel_disconnected', metadata: { role: auth.role },
     })
     return NextResponse.json({ ok: true, status: 'disconnected' })
   }
@@ -81,13 +93,12 @@ export async function POST(request: Request) {
     const validation = validateManualSend(body)
     if (!validation.ok) return NextResponse.json({ error: validation.error }, { status: 400 })
 
-    // Manual pacing caps, checked against this user's recent manual sends.
+    // Manual pacing caps apply to the shared number as a whole, whoever sends.
     const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
     const { data: recent } = await auth.service
       .from('whatsapp_manual_sends')
       .select('created_at')
       .eq('workspace_id', workspaceId!)
-      .eq('user_id', auth.user.id)
       .gte('created_at', since)
       .order('created_at', { ascending: false })
       .limit(200)
@@ -107,10 +118,16 @@ export async function POST(request: Request) {
         { status: 502 },
       )
     }
+    // Audit: who sent, to whom (last 4 only in the audit trail), via the channel.
     await auth.service.from('whatsapp_manual_sends').insert({
       workspace_id: workspaceId!,
       user_id: auth.user.id,
       recipient_phone: validation.phone,
+    })
+    await recordAuditEvent(auth.service, {
+      workspaceId: workspaceId!, actorId: auth.user.id,
+      eventType: 'whatsapp_channel_message_sent',
+      metadata: { role: auth.role, recipientLast4: validation.phone.slice(-4) },
     })
     return NextResponse.json({ ok: true, ...(res.data ?? {}) })
   }

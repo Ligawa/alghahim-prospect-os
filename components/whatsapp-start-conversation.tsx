@@ -8,11 +8,11 @@ import { Button } from '@/components/ui/button'
 /**
  * "Start WhatsApp conversation" from a CRM prospect record.
  *
- * Sends ONE manually typed message from the member's own connected WhatsApp
- * number (linked device, see /whatsapp). If their number is not connected,
- * it sends them to connect first — it never falls back to automation or a
- * shared sending number. The draft is editable; nothing is sent until the
- * person presses Send.
+ * Sends ONE manually typed message from the workspace's shared WhatsApp
+ * channel (connected by a manager, see /whatsapp). Any member may send;
+ * the send is audited against them. If the channel is not connected, it
+ * directs them to a manager — never to automation. The draft is editable;
+ * nothing is sent until the person presses Send.
  */
 export function WhatsAppStartConversation({
   workspaceId, phone, businessName, leadId, currentStage, nextAction, nextActionAt,
@@ -104,25 +104,25 @@ export function WhatsAppStartConversation({
         <span className="w-80 max-w-[85vw] rounded-2xl bg-card p-4 text-left text-foreground shadow-lg ring-1 ring-border">
           {sent ? (
             <span className="grid gap-2 text-sm">
-              <span>Message sent from your WhatsApp number.{crmSynced ? ' CRM stage updated to Contacted.' : ''}</span>
+              <span>Message sent from the workspace WhatsApp number.{crmSynced ? ' CRM stage updated to Contacted.' : ''}</span>
               <Link href="/whatsapp" className="font-medium text-primary hover:underline">
                 Open WhatsApp inbox to continue the conversation
               </Link>
             </span>
           ) : status === null ? (
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Checking your WhatsApp connection…
+              <Loader2 className="size-4 animate-spin" /> Checking the workspace WhatsApp channel…
             </span>
           ) : status !== 'connected' ? (
             <span className="grid gap-2 text-sm leading-6">
               <span>
                 {status === 'not_configured'
                   ? 'The WhatsApp inbox service is not set up yet.'
-                  : 'Connect your own WhatsApp number first, then you can start conversations from here.'}
+                  : 'No WhatsApp number is connected to this workspace yet. Ask a workspace manager or admin to connect it, then you can start conversations from here.'}
               </span>
               {status !== 'not_configured' && (
                 <Link href="/whatsapp" className="font-medium text-primary hover:underline">
-                  Connect my WhatsApp
+                  Open WhatsApp channel
                 </Link>
               )}
             </span>
@@ -137,7 +137,7 @@ export function WhatsAppStartConversation({
               />
               {error && <span className="text-sm text-destructive" role="alert">{error}</span>}
               <span className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Sent manually from your number.</span>
+                <span className="text-xs text-muted-foreground">Sent manually from the workspace number.</span>
                 <Button size="sm" disabled={busy || !draft.trim()} onClick={send}>
                   {busy ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Send className="mr-1 size-3.5" />}
                   Send

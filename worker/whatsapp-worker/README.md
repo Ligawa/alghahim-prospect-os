@@ -5,8 +5,9 @@ A linked-device session holds a persistent WebSocket, so this cannot run in
 Vercel serverless — deploy it on any small always-on host (VPS, Fly.io,
 Railway, Render…) with a persistent volume for `SESSION_DIR`.
 
-**Manual only.** Users pair their own number by QR (like WhatsApp Web), read
-their one-to-one chats in Prospect OS, and type/send replies one at a time.
+**Manual only, workspace-shared.** A manager pairs the workspace number by QR
+(like WhatsApp Web); every member then reads the shared one-to-one chats in
+Prospect OS and types/sends replies one at a time (audited per sender).
 There are no bulk, broadcast, template, scheduled or auto-reply endpoints —
 by design, in the worker and in the Prospect OS API.
 
@@ -37,11 +38,11 @@ showing a connect button that cannot work.
 ## Security notes
 
 - Session credentials on the volume are effectively full WhatsApp account
-  access for each connected member. Encrypt the volume, restrict host access,
+  access for each connected workspace number. Encrypt the volume, restrict host access,
   never expose the worker publicly without TLS, and keep `WORKER_SECRET`
   long/random. Disconnect wipes the session directory.
-- One session per workspace member (`workspaceId:userId`); members never see
-  each other's chats. Groups and broadcast lists are ignored.
-- Scale: each connected number is one WebSocket + small in-memory chat cache.
+- One session per workspace (`workspace:workspaceId`), shared by all its
+  members; other workspaces never see its chats. Groups/broadcast ignored.
+- Scale: each connected workspace number is one WebSocket + small chat cache.
   A 1–2 GB VPS comfortably holds dozens of sessions; shard by session key
   beyond that.
