@@ -3,9 +3,24 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { isPublicPath, pendingApprovalBlocked } from '@/lib/public-paths'
 import { INACTIVE_ACCOUNT_MESSAGE, isInactiveAccount } from '@/lib/admin-lifecycle'
 
+const DOCS_HOST_ROUTES: Record<string, string> = {
+  'docs.prospect.alghahim.co.ke': '/docs',
+  'api-docs.prospect.alghahim.co.ke': '/api-docs',
+  'api.prospect.alghahim.co.ke': '/api-docs',
+}
+
 export async function proxy(request: NextRequest) {
-  const forwardedHeaders = new Headers(request.headers)
   const hostname = request.headers.get('host')?.split(':')[0]?.toLowerCase() ?? ''
+  // Documentation subdomains (Wilson, 16 Dec 2026): root serves docs.
+  // next.config rewrites in array form run after the filesystem, so '/'
+  // matched the homepage first; rewrite here, before auth (public pages).
+  const docsPath = DOCS_HOST_ROUTES[hostname]
+  if (docsPath && request.nextUrl.pathname === '/') {
+    const url = request.nextUrl.clone()
+    url.pathname = docsPath
+    return NextResponse.rewrite(url)
+  }
+  const forwardedHeaders = new Headers(request.headers)
   const baseDomain = process.env.NEXT_PUBLIC_WORKSPACE_BASE_DOMAIN?.toLowerCase() ?? 'yourdomain.com'
   const suffix = `.${baseDomain}`
   if (hostname.endsWith(suffix) && hostname !== baseDomain) forwardedHeaders.set('x-workspace-slug', hostname.slice(0, -suffix.length))
