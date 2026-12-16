@@ -136,6 +136,55 @@ describe('admin-only KES 1 test payment', () => {
     expect(db.rows('workspace_subscriptions')[0].current_period_end).toBe('2027-01-10T12:38:00.000Z')
   })
 
+
+  it('annual variant: KES 1 prompt, Starter for 365 days, billing_period annual', async () => {
+    const db = seededDb()
+    const stkBodies: Record<string, unknown>[] = []
+    let reference = ''
+    const fetchImpl = payHeroFetch(() => reference, stkBodies)
+
+    const result = await startPayHeroCheckout(db.client, {
+      workspaceId: 'ws-1',
+      userId: 'admin-1',
+      userEmail: 'info@alghahim.co.ke',
+      plan: 'professional',
+      // Normal period must not drive the test price/duration; only the
+      // explicit testPaymentPeriod may select the annual test.
+      period: 'monthly',
+      testPaymentPeriod: 'annual',
+      phoneNumber: '0716 319 763',
+      origin: 'https://prospect.alghahim.co.ke',
+      testPayment: true,
+    }, { env, fetchImpl, now })
+    reference = result.reference
+
+    expect(result).toMatchObject({
+      amount: 1,
+      baseAmount: 14990,
+      purpose: ADMIN_TEST_PAYMENT_PURPOSE,
+      testPayment: true,
+      periodStart: '2026-12-11T12:38:00.000Z',
+      periodEnd: '2027-12-11T12:38:00.000Z',
+    })
+    expect(stkBodies[0]).toMatchObject({ amount: 1, external_reference: reference })
+    expect(db.rows('billing_transactions')[0]).toMatchObject({
+      plan: 'starter', amount: 100, base_amount: 1499000, purpose: ADMIN_TEST_PAYMENT_PURPOSE, status: 'pending',
+      period_end: '2027-12-11T12:38:00.000Z',
+    })
+    expect(db.rows('admin_audit_log')[0]).toMatchObject({
+      action: 'admin_test_payment_started',
+      metadata: expect.objectContaining({ amount: 1, period: 'annual', testPaymentPeriod: 'annual' }),
+    })
+
+    const verified = await verifyAndActivatePayHeroIntent(db.client, reference, { env, fetchImpl, now })
+    expect(verified).toMatchObject({ ok: true, status: 'success', plan: 'starter', periodEnd: '2027-12-11T12:38:00.000Z' })
+    expect(db.rows('workspace_subscriptions')[0]).toMatchObject({
+      plan: 'starter', status: 'active', billing_period: 'annual', paid_seats: 1,
+      current_period_start: '2026-12-11T12:38:00.000Z',
+      current_period_end: '2027-12-11T12:38:00.000Z',
+    })
+  })
+
   it('rejects every non-super-admin before creating an intent or sending an STK prompt', async () => {
     const db = seededDb()
     const fetchImpl = vi.fn(async () => jsonResponse({ success: true })) as unknown as typeof fetch
