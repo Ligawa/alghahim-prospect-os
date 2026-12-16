@@ -109,9 +109,17 @@ async function startSession(key) {
         await rm(dir, { recursive: true, force: true }).catch(() => {})
         await notify(key, { type: 'status', status: 'logged_out', phone: null })
       } else if (entry.status !== 'disconnected') {
-        // Transient drop: reconnect with the saved credentials.
-        entry.status = 'connecting'
-        setTimeout(() => startSession(key).catch(() => {}), 3000)
+        // Transient drop: mark disconnected (not 'connecting') so the
+        // startSession guard lets the timer build a fresh socket — with
+        // 'connecting' it returned this dead entry and no QR reappeared.
+        entry.status = 'disconnected'
+        entry.sock = null
+        entry.qrDataUrl = null
+        setTimeout(() => {
+          if (sessions.get(key) === entry && entry.status === 'disconnected') {
+            startSession(key).catch(() => {})
+          }
+        }, 3000)
       }
     }
   })
