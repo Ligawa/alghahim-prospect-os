@@ -9,7 +9,8 @@ type Analytics = {
   sources: Record<string, string>
   totals: Record<string, number>
   revenueByDay: { date: string; revenueKes: number; payments: number }[]
-  subscriptionsByPlan: { plan: string; active: number; trial: number; pastDue: number; suspended: number }[]
+  subscriptionsByPlan: { plan: string; active: number; trial: number; pastDue: number; suspended: number; other?: number; total?: number }[]
+  subscriptionsError?: string | null
   subscriptionsByStatus: { status: string; count: number }[]
   signupsByDay: { date: string; workspaces: number }[]
   formsByDay: { date: string; inquiries: number; formSubmissions: number }[]
@@ -72,6 +73,7 @@ export function AnalyticsView() {
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow="Platform console" title="Analytics" description="Every figure is a live count from the database table named under each chart. No estimates." actions={<ExportButtons report="analytics" />} />
       {error && <Notice tone="danger">{error.message}</Notice>}
+      {data?.subscriptionsError && <Notice tone="danger">Subscription figures could not be loaded ({data.subscriptionsError}). The zeros below are NOT verified — check the workspace_subscriptions schema/migrations.</Notice>}
       {isLoading || !data ? <Skeleton className="h-96" /> : (
         <>
           <div className="grid gap-6 lg:grid-cols-2">
@@ -83,9 +85,9 @@ export function AnalyticsView() {
             </Panel>
             <Panel title="Subscriptions by plan" description={`Source: ${data.sources.subscriptionsByPlan}`}>
               <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-                <thead className="text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2">Plan</th><th className="pb-2">Active</th><th className="pb-2">Pilot/trial</th><th className="pb-2">Past due/grace</th><th className="pb-2">Suspended</th></tr></thead>
+                <thead className="text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="pb-2">Plan</th><th className="pb-2">Active</th><th className="pb-2">Pilot/trial</th><th className="pb-2">Past due/grace</th><th className="pb-2">Suspended</th><th className="pb-2">Inactive/other</th><th className="pb-2">Total</th></tr></thead>
                 <tbody className="divide-y divide-border">{data.subscriptionsByPlan.map((row) => (
-                  <tr key={row.plan}><td className="py-2.5 font-medium capitalize">{row.plan}</td><td>{row.active}</td><td>{row.trial}</td><td>{row.pastDue}</td><td>{row.suspended}</td></tr>
+                  <tr key={row.plan}><td className="py-2.5 font-medium capitalize">{row.plan}</td><td>{row.active}</td><td>{row.trial}</td><td>{row.pastDue}</td><td>{row.suspended}</td><td>{row.other ?? 0}</td><td>{row.total ?? row.active + row.trial + row.pastDue + row.suspended + (row.other ?? 0)}</td></tr>
                 ))}</tbody>
               </table></div>
             </Panel>

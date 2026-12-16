@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { subscriptionSourceLabel } from '@/lib/admin-workspace-stats'
+import { protectedConfirmPhrase, type WorkspaceLifecycleAction } from '@/lib/admin-lifecycle'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
 import { ArrowLeft, Check, Plug, Trash2, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,8 +11,9 @@ import { Badge, EmptyState, Field, Notice, PLAN_LABELS, PageHeader, Panel, ROLE_
 
 type Entitlements = { tier: string; label: string; seats: number; workspaces: number; savedLeads: number | null; monthlySms: number; sms: boolean; briefings: boolean; teamTasks: boolean }
 type Detail = {
-  workspace: Record<string, string | null> & { id: string; name: string; company_name: string; created_at: string; owner_email: string | null }
-  subscription: { plan: string; status: string; current_period_end: string | null; provider?: string | null; paystack_subscription_code?: string | null; last_reference?: string | null; updated_at?: string } | null
+  workspace: Record<string, string | null> & { id: string; name: string; company_name: string; created_at: string; owner_email: string | null; lifecycle_status?: string; protected?: boolean; active_for?: string; subscription_expires_at?: string | null; subscription_expiry_label?: string }
+  currentUserRole?: string
+  subscription: { plan: string; status: string; current_period_start?: string | null; current_period_end: string | null; trial_started_at?: string | null; trial_ends_at?: string | null; grace_ends_at?: string | null; comp_until?: string | null; price_lock_until?: string | null; last_payment_at?: string | null; provider?: string | null; paystack_subscription_code?: string | null; last_reference?: string | null; updated_at?: string } | null
   entitlements: Entitlements
   plans: Record<string, Entitlements>
   members: { user_id: string; role: string; created_at: string; email: string | null; full_name: string | null; last_sign_in_at: string | null; suspended: boolean }[]
@@ -65,11 +66,13 @@ export function WorkspaceDetail({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-6">
       <Link href="/admin/workspaces" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />All workspaces</Link>
-      <PageHeader eyebrow={workspace.company_name} title={workspace.name} description={`Owned by ${workspace.owner_email ?? 'unknown'}. Created ${fmtDate(workspace.created_at)}.`} actions={
+      <PageHeader eyebrow={workspace.company_name} title={workspace.name} description={`Owned by ${workspace.owner_email ?? 'unknown'}. ${workspace.lifecycle_status && workspace.lifecycle_status !== 'active' ? 'Was active' : 'Active for'} ${workspace.active_for ?? '—'} (since ${fmtDate(workspace.created_at)}). ${workspace.subscription_expiry_label ?? ''}`}  actions={
         <>
           <Badge tone={entitlements.tier === 'free' ? 'neutral' : 'primary'}>{PLAN_LABELS[entitlements.tier]}</Badge>
           {subscription && subscription.status !== 'active' && entitlements.tier !== 'free' && <Badge tone={statusTone(subscription.status)}>{subscription.status}</Badge>}
           {manual && <Badge tone="warning">Manual</Badge>}
+          {workspace.lifecycle_status && workspace.lifecycle_status !== 'active' && <Badge tone="danger">{workspace.lifecycle_status}</Badge>}
+          {workspace.protected && <Badge tone="warning">Protected/internal</Badge>}
         </>
       } />
 
@@ -152,7 +155,13 @@ function PlanTab({ data, id, refresh }: { data: Detail; id: string; refresh: () 
         <dl className="flex flex-col gap-3 text-sm">
           <Row label="Effective plan"><Badge tone={e.tier === 'free' ? 'neutral' : 'primary'}>{e.label}</Badge></Row>
           <Row label="Status">{subscription ? <Badge tone={statusTone(subscription.status)}>{subscription.status}</Badge> : <span className="text-muted-foreground">No subscription</span>}</Row>
+          <Row label="Subscription expiry">{data.workspace.subscription_expires_at ? fmtDate(data.workspace.subscription_expires_at) : 'No expiry'}</Row>
+          <Row label="Expiry detail">{data.workspace.subscription_expiry_label ?? '—'}</Row>
+          <Row label="Period start">{subscription?.current_period_start ? fmtDate(subscription.current_period_start) : '—'}</Row>
           <Row label="Period ends">{subscription?.current_period_end ? fmtDate(subscription.current_period_end) : 'No end date'}</Row>
+          <Row label="Pilot/trial ends">{subscription?.trial_ends_at ? fmtDate(subscription.trial_ends_at) : '—'}</Row>
+          <Row label="Grace ends">{subscription?.grace_ends_at ? fmtDate(subscription.grace_ends_at) : '—'}</Row>
+          <Row label="Workspace active for">{data.workspace.active_for ?? '—'} (since {fmtDate(data.workspace.created_at)})</Row>
           <Row label="Source">{subscriptionSourceLabel(subscription)}</Row>
           <Row label="Seats">{e.seats}</Row>
           <Row label="Saved prospects">{e.savedLeads === null ? 'Unlimited' : e.savedLeads.toLocaleString()}</Row>
@@ -243,9 +252,7 @@ const PROFILE_FIELDS = [
 ] as const
 
 function ProfileTab({ data, id, refresh }: { data: Detail; id: string; refresh: () => Promise<unknown> }) {
-  const router = useRouter()
   const [form, setForm] = useState<Record<string, string>>(() => Object.fromEntries(PROFILE_FIELDS.map(([key]) => [key, data.workspace[key] ?? ''])))
-  const [confirm, setConfirm] = useState('')
   const { busy, message, run } = useAction(refresh)
   const toBody = () => ({ name: form.name, companyName: form.company_name, description: form.description, offer: form.offer, audience: form.audience, geography: form.geography, tone: form.tone, outreachRules: form.outreach_rules })
 
@@ -270,15 +277,78 @@ function ProfileTab({ data, id, refresh }: { data: Detail; id: string; refresh: 
         </form>
       </Panel>
 
-      <section className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5">
-        <h2 className="font-semibold text-destructive">Delete workspace</h2>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Permanently removes this workspace with its members, campaigns, tasks, messages and subscription. User accounts stay. This cannot be undone.</p>
-        <form className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); void run(async () => { await postJson(`/api/admin/workspaces/${id}`, { confirm }, 'DELETE'); router.push('/admin/workspaces') }, 'Workspace deleted.') }}>
-          <div className="flex-1"><Field label={`Type "${data.workspace.name}" to confirm`}><input className={inputClass} value={confirm} onChange={(event) => setConfirm(event.target.value)} /></Field></div>
-          <Button type="submit" variant="destructive" disabled={busy || confirm.trim() !== data.workspace.name}>Delete workspace</Button>
-        </form>
-      </section>
+      <LifecyclePanel data={data} id={id} refresh={refresh} />
     </div>
+  )
+}
+
+
+function LifecyclePanel({ data, id, refresh }: { data: Detail; id: string; refresh: () => Promise<unknown> }) {
+  const [action, setAction] = useState<WorkspaceLifecycleAction | null>(null)
+  const [confirmName, setConfirmName] = useState('')
+  const [confirmProtected, setConfirmProtected] = useState('')
+  const { busy, message, run } = useAction(refresh)
+  const status = data.workspace.lifecycle_status ?? 'active'
+  const isOwner = data.currentUserRole === 'owner'
+  if (!isOwner) {
+    return (
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="font-semibold">Workspace lifecycle</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Status: {status}. Only the platform owner can suspend, reactivate or delete a workspace.</p>
+      </section>
+    )
+  }
+  const open = (next: WorkspaceLifecycleAction) => { setAction(next); setConfirmName(next === 'reactivate' ? data.workspace.name : ''); setConfirmProtected('') }
+  return (
+    <section className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5">
+      <h2 className="font-semibold text-destructive">Suspend or delete workspace</h2>
+      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+        Status: <strong className="text-foreground">{status}</strong>. Suspend and soft-delete block member access with a clear message;
+        the workspace row, members, subscription, billing history and audit records are preserved, and the owner can reactivate.
+        {data.workspace.protected ? ' This is a protected/internal workspace, so an extra safeguard phrase is required.' : ''}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {status === 'active'
+          ? <Button variant="outline" disabled={busy} onClick={() => open('suspend')}>Suspend workspace</Button>
+          : <Button variant="outline" disabled={busy} onClick={() => open('reactivate')}>Reactivate workspace</Button>}
+        {status !== 'deleted' && <Button variant="destructive" disabled={busy} onClick={() => open('delete')}>Delete workspace</Button>}
+      </div>
+      {message && <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
+      {action && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" role="presentation" onClick={() => setAction(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="workspace-detail-lifecycle-title" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg" onClick={(event) => event.stopPropagation()}>
+            <h2 id="workspace-detail-lifecycle-title" className={`font-semibold ${action === 'delete' ? 'text-destructive' : ''}`}>
+              {action === 'delete' ? 'Delete workspace' : action === 'suspend' ? 'Suspend workspace' : 'Reactivate workspace'}
+            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {action === 'reactivate'
+                ? <>Restore member access to <strong className="text-foreground">{data.workspace.name}</strong>?</>
+                : <>{action === 'delete' ? 'Soft-delete' : 'Suspend'} <strong className="text-foreground">{data.workspace.name}</strong>? Members will be blocked; billing and audit records are preserved.</>}
+            </p>
+            {action !== 'reactivate' && (
+              <label className="mt-4 flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+                Type {data.workspace.name} to confirm
+                <input autoFocus className={inputClass} value={confirmName} onChange={(event) => setConfirmName(event.target.value)} placeholder={data.workspace.name} />
+              </label>
+            )}
+            {data.workspace.protected && action !== 'reactivate' && (
+              <label className="mt-3 flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+                Type {protectedConfirmPhrase(action)} as an extra safeguard
+                <input className={inputClass} value={confirmProtected} onChange={(event) => setConfirmProtected(event.target.value)} placeholder={protectedConfirmPhrase(action)} />
+              </label>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setAction(null)}>Cancel</Button>
+              <Button size="sm" variant={action === 'delete' ? 'destructive' : 'default'}
+                disabled={busy || (action !== 'reactivate' && confirmName.trim() !== data.workspace.name) || Boolean(data.workspace.protected && action !== 'reactivate' && confirmProtected.trim() !== protectedConfirmPhrase(action))}
+                onClick={() => { const chosen = action; setAction(null); void run(() => postJson(`/api/admin/workspaces/${id}/lifecycle`, { action: chosen, confirmName, confirmProtected }), chosen === 'delete' ? 'Workspace deleted (soft-delete). Billing and audit records preserved.' : chosen === 'suspend' ? 'Workspace suspended.' : 'Workspace reactivated.') }}>
+                {action === 'delete' ? 'Delete workspace' : action === 'suspend' ? 'Suspend workspace' : 'Reactivate workspace'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
 
