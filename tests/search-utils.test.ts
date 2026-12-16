@@ -73,6 +73,31 @@ describe('dedupePlaces', () => {
   })
 })
 
+describe('normalizePhone across East Africa', () => {
+  it('collapses international and trunk formats outside Kenya', () => {
+    expect(normalizePhone('+255 754 123 456')).toBe(normalizePhone('0754123456'))
+    expect(normalizePhone('+256 772 123456')).toBe(normalizePhone('0772123456'))
+    expect(normalizePhone('+250 788 123 456')).toBe(normalizePhone('0788123456'))
+  })
+})
+
+describe('dedupePlaces field merge', () => {
+  it('fills rating/maps/website the dataset row lacks from the Google duplicate', () => {
+    const places = [
+      { id: 'east-africa:1', company: 'Dental Point', phone: '0712345678', website: '', rating: null, reviewsCount: 0, mapsUrl: '', emails: ['a@dentalpoint.co.ke'], source: 'east_africa_dataset' },
+      { id: 'google:1', company: 'Dental Point', phone: '+254 712 345 678', website: 'https://dentalpoint.co.ke', rating: 4.6, reviewsCount: 120, mapsUrl: 'https://maps.google.com/?cid=1', emails: [], source: 'google' },
+    ]
+    const kept = dedupePlaces(places)
+    expect(kept).toHaveLength(1)
+    expect(kept[0].id).toBe('east-africa:1')
+    expect(kept[0].rating).toBe(4.6)
+    expect(kept[0].reviewsCount).toBe(120)
+    expect(kept[0].mapsUrl).toContain('cid=1')
+    expect(kept[0].website).toContain('dentalpoint.co.ke')
+    expect(kept[0].emails).toEqual(['a@dentalpoint.co.ke'])
+  })
+})
+
 describe('filterPlacesBySource', () => {
   it('keeps only the requested sources', () => {
     const places = [
