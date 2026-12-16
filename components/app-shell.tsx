@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   BriefcaseBusiness, CalendarClock, ChevronRight, CircleUserRound, ClipboardCheck,
-  FileText, LayoutDashboard, ListChecks, Mail, Megaphone, Menu, Settings,
+  FileText, LayoutDashboard, ListChecks, Mail, Megaphone, Menu, MessageCircle, Settings,
   Target, Users, Workflow, X,
 } from 'lucide-react'
 import { CrmSidebar, type CrmView } from '@/components/crm-sidebar'
@@ -16,13 +16,14 @@ import { useTranslations } from 'next-intl'
 import { NAV_MESSAGE_KEYS } from '@/lib/i18n'
 import { isCrmReturnView, normalizeReturnView, returnHrefForView } from '@/lib/shell-navigation'
 
-type NavItem = { label: string; icon: typeof Target }
+type NavItem = { label: string; icon: typeof Target; href?: string }
 
 const NAV: Record<string, NavItem> = {
   Overview: { label: 'Overview', icon: LayoutDashboard },
   Prospects: { label: 'Prospects', icon: Users },
   Lists: { label: 'Lists', icon: ListChecks },
   Outreach: { label: 'Outreach', icon: Mail },
+  WhatsApp: { label: 'WhatsApp', icon: MessageCircle, href: '/whatsapp' },
   Contacts: { label: 'Contacts', icon: BriefcaseBusiness },
   Companies: { label: 'Companies', icon: BriefcaseBusiness },
   Pipeline: { label: 'Pipeline', icon: Target },
@@ -81,7 +82,7 @@ export function AppShell({
   const inCrm = crmEnabled && isCrmReturnView(active)
 
   const navGroups = [
-    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
+    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach', 'WhatsApp'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
     { title: 'Understand', items: [...navItems('Briefings'), ...(crmEnabled ? navItems('Reporting & analytics') : [])] },
     { title: 'Grow', items: navItems('Marketing') },
     { title: 'Manage', items: [...(crmEnabled ? navItems('Support', 'Automations', 'Meetings', 'Forms', 'Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
@@ -114,12 +115,12 @@ export function AppShell({
                   <section key={group.title} className="mb-4">
                     <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{navLabel(group.title)}</p>
                     <div className="flex flex-col gap-0.5">
-                      {group.items.map(({ label, icon: Icon }) => {
+                      {group.items.map(({ label, icon: Icon, href }) => {
                         const isActive = active === label
                         return (
                           <Link
                             key={label}
-                            href={returnHrefForView(label)}
+                            href={href ?? returnHrefForView(label)}
                             aria-current={isActive ? 'page' : undefined}
                             onClick={() => setMobileOpen(false)}
                             className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${isActive ? 'bg-primary/10 font-semibold text-primary shadow-sm ring-1 ring-primary/15' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
