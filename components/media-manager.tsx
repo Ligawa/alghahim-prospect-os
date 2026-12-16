@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, ChevronDown, CreditCard, FileText, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, MessageSquare, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
+import { Activity, CalendarClock, CheckCircle2, ChevronRight, CircleUserRound, ClipboardCheck, ChevronDown, CreditCard, FileText, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Mail, MapPin, Megaphone, Menu, MessageCircle, MessageSquare, Search, Settings, ShieldCheck, Sparkles, Target, Users, Workflow, X, Zap, BriefcaseBusiness } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { isPlaceholderEmail } from '@/lib/email-utils'
 import { SEARCH_SOURCE_LABELS, type SearchSource } from '@/lib/search-utils'
@@ -62,7 +62,7 @@ type Workspace = { id: string; name: string; company_name: string; description: 
 type DashboardData = { workspace?: Workspace | null; focusUser?: { id: string; email?: string; role?: string; displayName?: string; avatarUrl?: string | null }; leads: Lead[]; savedLeads: { id: string; lead_id: string; place_id?: string | null; workspace_id?: string | null; company?: string | null; industry?: string | null; location?: string | null; website?: string | null; phone?: string | null; emails?: string[] | null; contact_links?: string[] | null; rating?: number | null; maps_url?: string | null; status: string; notes: string | null }[]; contacts: { lead_id: string; contact_name: string | null; job_title: string | null; email: string | null; phone: string | null; email_verified: boolean; source: string | null }[]; outcomes: { lead_id: string; stage: string; deal_value: number | null; probability: number | null; next_action: string | null; next_action_at: string | null; updated_at: string }[]; tasks: { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; assigned_to: string | null; lead_id: string | null; workspace_id?: string | null; task_type?: string | null; outcome?: string | null; snoozed_until?: string | null; created_at: string }[]; drafts: { id: string; subject: string; body: string; status: string; lead_id: string | null; created_at: string; updated_at: string }[]; activity: { id: string; event_type: string; details: Record<string, string>; created_at: string }[]; members: { user_id: string; role: string; display_name: string | null; avatar_url?: string | null }[]; metrics: { businesses: number; saved: number; openTasks: number; completedTasks: number; completionRate: number; overdueTasks: number; unassignedTasks: number; prospectsWithoutNextStep: number; drafts: number }; reports: { taskTypes: [string, number][]; activityByType: [string, number][]; recentActivity: number; outreachDrafts: number } }
 
 type View = 'Overview' | 'CRM' | 'Contacts & companies' | 'Contacts' | 'Companies' | 'Pipeline' | 'Sequences' | 'Task queue' | 'Triage' | 'Support' | 'Automations' | 'Meetings' | 'Forms' | 'Live chat' | 'Data hygiene' | 'Calendar' | 'Email' | 'Email integration' | 'Documents' | 'Briefings' | 'Prospects' | 'Lists' | 'Outreach' | 'Campaigns' | 'Tasks' | 'Tasks & activities' | 'Team' | 'Reports' | 'Reporting & analytics' | 'Admin' | 'Onboarding' | 'Account' | 'Settings' | 'Billing' | 'Marketing'
-const nav: { label: View; icon: typeof Zap }[] = [
+const nav: { label: View | 'WhatsApp'; icon: typeof Zap; href?: string }[] = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Contacts', icon: BriefcaseBusiness },
   { label: 'Briefings', icon: CalendarClock },
@@ -80,6 +80,7 @@ const nav: { label: View; icon: typeof Zap }[] = [
   { label: 'Prospects', icon: Users },
   { label: 'Lists', icon: ListChecks },
   { label: 'Outreach', icon: Mail },
+  { label: 'WhatsApp', icon: MessageCircle, href: '/whatsapp' },
   { label: 'Email integration', icon: Mail },
   { label: 'Tasks & activities', icon: ClipboardCheck },
   { label: 'Calendar', icon: CalendarClock },
@@ -402,12 +403,12 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
       : active === 'Prospects' ? 'Prospecting'
         : active === 'Onboarding' ? 'Getting started'
           : active
-  const navItems = (...labels: View[]) => labels.flatMap((label) => {
+  const navItems = (...labels: (View | 'WhatsApp')[]) => labels.flatMap((label) => {
     const item = nav.find((candidate) => candidate.label === label)
     return item ? [item] : []
   })
   const navGroups = [
-    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
+    { title: 'Sell', items: [...navItems('Overview', 'Prospects', 'Lists', 'Outreach', 'WhatsApp'), ...(crmEnabled ? navItems('Contacts', 'Companies', 'Pipeline') : [])] },
     { title: 'Understand', items: [...navItems('Briefings'), ...(crmEnabled ? navItems('Reporting & analytics') : [])] },
     { title: 'Grow', items: navItems('Marketing') },
     { title: 'Manage', items: [...(crmEnabled ? navItems('Support', 'Automations', 'Meetings', 'Forms', 'Tasks & activities') : []), ...navItems('Calendar', 'Email integration', 'Documents', 'Team')] },
@@ -452,7 +453,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
               {navGroups.map((group) => <section key={group.title} className="mb-4">
                 <p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{navLabel(group.title)}</p>
                 <div className="flex flex-col gap-0.5">
-                  {group.items.map(({ label, icon: Icon }) => <SidebarItem key={label} label={navLabel(label)} icon={Icon} active={active === label || label === 'Companies' && (active === 'CRM' || active === 'Contacts & companies')} onClick={() => switchView(label)} badge={label === 'Prospects' ? data?.savedLeads.length : label === 'Tasks & activities' ? data?.metrics.overdueTasks : label === 'Outreach' ? data?.metrics.drafts : undefined} />)}
+                  {group.items.map(({ label, icon: Icon, href }) => <SidebarItem key={label} label={navLabel(label)} icon={Icon} active={active === label || label === 'Companies' && (active === 'CRM' || active === 'Contacts & companies')} onClick={() => href ? router.push(href) : switchView(label as View)} badge={label === 'Prospects' ? data?.savedLeads.length : label === 'Tasks & activities' ? data?.metrics.overdueTasks : label === 'Outreach' ? data?.metrics.drafts : undefined} />)}
                 </div>
               </section>)}
               {isSuperAdmin && <div className="mb-4"><p className="mb-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Platform</p><SidebarItem label="Admin" icon={ShieldCheck} active={false} onClick={() => { window.sessionStorage.setItem('prospect-os-return-context', JSON.stringify({ active, workspaceId: workspace?.id ?? data?.workspace?.id ?? null })); window.location.href = '/admin' }} /></div>}
