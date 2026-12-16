@@ -1,0 +1,133 @@
+/**
+ * Manual WhatsApp inbox — pure guardrails (no I/O).
+ *
+ * Wilson's direction (16 Dec 2026): users connect their OWN WhatsApp account
+ * as a linked device (QR scan, like WhatsApp Web) and chat manually from
+ * inside Prospect OS. The app may read their chats so the inbox can display
+ * them. There is NO automation: no bulk sending, no sequences, no scheduled
+ * or triggered messages, no auto-replies. Every outbound message is typed by
+ * a human and sent one at a time from the composer.
+ *
+ * Honest risk note (also shown in the UI): a linked-device connection made
+ * by a third-party client is not an official WhatsApp integration. WhatsApp
+ * may restrict or ban numbers it detects using unofficial clients, and cold
+ * outreach to people who report/block raises that risk. Manual, human-paced,
+ * one-to-one use lowers the risk; it does not remove it. The official
+ * alternative is the WhatsApp Business Platform (Cloud API) with opt-in.
+ */
+
+export const WHATSAPP_MANUAL_WARNING =
+  'Connecting links your own WhatsApp number as a linked device, like WhatsApp Web. ' +
+  'This is not an official WhatsApp integration: WhatsApp can restrict or ban numbers ' +
+  'it detects using unofficial clients, especially for bulk or cold outreach. ' +
+  'Prospect OS only supports manual, one-to-one chatting here — no automation, no bulk sending. ' +
+  'Use a number you can afford to lose, and only message people who expect to hear from you.'
+
+/** Hard caps that keep this manual-only. Enforced server-side, not just in UI. */
+export const WHATSAPP_MANUAL_LIMITS = {
+  /** Minimum seconds between two sends from the same connected number. */
+  minSecondsBetweenSends: 5,
+  /** Max manual sends per connected number per rolling hour. */
+  maxSendsPerHour: 60,
+  /** Max characters in one manually typed message. */
+  maxMessageLength: 4096,
+} as const
+
+export type WhatsAppSessionStatus =
+  | 'not_configured' // worker env not set — feature honestly unavailable
+  | 'disconnected'
+  | 'awaiting_qr'
+  | 'connecting'
+  | 'connected'
+  | 'logged_out'
+
+export type WhatsAppChat = {
+  jid: string
+  name: string | null
+  phone: string | null
+  lastMessageAt: string | null
+  unreadCount: number
+}
+
+export type WhatsAppMessage = {
+  id: string
+  chatJid: string
+  fromMe: boolean
+  body: string
+  sentAt: string
+}
+
+/** Normalise a phone number to digits-only international form, or null. */
+export function normalizeWhatsAppPhone(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const digits = input.replace(/[^\d]/g, '')
+  if (digits.length < 9 || digits.length > 15) return null
+  return digits
+}
+
+export function phoneToJid(phone: string): string {
+  return `${phone}@s.whatsapp.net`
+}
+
+export function jidToPhone(jid: string): string | null {
+  const match = /^(\d{9,15})@s\.whatsapp\.net$/.exec(jid)
+  return match ? match[1] : null
+}
+
+export type ManualSendInput = {
+  phone?: unknown
+  body?: unknown
+  /** Must be literally true: a human typed this and pressed send. */
+  humanInitiated?: unknown
+  /** Any automation-shaped fields are rejected outright. */
+  [key: string]: unknown
+}
+
+const AUTOMATION_FIELDS = [
+  'recipients', 'phones', 'bulk', 'campaignId', 'sequenceId', 'templateId',
+  'scheduledAt', 'schedule', 'autoReply', 'automation', 'broadcast',
+] as const
+
+export type ManualSendValidation =
+  | { ok: true; phone: string; body: string }
+  | { ok: false; error: string }
+
+/**
+ * Validate one manual send. Rejects anything that smells like automation:
+ * multiple recipients, templates, scheduling, campaigns or sequences.
+ */
+export function validateManualSend(input: ManualSendInput): ManualSendValidation {
+  for (const field of AUTOMATION_FIELDS) {
+    if (input[field] !== undefined && input[field] !== null && input[field] !== false) {
+      return { ok: false, error: 'WhatsApp in Prospect OS is manual only — bulk, scheduled, template and automated sending are not supported.' }
+    }
+  }
+  if (input.humanInitiated !== true) {
+    return { ok: false, error: 'Messages must be typed and sent manually by a person.' }
+  }
+  const phone = normalizeWhatsAppPhone(input.phone)
+  if (!phone) return { ok: false, error: 'Enter a valid phone number with country code.' }
+  const body = typeof input.body === 'string' ? input.body.trim() : ''
+  if (!body) return { ok: false, error: 'Type a message first.' }
+  if (body.length > WHATSAPP_MANUAL_LIMITS.maxMessageLength) {
+    return { ok: false, error: `Messages are limited to ${WHATSAPP_MANUAL_LIMITS.maxMessageLength} characters.` }
+  }
+  return { ok: true, phone, body }
+}
+
+/**
+ * Rate-limit check from recent send timestamps (ms). Returns an error string
+ * when the manual caps are hit, otherwise null.
+ */
+export function manualSendRateError(recentSendTimesMs: number[], nowMs: number): string | null {
+  const sorted = [...recentSendTimesMs].sort((a, b) => b - a)
+  const last = sorted[0]
+  if (last !== undefined && nowMs - last < WHATSAPP_MANUAL_LIMITS.minSecondsBetweenSends * 1000) {
+    return 'Please wait a few seconds between messages.'
+  }
+  const inLastHour = sorted.filter((t) => nowMs - t < 60 * 60 * 1000).length
+  if (inLastHour >= WHATSAPP_MANUAL_LIMITS.maxSendsPerHour) {
+    return 'Hourly manual-send limit reached for this number. Try again later.'
+  }
+  return null
+}

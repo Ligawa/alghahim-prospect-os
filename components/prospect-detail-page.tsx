@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { ListPicker, type ListSummary } from '@/components/list-picker'
 import { buildBusinessContacts, type BusinessContact, type BusinessContactList } from '@/lib/contacts'
 import { isPlaceholderEmail } from '@/lib/email-utils'
+import { WhatsAppStartConversation } from '@/components/whatsapp-start-conversation'
 
 type Prospect = {
   lead_id: string
@@ -405,6 +406,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
         </div>
         <div className="relative mt-6 flex flex-wrap gap-2">
           {record.phone && !data.contactMasked && <a href={`tel:${record.phone}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Phone className="size-3.5" />Call</a>}
+          {record.phone && !data.contactMasked && workspaceId && <WhatsAppStartConversation workspaceId={workspaceId} phone={record.phone} businessName={record.company} leadId={record.lead_id} currentStage={deal.stage} nextAction={deal.nextAction || null} nextActionAt={deal.dueAt ? new Date(deal.dueAt).toISOString() : null} />}
           {firstEmail && <a href={`mailto:${firstEmail}`} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Mail className="size-3.5" />Email</a>}
           {record.website && <a href={record.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><Globe2 className="size-3.5" />Website<ExternalLink className="size-3" /></a>}
           {record.maps_url && <a href={record.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"><MapPin className="size-3.5" />Map</a>}
