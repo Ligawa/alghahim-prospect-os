@@ -15,6 +15,7 @@ prospect record, with the send synced back to the CRM timeline/stage.
 | Read shared chats/messages | Any workspace member |
 | Send one manual message | Any workspace member (audited per sender) |
 | Read send audit log (RLS) | Managers/admins only |
+| Check if a number is on WhatsApp | Any workspace member, manually, one number at a time |
 
 The pairing QR is a credential and is stripped from API responses to
 non-managers. Pacing caps (≥5s between sends, ≤60/hour) apply to the shared
@@ -33,7 +34,8 @@ Worker → /api/integrations/whatsapp/webhook       (status + messages,
                                                     shared-secret bearer)
 Supabase: whatsapp_connections (PK workspace) / whatsapp_messages (shared)
           / whatsapp_manual_sends (per-sender audit)
-          migrations 202612160002 + 202612160003
+          / whatsapp_verification_checks (badge cache + pacing)
+          migrations 202612160002 + 202612160003 + 202612160004
 Audit: workspace_audit_events — connect started / disconnected /
        message sent (actor + recipient last-4)
 ```
@@ -63,12 +65,31 @@ Platform (Cloud API) — separate future work.
 ## Go-live checklist (each step needs Wilson's approval)
 
 1. Merge this PR (PR #104 already merged).
-2. Apply migrations `202612160002` then `202612160003` in Supabase
+2. Apply migrations `202612160002`, `202612160003`, then `202612160004` in Supabase
    (supabase-rose-dog).
 3. Deploy the worker (host + volume + TLS), set `WORKER_SECRET`.
 4. Set `WHATSAPP_WORKER_URL` + `WHATSAPP_WORKER_SECRET` in Vercel Production,
    redeploy.
 5. Test with a throwaway number: manager pairs via QR, a second member reads
    and replies manually, CRM start-conversation syncs stage, non-manager
-   cannot connect/disconnect or see QR, audit rows recorded, manager
+   cannot connect/disconnect or see QR, manual WhatsApp check badge works
+   and reuses its 24h cache, audit rows recorded, manager
    disconnects (session wiped).
+
+## "On WhatsApp" verification badge
+
+On a CRM prospect record, the WhatsApp button shows a badge once a number
+has been checked. Checking is **manual only**: a member presses "Check if
+on WhatsApp" for one number; the API asks the worker, which calls Baileys
+`onWhatsApp` for that single JID through the connected channel. Opening a
+record only reads the cached badge — it never probes WhatsApp, and there
+is no bulk/list/search-time checking (mass number probing is what gets
+linked-device numbers restricted/banned).
+
+Guardrails (`lib/whatsapp-manual.ts`, enforced server-side): check must be
+`humanInitiated`, automation-shaped fields are rejected, ≥10s between
+checks and ≤30 checks/hour per workspace (worker adds its own pacing),
+results are cached 24h in `whatsapp_verification_checks` and reused
+instead of re-probing, and every check is audited
+(`whatsapp_presence_checked`, recipient last-4). A "Not on WhatsApp"
+badge warns before sending but does not block a manual message.

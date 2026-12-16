@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
-import { Loader2, MessageCircle, Send } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { BadgeCheck, HelpCircle, Loader2, MessageCircle, Send, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /**
@@ -13,7 +13,24 @@ import { Button } from '@/components/ui/button'
  * the send is audited against them. If the channel is not connected, it
  * directs them to a manager — never to automation. The draft is editable;
  * nothing is sent until the person presses Send.
+ *
+ * Verification badge (Wilson, 16 Dec 2026): shows whether this number is
+ * on WhatsApp. Opening the record only reads the cached badge — checking
+ * is manual (one number, button press), paced/capped server-side, and a
+ * fresh result is reused for 24h. Never bulk/automatic checking.
  */
+
+type Verification = {
+  presence: 'on_whatsapp' | 'not_on_whatsapp' | 'unknown'
+  checkedAt: string | null
+  fresh: boolean
+}
+
+function checkedLabel(checkedAt: string | null): string {
+  if (!checkedAt) return ''
+  const date = new Date(checkedAt)
+  return Number.isNaN(date.getTime()) ? '' : ` · checked ${date.toLocaleDateString()}`
+}
 export function WhatsAppStartConversation({
   workspaceId, phone, businessName, leadId, currentStage, nextAction, nextActionAt,
 }: {
@@ -33,7 +50,27 @@ export function WhatsAppStartConversation({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [sent, setSent] = useState(false)
+  const [verification, setVerification] = useState<Verification | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState('')
   const [crmSynced, setCrmSynced] = useState(false)
+
+  // Cached badge only on mount — this never probes WhatsApp.
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/integrations/whatsapp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId, action: 'verification', phone }),
+    })
+      .then((res) => res.json().catch(() => ({})))
+      .then((body) => {
+        if (cancelled) return
+        if (body.verification) setVerification(body.verification)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [workspaceId, phone])
 
   async function toggle() {
     const next = !open
@@ -43,6 +80,24 @@ export function WhatsAppStartConversation({
       const body = await res.json().catch(() => ({}))
       setStatus(body.status ?? 'disconnected')
     }
+  }
+
+  async function checkWhatsApp() {
+    setChecking(true); setCheckError('')
+    try {
+      const res = await fetch('/api/integrations/whatsapp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId, action: 'check', phone, humanInitiated: true,
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error ?? 'WhatsApp check could not be completed.')
+      if (body.verification) setVerification(body.verification)
+    } catch (err) {
+      setCheckError(err instanceof Error ? err.message : 'WhatsApp check could not be completed.')
+    } finally { setChecking(false) }
   }
 
   async function send() {
@@ -99,6 +154,16 @@ export function WhatsAppStartConversation({
         className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-medium ring-1 ring-white/20 hover:bg-white/25"
       >
         <MessageCircle className="size-3.5" />WhatsApp · {phone}
+        {verification?.presence === 'on_whatsapp' && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-100">
+            <BadgeCheck className="size-3" />On WhatsApp
+          </span>
+        )}
+        {verification?.presence === 'not_on_whatsapp' && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white/80">
+            <XCircle className="size-3" />Not on WhatsApp
+          </span>
+        )}
       </button>
       {open && (
         <span className="w-80 max-w-[85vw] rounded-2xl bg-card p-4 text-left text-foreground shadow-lg ring-1 ring-border">
@@ -129,6 +194,41 @@ export function WhatsAppStartConversation({
           ) : (
             <span className="grid gap-2">
               <span className="text-sm font-medium">Message {businessName ?? phone} on WhatsApp</span>
+              <span className="flex flex-wrap items-center gap-2 text-xs">
+                {verification?.presence === 'on_whatsapp' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                    <BadgeCheck className="size-3.5" />On WhatsApp{checkedLabel(verification.checkedAt)}
+                  </span>
+                ) : verification?.presence === 'not_on_whatsapp' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 font-semibold text-muted-foreground">
+                    <XCircle className="size-3.5" />Not on WhatsApp{checkedLabel(verification.checkedAt)}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 font-medium text-muted-foreground">
+                    <HelpCircle className="size-3.5" />WhatsApp status not checked
+                  </span>
+                )}
+                {(!verification?.fresh) && (
+                  <button
+                    type="button"
+                    disabled={checking}
+                    onClick={checkWhatsApp}
+                    className="font-medium text-primary hover:underline disabled:opacity-50"
+                  >
+                    {checking
+                      ? 'Checking…'
+                      : verification?.checkedAt
+                        ? 'Check again'
+                        : 'Check if on WhatsApp'}
+                  </button>
+                )}
+              </span>
+              {verification?.presence === 'not_on_whatsapp' && (
+                <span className="text-xs leading-5 text-muted-foreground">
+                  This number does not appear to be on WhatsApp, so a message will likely not be delivered. Try calling or emailing instead.
+                </span>
+              )}
+              {checkError && <span className="text-xs text-destructive" role="alert">{checkError}</span>}
               <textarea
                 className="min-h-20 rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 value={draft}

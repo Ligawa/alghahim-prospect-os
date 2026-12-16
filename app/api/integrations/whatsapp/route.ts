@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
-import { authorizeWorkspaceMember } from '@/lib/integration-server'
+import { authorizeWorkspaceMember, type ServiceClient } from '@/lib/integration-server'
 import { recordAuditEvent } from '@/lib/audit'
 import {
-  WHATSAPP_MANUAL_WARNING, canManageWhatsAppChannel, manualSendRateError,
-  validateManualSend, whatsappChannelSessionKey,
+  WHATSAPP_MANUAL_WARNING, canManageWhatsAppChannel, isWhatsAppCheckFresh,
+  manualSendRateError, normalizeWhatsAppPhone, validateManualSend,
+  validateWhatsAppCheck, whatsappChannelSessionKey, whatsappCheckRateError,
+  whatsappPresenceFromExists, type WhatsAppVerification,
 } from '@/lib/whatsapp-manual'
 import { whatsappWorker, whatsappWorkerConfigured } from '@/lib/whatsapp-server'
 
@@ -19,6 +21,38 @@ import { whatsappWorker, whatsappWorkerConfigured } from '@/lib/whatsapp-server'
  */
 
 const MANAGER_ONLY = 'Only a workspace manager or admin can connect or disconnect the WhatsApp channel.'
+
+type CheckRow = { on_whatsapp: boolean; checked_at: string }
+
+function verificationFromRow(row: CheckRow | null | undefined): WhatsAppVerification {
+  if (!row) return { presence: 'unknown', checkedAt: null, fresh: false }
+  return {
+    presence: whatsappPresenceFromExists(row.on_whatsapp),
+    checkedAt: row.checked_at,
+    fresh: isWhatsAppCheckFresh(new Date(row.checked_at).getTime(), Date.now()),
+  }
+}
+
+/**
+ * Latest cached presence check for one number. Reading the cache never
+ * probes WhatsApp — only the manual POST 'check' action does. Returns
+ * null when the checks table is not migrated yet.
+ */
+async function cachedVerification(
+  service: ServiceClient,
+  workspaceId: string,
+  phone: string,
+): Promise<WhatsAppVerification | null> {
+  const { data, error } = await service
+    .from('whatsapp_verification_checks')
+    .select('on_whatsapp, checked_at')
+    .eq('workspace_id', workspaceId)
+    .eq('recipient_phone', phone)
+    .order('checked_at', { ascending: false })
+    .limit(1)
+  if (error) return null
+  return verificationFromRow((data ?? [])[0])
+}
 
 /** GET ?workspaceId= — shared channel status (+ QR for managers, chats/messages). */
 export async function GET(request: Request) {
@@ -52,12 +86,23 @@ export async function GET(request: Request) {
  *   action: 'disconnect' — managers only, log out + wipe session
  *   action: 'send'       { phone, body, humanInitiated: true } — any member,
  *                        ONE manual message through the shared number, audited
+ *   action: 'verification' { phone } — cached badge read; never probes
+ *   action: 'check'      { phone, humanInitiated: true } — any member,
+ *                        ONE manual "is this number on WhatsApp?" check,
+ *                        paced/capped, cached 24h, audited. No bulk checks.
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
   const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId : null
   const auth = await authorizeWorkspaceMember(workspaceId)
   if ('response' in auth) return auth.response
+  // Cached badge read: no worker, no probe, phone stays out of URL logs.
+  if (body.action === 'verification') {
+    const phone = normalizeWhatsAppPhone(body.phone)
+    if (!phone) return NextResponse.json({ error: 'Enter a valid phone number with country code.' }, { status: 400 })
+    const verification = await cachedVerification(auth.service, workspaceId!, phone)
+    return NextResponse.json({ ok: true, verification })
+  }
   if (!whatsappWorkerConfigured()) {
     return NextResponse.json({ error: 'WhatsApp inbox is not set up yet.' }, { status: 503 })
   }
@@ -130,6 +175,82 @@ export async function POST(request: Request) {
       metadata: { role: auth.role, recipientLast4: validation.phone.slice(-4) },
     })
     return NextResponse.json({ ok: true, ...(res.data ?? {}) })
+  }
+
+  if (body.action === 'check') {
+    const validation = validateWhatsAppCheck(body)
+    if (!validation.ok) return NextResponse.json({ error: validation.error }, { status: 400 })
+
+    // The checks table is the pacing/cache/audit record. Without it we
+    // cannot rate-limit presence probing, so fail honestly instead.
+    const cached = await cachedVerification(auth.service, workspaceId!, validation.phone)
+    if (cached === null) {
+      return NextResponse.json(
+        { error: 'WhatsApp verification is not set up yet.' },
+        { status: 503 },
+      )
+    }
+    // Fresh cached result: show the badge, do not probe WhatsApp again.
+    if (cached.fresh) {
+      return NextResponse.json({ ok: true, cached: true, verification: cached })
+    }
+
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const { data: recent, error: recentError } = await auth.service
+      .from('whatsapp_verification_checks')
+      .select('checked_at')
+      .eq('workspace_id', workspaceId!)
+      .gte('checked_at', since)
+      .order('checked_at', { ascending: false })
+      .limit(200)
+    if (recentError) {
+      return NextResponse.json({ error: 'WhatsApp verification is not set up yet.' }, { status: 503 })
+    }
+    const rateError = whatsappCheckRateError(
+      (recent ?? []).map((row: { checked_at: string }) => new Date(row.checked_at).getTime()),
+      Date.now(),
+    )
+    if (rateError) return NextResponse.json({ error: rateError }, { status: 429 })
+
+    const res = await whatsappWorker(`/sessions/${encodeURIComponent(key)}/check`, {
+      phone: validation.phone,
+    })
+    if (!res.ok || !res.data) {
+      return NextResponse.json(
+        {
+          error: res.status === 409
+            ? 'Connect the workspace WhatsApp number first, then check.'
+            : res.status === 429
+              ? 'Too many WhatsApp checks. Try again later.'
+              : 'WhatsApp check could not be completed. Try again.',
+        },
+        { status: res.status === 429 ? 429 : 502 },
+      )
+    }
+    const presence = whatsappPresenceFromExists(
+      (res.data as Record<string, unknown>).exists,
+    )
+    if (presence === 'unknown') {
+      return NextResponse.json({ error: 'WhatsApp check did not return a result.' }, { status: 502 })
+    }
+    const checkedAt = new Date().toISOString()
+    await auth.service.from('whatsapp_verification_checks').insert({
+      workspace_id: workspaceId!,
+      user_id: auth.user.id,
+      recipient_phone: validation.phone,
+      on_whatsapp: presence === 'on_whatsapp',
+      checked_at: checkedAt,
+    })
+    await recordAuditEvent(auth.service, {
+      workspaceId: workspaceId!, actorId: auth.user.id,
+      eventType: 'whatsapp_presence_checked',
+      metadata: { role: auth.role, recipientLast4: validation.phone.slice(-4), presence },
+    })
+    return NextResponse.json({
+      ok: true,
+      cached: false,
+      verification: { presence, checkedAt, fresh: true } satisfies WhatsAppVerification,
+    })
   }
 
   return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })

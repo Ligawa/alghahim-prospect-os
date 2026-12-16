@@ -12,6 +12,8 @@
  *   POST /sessions/:key/connect         start pairing
  *   POST /sessions/:key/disconnect      log out + wipe session
  *   POST /sessions/:key/send            { phone, body } — ONE manual message
+ *   POST /sessions/:key/check           { phone } — is ONE number on WhatsApp?
+ *                                       (manual, paced; no bulk checking)
  *
  * There are deliberately NO bulk, broadcast, template, scheduled or
  * automated-reply endpoints. Inbound messages are forwarded to Prospect OS
@@ -80,6 +82,7 @@ async function startSession(key) {
   const entry = {
     sock: null, status: 'connecting', qrDataUrl: null, phone: null,
     chats: existing?.chats ?? new Map(), messages: existing?.messages ?? new Map(),
+    checkTimes: existing?.checkTimes ?? [],
   }
   sessions.set(key, entry)
 
@@ -176,7 +179,7 @@ function json(res, status, body) {
 const server = createServer(async (req, res) => {
   if ((req.headers.authorization ?? '') !== `Bearer ${SECRET}`) return json(res, 401, { error: 'Unauthorized' })
   const url = new URL(req.url, 'http://worker')
-  const match = /^\/sessions\/([^/]+)(\/(connect|disconnect|send|messages))?$/.exec(url.pathname)
+  const match = /^\/sessions\/([^/]+)(\/(connect|disconnect|send|messages|check))?$/.exec(url.pathname)
   if (!match) return json(res, 404, { error: 'Not found' })
   const key = decodeURIComponent(match[1])
   const action = match[3]
@@ -222,6 +225,30 @@ const server = createServer(async (req, res) => {
       }
       const sent = await entry.sock.sendMessage(`${phone}@s.whatsapp.net`, { text })
       return json(res, 200, { ok: true, messageId: sent?.key?.id ?? null })
+    }
+    if (req.method === 'POST' && action === 'check') {
+      // ONE manual presence check for ONE number (Baileys onWhatsApp).
+      // Paced here too as defence-in-depth: mass number probing is what
+      // gets linked-device numbers restricted/banned. The app enforces
+      // stricter per-workspace caps and caches results for 24h.
+      const entry = sessions.get(key)
+      if (!entry || entry.status !== 'connected') return json(res, 409, { error: 'WhatsApp is not connected' })
+      const phone = String(body.phone ?? '').replace(/[^\d]/g, '')
+      if (phone.length < 9 || phone.length > 15) return json(res, 400, { error: 'Invalid phone' })
+      const now = Date.now()
+      entry.checkTimes = entry.checkTimes.filter((t) => now - t < 60 * 60 * 1000)
+      const last = entry.checkTimes[entry.checkTimes.length - 1]
+      if ((last !== undefined && now - last < 5_000) || entry.checkTimes.length >= 60) {
+        return json(res, 429, { error: 'Too many WhatsApp checks. Try again later.' })
+      }
+      entry.checkTimes.push(now)
+      const jid = `${phone}@s.whatsapp.net`
+      const results = await entry.sock.onWhatsApp(jid)
+      const hit = Array.isArray(results) ? results.find((r) => r?.jid === jid) ?? results[0] : null
+      if (!hit || typeof hit.exists !== 'boolean') {
+        return json(res, 502, { error: 'WhatsApp check did not return a result' })
+      }
+      return json(res, 200, { ok: true, phone, exists: hit.exists })
     }
     return json(res, 404, { error: 'Not found' })
   } catch (error) {

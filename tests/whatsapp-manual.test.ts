@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  WHATSAPP_MANUAL_LIMITS, canManageWhatsAppChannel, jidToPhone,
-  manualSendRateError, normalizeWhatsAppPhone, phoneToJid,
-  validateManualSend, whatsappChannelSessionKey,
-  workspaceIdFromWhatsAppSessionKey,
+  WHATSAPP_CHECK_LIMITS, WHATSAPP_MANUAL_LIMITS, canManageWhatsAppChannel,
+  isWhatsAppCheckFresh, jidToPhone, manualSendRateError,
+  normalizeWhatsAppPhone, phoneToJid, validateManualSend,
+  validateWhatsAppCheck, whatsappChannelSessionKey, whatsappCheckRateError,
+  whatsappPresenceFromExists, workspaceIdFromWhatsAppSessionKey,
 } from '@/lib/whatsapp-manual'
 
 describe('manual WhatsApp guardrails', () => {
@@ -76,5 +77,43 @@ describe('manual WhatsApp guardrails', () => {
     expect(phoneToJid('254712345678')).toBe('254712345678@s.whatsapp.net')
     expect(jidToPhone('254712345678@s.whatsapp.net')).toBe('254712345678')
     expect(jidToPhone('120363@g.us')).toBeNull()
+  })
+  it('verifies one number manually, never in bulk', () => {
+    expect(validateWhatsAppCheck({ phone: '+254 712 345 678', humanInitiated: true }))
+      .toEqual({ ok: true, phone: '254712345678' })
+    expect(validateWhatsAppCheck({ phone: '254712345678' }).ok).toBe(false)
+    for (const extra of [
+      { recipients: ['254712345678'] },
+      { phones: ['254712345678'] },
+      { bulk: true },
+      { broadcast: true },
+      { scheduledAt: '2026-12-17T09:00:00Z' },
+    ]) {
+      expect(validateWhatsAppCheck({ phone: '254712345678', humanInitiated: true, ...extra }).ok)
+        .toBe(false)
+    }
+    expect(validateWhatsAppCheck({ phone: '123', humanInitiated: true }).ok).toBe(false)
+  })
+
+  it('paces presence checks and caps the hour', () => {
+    const now = 1_700_000_000_000
+    expect(whatsappCheckRateError([], now)).toBeNull()
+    expect(whatsappCheckRateError([now - 1000], now)).toMatch(/wait/i)
+    expect(whatsappCheckRateError([now - 60_000], now)).toBeNull()
+    const many = Array.from(
+      { length: WHATSAPP_CHECK_LIMITS.maxChecksPerHour },
+      (_, i) => now - (i + 1) * 60_000,
+    )
+    expect(whatsappCheckRateError(many, now)).toMatch(/limit/i)
+  })
+
+  it('maps onWhatsApp results to a badge and caches for a day', () => {
+    expect(whatsappPresenceFromExists(true)).toBe('on_whatsapp')
+    expect(whatsappPresenceFromExists(false)).toBe('not_on_whatsapp')
+    expect(whatsappPresenceFromExists(undefined)).toBe('unknown')
+    expect(whatsappPresenceFromExists('yes')).toBe('unknown')
+    const now = 1_700_000_000_000
+    expect(isWhatsAppCheckFresh(now - 60_000, now)).toBe(true)
+    expect(isWhatsAppCheckFresh(now - 25 * 60 * 60 * 1000, now)).toBe(false)
   })
 })
