@@ -11,4 +11,14 @@ describe('WhatsApp discoverability', () => {
       expect(source, path).toContain("'/whatsapp'")
     }
   })
+
+  it('renders /whatsapp inside the app shell with WhatsApp active', () => {
+    const page = read('app/whatsapp/page.tsx')
+    expect(page).toContain("from '@/components/app-shell'")
+    expect(page).toContain('<AppShell activeView="WhatsApp"')
+    expect(page).toContain('Back to workspace')
+    expect(page).toContain('<WhatsAppInbox workspaceId={workspaceId} />')
+    const shell = read('components/app-shell.tsx')
+    expect(shell).toContain("activeView === 'WhatsApp'")
+  })
 })
