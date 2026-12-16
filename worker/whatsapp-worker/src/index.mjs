@@ -29,7 +29,7 @@
  *   SESSION_DIR             default ./sessions (persist this volume!)
  */
 import { createServer } from 'node:http'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import pino from 'pino'
 import QRCode from 'qrcode'
@@ -44,6 +44,16 @@ const SESSION_DIR = process.env.SESSION_DIR ?? './sessions'
 if (!SECRET) { console.error('WORKER_SECRET is required'); process.exit(1) }
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'warn' })
+
+// Baileys can throw asynchronously outside request handlers (e.g. failed
+// message-retry lookups). Log and keep the worker alive: a crash here takes
+// every workspace's WhatsApp channel down with it.
+process.on('unhandledRejection', (error) => {
+  logger.error({ err: error }, 'unhandledRejection (worker kept alive)')
+})
+process.on('uncaughtException', (error) => {
+  logger.error({ err: error }, 'uncaughtException (worker kept alive)')
+})
 /** key -> { sock, status, qrDataUrl, phone, chats: Map, messages: Map<chatJid, []> } */
 const sessions = new Map()
 
@@ -86,7 +96,13 @@ async function startSession(key) {
   }
   sessions.set(key, entry)
 
-  const sock = makeWASocket({ version, auth: state, logger, printQRInTerminal: false })
+  const sock = makeWASocket({
+    version, auth: state, logger, printQRInTerminal: false,
+    // No message store: retry receipts ask for the original message, and
+    // Baileys crashes if getMessage is missing/throws. Returning undefined
+    // tells it the message is unavailable instead of taking the worker down.
+    getMessage: async () => undefined,
+  })
   entry.sock = sock
   sock.ev.on('creds.update', saveCreds)
 
@@ -271,4 +287,36 @@ const server = createServer(async (req, res) => {
   }
 })
 
-server.listen(PORT, () => console.log(`whatsapp-worker listening on :${PORT}`))
+/**
+ * On startup, resume every persisted session so a worker restart/redeploy
+ * reconnects paired workspace numbers automatically instead of showing
+ * "disconnected" until someone presses Connect again. Session dirs are
+ * base64url(sessionKey); backup dirs (`.bak-…`) are skipped.
+ */
+async function restoreSessions() {
+  let entries
+  try {
+    entries = await readdir(SESSION_DIR, { withFileTypes: true })
+  } catch {
+    return // no session dir yet: nothing paired, nothing to restore
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.includes('.bak-')) continue
+    let key
+    try {
+      key = Buffer.from(entry.name, 'base64url').toString('utf8')
+    } catch {
+      continue
+    }
+    if (!key) continue
+    logger.info({ sessionKey: key }, 'restoring persisted WhatsApp session')
+    startSession(key).catch((error) => {
+      logger.error({ err: error, sessionKey: key }, 'failed to restore WhatsApp session')
+    })
+  }
+}
+
+server.listen(PORT, () => {
+  console.log(`whatsapp-worker listening on :${PORT}`)
+  restoreSessions().catch((error) => logger.error({ err: error }, 'restoreSessions failed'))
+})
