@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildOverview } from '@/lib/overview-dashboard'
 import { summarizePipeline } from '@/lib/report-utils'
 import { forecastDeals, forecastSummary } from '@/lib/deals'
+import { normaliseOutcomeLeadIds } from '@/lib/lead-outcomes'
 
 const now = new Date('2026-12-11T09:00:00+03:00')
 
@@ -34,7 +35,7 @@ const contacts = [
 ]
 
 function overview() {
-  return buildOverview({ saved, outcomes, tasks, outreachEvents, contacts, triageArchivedLeadIds: [], datasetCoverage: { businesses: 153799, emailPercent: 12.3, namedContactPercent: 4.5 }, now })
+  return buildOverview({ saved, outcomes, tasks, outreachEvents, contacts, triageArchivedLeadIds: [], now })
 }
 
 describe('overview dashboard agreement (§3.6: dashboard wrong if it disagrees)', () => {
@@ -47,6 +48,20 @@ describe('overview dashboard agreement (§3.6: dashboard wrong if it disagrees)'
     expect(result.pipelineByStage.new.count).toBe(1) // Beta, no outcome row
     expect(result.pipelineByStage.proposal).toEqual({ count: 1, value: 100000 })
     expect(result.savedProspects).toBe(3) // archived duplicate excluded
+  })
+
+  it('outcomes keyed by saved_leads.id join after normalisation (embedded Reporting overview)', () => {
+    // Regression 16 Dec 2026: analytics/overview passed raw outcomes to
+    // buildOverview, so saved-row-keyed outcomes never joined and the
+    // embedded overview showed every prospect New / no value.
+    const rowKeyed = outcomes.map((outcome) => {
+      const row = saved.find((prospect) => prospect.lead_id === outcome.lead_id)
+      return row ? { ...outcome, lead_id: row.id } : outcome
+    })
+    const result = buildOverview({ saved, outcomes: normaliseOutcomeLeadIds(rowKeyed, saved), tasks, outreachEvents, contacts, triageArchivedLeadIds: [], now })
+    expect(result.pipelineByStage).toEqual(overview().pipelineByStage)
+    expect(result.pipelineValue).toBe(overview().pipelineValue)
+    expect(result.pipelineByStage.new.count).toBe(1)
   })
 
   it('forecast matches the Phase 2 forecast math', () => {
@@ -69,11 +84,9 @@ describe('overview dashboard agreement (§3.6: dashboard wrong if it disagrees)'
     expect(result.triageRemaining.total).toBe(2)
   })
 
-  it('coverage is labelled honestly: live dataset counts passed in, never hardcoded', () => {
+  it('coverage is workspace-only: no dataset size is exposed to users', () => {
     const result = overview()
-    expect(result.coverage.dataset).toEqual({ businesses: 153799, emailPercent: 12.3, namedContactPercent: 4.5 })
-    const unavailable = buildOverview({ saved, outcomes, tasks, outreachEvents, contacts, triageArchivedLeadIds: [], now })
-    expect(unavailable.coverage.dataset).toBeNull()
+    expect(result.coverage).not.toHaveProperty('dataset')
     expect(result.coverage.savedWithEmailPercent).toBe(66.7)
     expect(result.coverage.savedWithNamedContactPercent).toBe(33.3)
   })
