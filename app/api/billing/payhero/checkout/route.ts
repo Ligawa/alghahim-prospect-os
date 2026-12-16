@@ -40,6 +40,7 @@ export async function POST(request: Request) {
       customerName: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : null,
       plan,
       period: testPayment ? 'monthly' : body.period === 'annual' ? 'annual' : 'monthly',
+      testPaymentPeriod: testPayment && body.testPaymentPeriod === 'annual' ? 'annual' : 'monthly',
       phoneNumber,
       origin: requestOrigin(request),
       testPayment,

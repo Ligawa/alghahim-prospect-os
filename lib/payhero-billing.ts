@@ -96,8 +96,15 @@ export type CheckoutInput = {
   phoneNumber: string
   origin: string
   period?: BillingPeriod
-  /** Super-admin-only KES 1 live checkout test; forces Starter for 30 days. */
+  /** Super-admin-only KES 1 live checkout test; forces Starter, 1 seat. */
   testPayment?: boolean
+  /**
+   * Explicit duration for the KES 1 admin test only. Kept separate from
+   * `period` so a normal annual checkout can never be priced at KES 1,
+   * and a test checkout can never silently become a real annual charge.
+   * Defaults to monthly; 'annual' proves 365-day activation.
+   */
+  testPaymentPeriod?: BillingPeriod
   promoCode?: string | null
 }
 
@@ -163,7 +170,7 @@ export async function startPayHeroCheckout(
 
   const subscription = await getSubscriptionRow(service, input.workspaceId)
   const resolved = resolveSubscription(subscription, now)
-  const period: BillingPeriod = testPayment ? 'monthly' : input.period === 'annual' ? 'annual' : 'monthly'
+  const period: BillingPeriod = testPayment ? (input.testPaymentPeriod === 'annual' ? 'annual' : 'monthly') : input.period === 'annual' ? 'annual' : 'monthly'
   const PLAN_RANK: PlanKey[] = ['starter', 'growth', 'professional']
   const isDowngrade = !testPayment && Boolean(subscription && isPlanKey(subscription.plan) && PLAN_RANK.indexOf(plan) < PLAN_RANK.indexOf(subscription.plan as PlanKey) && resolved.state === 'active' && subscription.current_period_end && new Date(subscription.current_period_end) > now)
   if (isDowngrade && subscription?.current_period_end) {
@@ -190,8 +197,9 @@ export async function startPayHeroCheckout(
   const foundingPaymentsMade = founding
     ? (await service.from('billing_transactions').select('id', { count: 'exact', head: true }).eq('workspace_id', input.workspaceId).eq('provider', 'payhero').eq('founding_offer', true).eq('status', 'success')).count ?? 0
     : 0
+  const testBaseAmount = period === 'annual' ? planPriceFor('starter', { period: 'annual', seats: 1 }).baseAmount : PLANS.starter.monthlyPrice
   const basePrice = testPayment
-    ? { amount: ADMIN_TEST_PAYMENT_AMOUNT, baseAmount: PLANS.starter.monthlyPrice, discountPercent: 0, seats: 1, perSeatAmount: PLANS.starter.monthlyPrice }
+    ? { amount: ADMIN_TEST_PAYMENT_AMOUNT, baseAmount: testBaseAmount, discountPercent: 0, seats: 1, perSeatAmount: testBaseAmount }
     : planPriceFor(plan, { founding, foundingPaymentsMade, period, seats })
   let promo: PromoCodeRow | null = null
   if (!testPayment && input.promoCode) {
@@ -250,8 +258,8 @@ export async function startPayHeroCheckout(
         actorEmail: input.userEmail ?? ADMIN_EMAIL,
         workspaceId: input.workspaceId,
         action: 'admin_test_payment_started',
-        detail: `KES ${ADMIN_TEST_PAYMENT_AMOUNT} PayHero test prompt sent; Starter activates for 30 days on verified payment.`,
-        metadata: { reference, providerReference: stk.reference, amount: price.amount, currency: BILLING_CURRENCY, plan, purpose, maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
+        detail: `KES ${ADMIN_TEST_PAYMENT_AMOUNT} PayHero ${period} test prompt sent; Starter activates for ${period === 'annual' ? BILLING_CONFIG.annualDays : BILLING_CONFIG.cycleDays} days on verified payment.`,
+        metadata: { reference, providerReference: stk.reference, amount: price.amount, currency: BILLING_CURRENCY, plan, purpose, period, testPaymentPeriod: period, maskedPhone: maskPhone(phone), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
       })
     }
     return {
@@ -466,7 +474,7 @@ export async function verifyAndActivatePayHeroIntent(
       : existingSubscription?.price_lock_until
         ? { price_lock_until: existingSubscription.price_lock_until }
         : {}),
-    billing_period: testPayment ? 'monthly' : billingPeriod,
+    billing_period: billingPeriod,
     paid_seats: testPayment ? 1 : Math.max(1, row.seats ?? 1),
     ...(testPayment ? { pending_plan: null, pending_plan_at: null, suspended_at: null } : {}),
     last_reference: reference,
@@ -489,7 +497,7 @@ export async function verifyAndActivatePayHeroIntent(
       actorEmail: actor?.email ?? ADMIN_EMAIL,
       workspaceId: row.workspace_id,
       action: 'admin_test_payment_completed',
-      detail: `KES ${ADMIN_TEST_PAYMENT_AMOUNT} PayHero test payment verified; Starter active for 30 days until ${periodEnd.toISOString()}.`,
+      detail: `KES ${ADMIN_TEST_PAYMENT_AMOUNT} PayHero ${billingPeriod} test payment verified; Starter active until ${periodEnd.toISOString()}.`,
       metadata: { reference, amount: expectedKes, currency: BILLING_CURRENCY, plan: row.plan, purpose: row.purpose, mpesaReceipt, maskedPhone: maskPhone(row.phone_number), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
     })
   }

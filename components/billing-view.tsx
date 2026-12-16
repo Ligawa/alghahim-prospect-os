@@ -217,7 +217,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
     }
   }
 
-  async function startAdminTestPayment() {
+  async function startAdminTestPayment(testPeriod: 'monthly' | 'annual' = 'monthly') {
     if (!workspaceId || !data?.adminTestPayment?.available) return
     setStartingTestPayment(true)
     setActionError('')
@@ -226,11 +226,11 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       const response = await fetch('/api/billing/payhero/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId, plan: 'starter', period: 'monthly', phoneNumber: testPhone, testPayment: true }),
+        body: JSON.stringify({ workspaceId, plan: 'starter', period: 'monthly', phoneNumber: testPhone, testPayment: true, testPaymentPeriod: testPeriod }),
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)
-      setPendingPayment({ reference: body.reference, amount: body.amount, maskedPhone: body.maskedPhone, planName: 'Starter test payment' })
+      setPendingPayment({ reference: body.reference, amount: body.amount, maskedPhone: body.maskedPhone, planName: testPeriod === 'annual' ? 'Starter annual test payment (365 days)' : 'Starter test payment' })
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Could not send the KES 1 test prompt.')
     } finally {
@@ -395,7 +395,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-amber-700 dark:text-amber-300">Super-admin only</p>
           <h3 id="admin-test-payment" className="mt-2 text-lg font-semibold">Test payment — KES {data.adminTestPayment.amount ?? 1}</h3>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Sends a real PayHero M-Pesa prompt for exactly KES {data.adminTestPayment.amount ?? 1}. On verified payment, this workspace activates on Starter for {data.adminTestPayment.days ?? 30} days. The transaction and audit log are marked as an admin test; normal plan prices are unchanged.
+            Sends a real PayHero M-Pesa prompt for exactly KES {data.adminTestPayment.amount ?? 1}. On verified payment, this workspace activates on Starter for 30 days (monthly test) or 365 days (annual test). The transaction and audit log are marked as an admin test; normal plan prices are unchanged. Use a test workspace for the annual test — it will replace this workspace&apos;s current plan period.
           </p>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="block w-full max-w-sm text-sm font-medium">
@@ -411,11 +411,19 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
               />
             </label>
             <Button
-              onClick={startAdminTestPayment}
+              onClick={() => startAdminTestPayment('monthly')}
               disabled={!data.canManage || !data.payhero?.configured || startingTestPayment || pendingPlan !== null || Boolean(pendingPayment) || testPhone.trim().length < 9}
             >
               {startingTestPayment && <Loader2 className="size-4 animate-spin" />}
-              Send KES {data.adminTestPayment.amount ?? 1} test prompt
+              Send KES {data.adminTestPayment.amount ?? 1} monthly test prompt
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => startAdminTestPayment('annual')}
+              disabled={!data.canManage || !data.payhero?.configured || startingTestPayment || pendingPlan !== null || Boolean(pendingPayment) || testPhone.trim().length < 9}
+            >
+              {startingTestPayment && <Loader2 className="size-4 animate-spin" />}
+              Send KES {data.adminTestPayment.amount ?? 1} annual test prompt (365 days)
             </Button>
           </div>
           {!data.canManage && <p className="mt-3 text-sm text-muted-foreground">Only the Workspace Owner/Admin can run this test in this workspace.</p>}
