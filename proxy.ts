@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isPublicPath, pendingApprovalBlocked } from '@/lib/public-paths'
 import { INACTIVE_ACCOUNT_MESSAGE, isInactiveAccount } from '@/lib/admin-lifecycle'
+import { buildCsp, cspHeaderName } from '@/lib/csp'
 
 const DOCS_HOST_ROUTES: Record<string, string> = {
   'docs.prospect.alghahim.co.ke': '/docs',
@@ -10,6 +11,15 @@ const DOCS_HOST_ROUTES: Record<string, string> = {
 }
 
 export async function proxy(request: NextRequest) {
+  // CSP enforcement (16 Dec 2026): fresh nonce per request. Next.js
+  // reads the nonce from the CSP request header and stamps it on its
+  // own scripts; app/layout.tsx reads x-nonce for the theme script.
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
+  const csp = buildCsp(nonce, process.env.NODE_ENV === 'development')
+  const applyCsp = <T extends NextResponse>(res: T): T => {
+    res.headers.set(cspHeaderName(), csp)
+    return res
+  }
   const hostname = request.headers.get('host')?.split(':')[0]?.toLowerCase() ?? ''
   // Documentation subdomains (Wilson, 16 Dec 2026): root serves docs.
   // next.config rewrites in array form run after the filesystem, so '/'
@@ -18,9 +28,14 @@ export async function proxy(request: NextRequest) {
   if (docsPath && request.nextUrl.pathname === '/') {
     const url = request.nextUrl.clone()
     url.pathname = docsPath
-    return NextResponse.rewrite(url)
+    const docsHeaders = new Headers(request.headers)
+    docsHeaders.set('x-nonce', nonce)
+    docsHeaders.set('Content-Security-Policy', csp)
+    return applyCsp(NextResponse.rewrite(url, { request: { headers: docsHeaders } }))
   }
   const forwardedHeaders = new Headers(request.headers)
+  forwardedHeaders.set('x-nonce', nonce)
+  forwardedHeaders.set('Content-Security-Policy', csp)
   const baseDomain = process.env.NEXT_PUBLIC_WORKSPACE_BASE_DOMAIN?.toLowerCase() ?? 'yourdomain.com'
   const suffix = `.${baseDomain}`
   if (hostname.endsWith(suffix) && hostname !== baseDomain) forwardedHeaders.set('x-workspace-slug', hostname.slice(0, -suffix.length))
@@ -94,26 +109,26 @@ export async function proxy(request: NextRequest) {
     // fetch().json() throw a parse error instead of an auth message
     // (11 Dec 2026 live test). Copy any refreshed/cleared auth cookies.
     if (request.nextUrl.pathname.startsWith('/api/')) {
-      return withSessionCookies(NextResponse.json({ error: 'Sign in required.' }, { status: 401 }))
+      return applyCsp(withSessionCookies(NextResponse.json({ error: 'Sign in required.' }, { status: 401 })))
     }
-    return withSessionCookies(NextResponse.redirect(new URL('/login', request.url)))
+    return applyCsp(withSessionCookies(NextResponse.redirect(new URL('/login', request.url))))
   }
   // Soft-deleted/inactive accounts (16 Dec 2026): existing sessions are
   // blocked everywhere except the login page, which signs them out and
   // shows the inactive message. New logins are also banned in Auth.
   if (user && isInactiveAccount(user.app_metadata) && request.nextUrl.pathname !== '/login') {
     if (request.nextUrl.pathname.startsWith('/api/')) {
-      return withSessionCookies(NextResponse.json({ error: INACTIVE_ACCOUNT_MESSAGE, code: 'account_inactive' }, { status: 403 }))
+      return applyCsp(withSessionCookies(NextResponse.json({ error: INACTIVE_ACCOUNT_MESSAGE, code: 'account_inactive' }, { status: 403 })))
     }
-    return withSessionCookies(NextResponse.redirect(new URL('/login?inactive=1', request.url)))
+    return applyCsp(withSessionCookies(NextResponse.redirect(new URL('/login?inactive=1', request.url))))
   }
   const approvalStatus = user?.app_metadata?.approval_status ?? (user ? 'approved' : null)
   if (user && approvalStatus === 'pending' && pendingApprovalBlocked(request.nextUrl.pathname)) {
-    if (request.nextUrl.pathname.startsWith('/api/')) return withSessionCookies(NextResponse.json({ error: 'Your account is pending approval.' }, { status: 403 }))
-    return withSessionCookies(NextResponse.redirect(new URL('/pending-approval', request.url)))
+    if (request.nextUrl.pathname.startsWith('/api/')) return applyCsp(withSessionCookies(NextResponse.json({ error: 'Your account is pending approval.' }, { status: 403 })))
+    return applyCsp(withSessionCookies(NextResponse.redirect(new URL('/pending-approval', request.url))))
   }
-  if (user && request.nextUrl.pathname === '/login' && !isInactiveAccount(user.app_metadata)) return withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url)))
-  return response
+  if (user && request.nextUrl.pathname === '/login' && !isInactiveAccount(user.app_metadata)) return applyCsp(withSessionCookies(NextResponse.redirect(new URL(approvalStatus === 'pending' ? '/pending-approval' : '/', request.url))))
+  return applyCsp(response)
 }
 
 export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] }

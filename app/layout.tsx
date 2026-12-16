@@ -9,6 +9,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { SiteTranslator } from '@/components/site-translator'
 import type { Locale } from '@/lib/i18n'
 import { getLocale, getMessages } from 'next-intl/server'
+import { headers } from 'next/headers'
 
 export const metadata: Metadata = {
   title: 'Alghahim Prospect OS | Sales CRM',
@@ -33,12 +34,13 @@ export default async function RootLayout({
   children: React.ReactNode
 }>) {
   const locale = (await getLocale()) as Locale
+  const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang={locale} suppressHydrationWarning>
       <head>
         {/* Sets the .dark class before first paint: stored choice, else
             prefers-color-scheme. See lib/theme.ts. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="antialiased">
         <NextIntlClientProvider messages={await getMessages()}>{children}<SiteTranslator locale={locale} /></NextIntlClientProvider>
