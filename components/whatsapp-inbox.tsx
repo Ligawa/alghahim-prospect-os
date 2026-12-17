@@ -161,8 +161,11 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
   async function sendManual() {
     const phone = activeChat?.phone ?? newPhone
     const text = draft
-    if (!phone || !text.trim() || busy) return
-    const result = await post({ action: 'send', phone, body: text, humanInitiated: true })
+    if (busy) return
+    if (!text.trim()) { setError('Type a message first.'); return }
+    if (!phone && !activeChat?.jid) { setError('Open a chat or enter a phone number first.'); return }
+    if (status !== 'connected') { setError('WhatsApp is not connected. Connect the workspace number first, then send.'); return }
+    const result = await post({ action: 'send', phone, chatJid: activeChat?.jid ?? null, body: text, humanInitiated: true })
     if (result) {
       setDraft('')
       if (activeChat) {
@@ -431,12 +434,16 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
                     {activeChat?.phone ? `+${activeChat.phone}` : 'new conversation'}
                   </p>
                 </div>
-                <span className="hidden items-center gap-1 rounded-full px-3 py-1.5 sm:flex" style={{ background: WA.panel2, color: '#aebac1' }} title="Calls are not supported in Prospect OS">
-                  <Video className="size-5" /><ChevronDown className="size-4" />
-                </span>
-                <button type="button" aria-label="Voice call (not supported)" title="Calls are not supported in Prospect OS" onClick={() => setNotice('Calls are not supported here — send a text message instead.')} className="rounded-full p-2 hover:bg-white/10" style={{ color: '#aebac1' }}>
-                  <Phone className="size-5" />
-                </button>
+                {(activeChat?.phone || newPhone.replace(/\D/g, '')) && (
+                  <>
+                    <a href={`https://wa.me/${activeChat?.phone ?? newPhone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" aria-label="Video call in WhatsApp" title="Open in WhatsApp to video call" className="hidden items-center gap-1 rounded-full px-3 py-1.5 hover:bg-white/10 sm:flex" style={{ background: WA.panel2, color: '#aebac1' }}>
+                      <Video className="size-5" /><ChevronDown className="size-4" />
+                    </a>
+                    <a href={`tel:+${activeChat?.phone ?? newPhone.replace(/\D/g, '')}`} aria-label="Voice call" title="Call this number" className="rounded-full p-2 hover:bg-white/10" style={{ color: '#aebac1' }}>
+                      <Phone className="size-5" />
+                    </a>
+                  </>
+                )}
                 <button type="button" aria-label="Search in conversation" title="Search chats" onClick={() => setActiveChat(null)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" style={{ color: '#aebac1' }}>
                   <Search className="size-5" />
                 </button>
@@ -506,6 +513,12 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
                 </div>
               )}
 
+              {error && (
+                <div className="flex items-center gap-3 px-4 py-2 text-[13px]" role="alert" style={{ background: '#3b2f1a', color: '#ffd279' }}>
+                  <AlertTriangle className="size-4 shrink-0" /><span className="flex-1">{error}</span>
+                  <button type="button" onClick={() => setError('')} className="font-medium" style={{ color: WA.green }}>Dismiss</button>
+                </div>
+              )}
               <footer className="relative flex items-end gap-1 px-3 py-2" style={{ background: WA.composer }}>
                 {showEmoji && (
                   <div className="absolute bottom-[68px] left-3 z-10 grid grid-cols-8 gap-1 rounded-lg p-3 shadow-xl" style={{ background: WA.panel }}>
@@ -531,7 +544,7 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
                 <textarea
                   ref={textareaRef}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => { setDraft(e.target.value); if (error) setError('') }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendManual() }
                   }}
@@ -544,7 +557,7 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
                   <button
                     type="button"
                     aria-label="Send message"
-                    disabled={busy || (!activeChat && !newPhone.trim())}
+                    disabled={busy}
                     onClick={sendManual}
                     className="mb-0.5 flex size-[46px] shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
                     style={{ background: WA.green }}

@@ -340,16 +340,18 @@ const server = createServer(async (req, res) => {
       const entry = sessions.get(key)
       if (!entry || entry.status !== 'connected') return json(res, 409, { error: 'WhatsApp is not connected' })
       const phone = String(body.phone ?? '').replace(/[^\d]/g, '')
+      const chatJid = /^\d+@(s\.whatsapp\.net|lid)$/.test(String(body.chatJid ?? '')) ? String(body.chatJid) : null
       const text = String(body.body ?? '').trim()
-      if (phone.length < 9 || phone.length > 15 || !text || text.length > 4096) {
+      if ((!chatJid && (phone.length < 9 || phone.length > 15)) || !text || text.length > 4096) {
         return json(res, 400, { error: 'Invalid phone or message' })
       }
       // Resolve the recipient first: sending blind to `${phone}@s.whatsapp.net`
       // fails with bad-request for numbers WhatsApp now addresses by LID, and
       // silently "succeeds" nowhere for numbers not on WhatsApp at all.
       const phoneJid = `${phone}@s.whatsapp.net`
-      let recipientJid = phoneJid
+      let recipientJid = chatJid ?? phoneJid
       try {
+        if (chatJid) throw new Error('chat JID supplied; skip phone resolve')
         const results = await entry.sock.onWhatsApp(phoneJid)
         const hit = Array.isArray(results) ? results.find((r) => r?.jid === phoneJid) ?? results[0] : null
         if (hit && hit.exists === false) {
