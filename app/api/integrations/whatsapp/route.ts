@@ -158,6 +158,13 @@ export async function POST(request: Request) {
       body: validation.body,
     })
     if (!res.ok) {
+      // Worker 422 = number not on WhatsApp: surface that exact reason.
+      if (res.status === 422) {
+        return NextResponse.json(
+          { error: 'This number is not on WhatsApp.' },
+          { status: 422 },
+        )
+      }
       return NextResponse.json(
         { error: 'Message could not be sent. Check the WhatsApp connection and try again.' },
         { status: 502 },
