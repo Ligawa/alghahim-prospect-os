@@ -9,7 +9,7 @@ export async function GET() {
     database = !error
   } catch { database = false }
   return NextResponse.json(
-    { status: database ? 'ok' : 'degraded', database, time: new Date().toISOString() },
+    { status: database ? 'ok' : 'degraded' },
     { status: database ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
   )
 }
