@@ -344,7 +344,35 @@ const server = createServer(async (req, res) => {
       if (phone.length < 9 || phone.length > 15 || !text || text.length > 4096) {
         return json(res, 400, { error: 'Invalid phone or message' })
       }
-      const sent = await entry.sock.sendMessage(`${phone}@s.whatsapp.net`, { text })
+      // Resolve the recipient first: sending blind to `${phone}@s.whatsapp.net`
+      // fails with bad-request for numbers WhatsApp now addresses by LID, and
+      // silently "succeeds" nowhere for numbers not on WhatsApp at all.
+      const phoneJid = `${phone}@s.whatsapp.net`
+      let recipientJid = phoneJid
+      try {
+        const results = await entry.sock.onWhatsApp(phoneJid)
+        const hit = Array.isArray(results) ? results.find((r) => r?.jid === phoneJid) ?? results[0] : null
+        if (hit && hit.exists === false) {
+          return json(res, 422, { error: 'This number is not on WhatsApp' })
+        }
+        // Prefer the LID/JID WhatsApp itself returned for this number.
+        const resolved = hit?.lid ?? hit?.jid
+        if (isUserJid(resolved)) recipientJid = resolved
+      } catch (error) {
+        logger.warn({ err: error }, 'onWhatsApp resolve failed; sending to phone JID')
+      }
+      let sent
+      try {
+        sent = await entry.sock.sendMessage(recipientJid, { text })
+      } catch (error) {
+        const code = error?.output?.statusCode ?? error?.statusCode
+        const badRequest = code === 400 || /bad-request/i.test(String(error?.message ?? error))
+        if (!badRequest) throw error
+        // Stale/missing Signal session: force a fresh session assert, retry once.
+        logger.warn({ err: error }, 'send bad-request; forcing assertSessions and retrying once')
+        await entry.sock.assertSessions([recipientJid], true)
+        sent = await entry.sock.sendMessage(recipientJid, { text })
+      }
       if (sent?.key) addMessage(key, entry, { key: sent.key, message: { conversation: text }, messageTimestamp: Math.floor(Date.now()/1000) })
       return json(res, 200, { ok: true, messageId: sent?.key?.id ?? null })
     }
