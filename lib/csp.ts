@@ -41,8 +41,9 @@ export function buildCsp(nonce: string, isDev: boolean): string {
       // Next.js dev/HMR only; never in production.
       ...(isDev ? ["'unsafe-eval'"] : []),
     ],
-    'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+    'style-src': ["'self'", `'nonce-${nonce}'`],
+    'style-src-attr': ["'unsafe-inline'"],
+    'img-src': ["'self'", 'data:', 'blob:', 'https://*.supabase.co'],
     'font-src': ["'self'", 'data:'],
     'connect-src': [
       "'self'",

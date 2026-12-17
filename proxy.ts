@@ -26,6 +26,14 @@ export async function proxy(request: NextRequest) {
   // next.config rewrites in array form run after the filesystem, so '/'
   // matched the homepage first; rewrite here, before auth (public pages).
   const docsPath = DOCS_HOST_ROUTES[hostname]
+  // Pen Medium: docs/api hosts serve docs only, not full app surface.
+  if (docsPath && !['/', docsPath].includes(request.nextUrl.pathname)
+      && !request.nextUrl.pathname.startsWith(docsPath + '/')
+      && !request.nextUrl.pathname.startsWith('/_next/')
+      && request.nextUrl.pathname !== '/favicon.ico'
+      && request.nextUrl.pathname !== '/.well-known/security.txt') {
+    return applyCsp(new NextResponse('Not found', { status: 404 }))
+  }
   if (docsPath && request.nextUrl.pathname === '/') {
     const url = request.nextUrl.clone()
     url.pathname = docsPath
