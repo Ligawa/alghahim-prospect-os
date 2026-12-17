@@ -119,7 +119,7 @@ const AUTOMATION_FIELDS = [
 ] as const
 
 export type ManualSendValidation =
-  | { ok: true; phone: string; body: string }
+  | { ok: true; phone: string; chatJid: string | null; body: string }
   | { ok: false; error: string }
 
 /**
@@ -135,14 +135,18 @@ export function validateManualSend(input: ManualSendInput): ManualSendValidation
   if (input.humanInitiated !== true) {
     return { ok: false, error: 'Messages must be typed and sent manually by a person.' }
   }
-  const phone = normalizeWhatsAppPhone(input.phone)
+  // Existing chats may be addressed by LID with no phone number exposed;
+  // sending to that chat JID directly is the only working route.
+  const chatJid = typeof input.chatJid === 'string' && /^\d+@(s\.whatsapp\.net|lid)$/.test(input.chatJid)
+    ? input.chatJid : null
+  const phone = normalizeWhatsAppPhone(input.phone) ?? (chatJid ? jidToPhone(chatJid) : null) ?? (chatJid ? chatJid.split('@')[0] : null)
   if (!phone) return { ok: false, error: 'Enter a valid phone number with country code.' }
   const body = typeof input.body === 'string' ? input.body.trim() : ''
   if (!body) return { ok: false, error: 'Type a message first.' }
   if (body.length > WHATSAPP_MANUAL_LIMITS.maxMessageLength) {
     return { ok: false, error: `Messages are limited to ${WHATSAPP_MANUAL_LIMITS.maxMessageLength} characters.` }
   }
-  return { ok: true, phone, body }
+  return { ok: true, phone, chatJid, body }
 }
 
 /**
@@ -203,7 +207,11 @@ export function validateWhatsAppCheck(input: ManualSendInput): WhatsAppCheckVali
   if (input.humanInitiated !== true) {
     return { ok: false, error: 'WhatsApp checks must be started manually by a person.' }
   }
-  const phone = normalizeWhatsAppPhone(input.phone)
+  // Existing chats may be addressed by LID with no phone number exposed;
+  // sending to that chat JID directly is the only working route.
+  const chatJid = typeof input.chatJid === 'string' && /^\d+@(s\.whatsapp\.net|lid)$/.test(input.chatJid)
+    ? input.chatJid : null
+  const phone = normalizeWhatsAppPhone(input.phone) ?? (chatJid ? jidToPhone(chatJid) : null) ?? (chatJid ? chatJid.split('@')[0] : null)
   if (!phone) return { ok: false, error: 'Enter a valid phone number with country code.' }
   return { ok: true, phone }
 }

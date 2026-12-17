@@ -155,6 +155,7 @@ export async function POST(request: Request) {
 
     const res = await whatsappWorker(`/sessions/${encodeURIComponent(key)}/send`, {
       phone: validation.phone,
+      chatJid: validation.chatJid,
       body: validation.body,
     })
     if (!res.ok) {

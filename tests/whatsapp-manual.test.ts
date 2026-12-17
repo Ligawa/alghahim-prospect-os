@@ -10,7 +10,7 @@ import {
 describe('manual WhatsApp guardrails', () => {
   it('accepts one human-typed message to one number', () => {
     expect(validateManualSend({ phone: '+254 712 345 678', body: 'Habari', humanInitiated: true }))
-      .toEqual({ ok: true, phone: '254712345678', body: 'Habari' })
+      .toEqual({ ok: true, phone: '254712345678', chatJid: null, body: 'Habari' })
   })
 
   it('rejects automation-shaped sends (bulk/template/schedule/sequence)', () => {
