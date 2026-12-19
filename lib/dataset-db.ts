@@ -59,6 +59,7 @@ export async function searchDatasetNeon(
   placeTerms: string[],
   limit: number,
   filters: DatasetFilters,
+  offset = 0,
 ): Promise<DatasetRow[] | null> {
   const db = sql()
   if (!db) return null
@@ -80,8 +81,8 @@ export async function searchDatasetNeon(
        and ($8::boolean is null or (website is not null and website <> '') = $8)
        and ($9::boolean is null or (social_media is not null and social_media <> '') = $9)
        and ($10::boolean is null or (contact_person is not null and contact_person <> '') = $10)
-     order by business_name asc
-     limit $11`,
+     order by business_name asc, dataset_key asc
+     limit $11 offset $12`,
     [
       like, places,
       filters.category ? escapeLike(filters.category) : null,
@@ -91,6 +92,7 @@ export async function searchDatasetNeon(
       filters.hasEmail ?? null, filters.hasWebsite ?? null,
       filters.hasSocial ?? null, filters.hasContactPerson ?? null,
       Math.min(Math.max(limit, 1), 1000),
+      Math.min(Math.max(offset, 0), 100000),
     ],
   )
   return rows as DatasetRow[]
