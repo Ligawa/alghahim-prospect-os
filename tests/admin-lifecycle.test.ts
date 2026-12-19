@@ -85,7 +85,7 @@ describe('workspace age and subscription expiry', () => {
     expect(formatActiveDuration('2026-12-01T08:00:00Z', null, NOW)).toBe('15 days')
     expect(formatActiveDuration('2026-09-04T08:00:00Z', null, NOW)).toBe('3 months 12 days')
     expect(formatActiveDuration('2025-11-16T08:00:00Z', null, NOW)).toBe('1 year 1 month')
-    expect(formatActiveDuration('2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z', NOW)).toBe('1 month 1 day')
+    expect(formatActiveDuration('2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z', NOW)).toBe('1 month')
     expect(formatActiveDuration(null)).toBe('Unknown')
   })
   it('expiry prefers trial end, then period end, and labels no-expiry honestly', () => {

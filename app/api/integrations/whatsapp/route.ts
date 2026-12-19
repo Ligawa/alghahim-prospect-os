@@ -83,7 +83,8 @@ export async function GET(request: Request) {
 /**
  * POST { workspaceId, action, ... }
  *   action: 'connect'    { acknowledgedWarning: true } — managers only, QR pairing
- *   action: 'disconnect' — managers only, log out + wipe session
+ *   action: 'disconnect' — managers only, log out + wipe session + DB messages
+ *   action: 'read'       { chatJid } — any member, mark chat read (unread=0)
  *   action: 'send'       { phone, body, humanInitiated: true } — any member,
  *                        ONE manual message through the shared number, audited
  *   action: 'verification' { phone } — cached badge read; never probes
@@ -127,11 +128,30 @@ export async function POST(request: Request) {
     if (!canManage) return NextResponse.json({ error: MANAGER_ONLY }, { status: 403 })
     const res = await whatsappWorker(`/sessions/${encodeURIComponent(key)}/disconnect`, {})
     if (!res.ok) return NextResponse.json({ error: 'Could not disconnect WhatsApp.' }, { status: 502 })
+    // Wipe stored messages too: disconnect previously left every
+    // whatsapp_messages row behind for the next connection to inherit.
+    const { error: wipeError } = await auth.service
+      .from('whatsapp_messages').delete().eq('workspace_id', workspaceId!)
+    if (wipeError) return NextResponse.json({ error: 'WhatsApp disconnected, but stored messages could not be wiped.' }, { status: 502 })
+    await auth.service.from('whatsapp_connections').upsert(
+      { workspace_id: workspaceId!, status: 'disconnected', phone: null, updated_at: new Date().toISOString() },
+      { onConflict: 'workspace_id' },
+    )
     await recordAuditEvent(auth.service, {
       workspaceId: workspaceId!, actorId: auth.user.id,
       eventType: 'whatsapp_channel_disconnected', metadata: { role: auth.role },
     })
     return NextResponse.json({ ok: true, status: 'disconnected' })
+  }
+
+  if (body.action === 'read') {
+    const chatJid = typeof body.chatJid === 'string' ? body.chatJid : ''
+    if (!/^\d+@(s\.whatsapp\.net|lid)$/.test(chatJid)) {
+      return NextResponse.json({ error: 'Invalid chat.' }, { status: 400 })
+    }
+    const res = await whatsappWorker(`/sessions/${encodeURIComponent(key)}/read`, { chatJid })
+    if (!res.ok) return NextResponse.json({ error: 'Could not mark chat as read.' }, { status: 502 })
+    return NextResponse.json({ ok: true, chatJid, unreadCount: 0 })
   }
 
   if (body.action === 'send') {

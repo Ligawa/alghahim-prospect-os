@@ -12,6 +12,7 @@
  *   POST /sessions/:key/connect         start pairing
  *   POST /sessions/:key/disconnect      log out + wipe session
  *   POST /sessions/:key/send            { phone, body } — ONE manual message
+ *   POST /sessions/:key/read            { chatJid } — mark one chat read (unread=0)
  *   POST /sessions/:key/check           { phone } — is ONE number on WhatsApp?
  *                                       (manual, paced; no bulk checking)
  *
@@ -106,9 +107,10 @@ async function loadStore(key, entry) {
   } catch { /* first pairing: no store yet */ }
 }
 function scheduleSave(key, entry) {
-  if (entry.saveTimer) return
+  if (entry.wiped || entry.saveTimer) return
   entry.saveTimer = setTimeout(async () => {
     entry.saveTimer = null
+    if (entry.wiped) return
     try {
       await mkdir(sessionDir(key), { recursive: true })
       const tmp = `${storePath(key)}.tmp`
@@ -152,7 +154,7 @@ function upsertContact(key, entry, contact) {
   if (chat && !chat.name) chat.name = contactName(entry, jid)
   scheduleSave(key, entry)
 }
-function addMessage(key, entry, msg) {
+function addMessage(key, entry, msg, { countUnread = false } = {}) {
   const chatJid = msg?.key?.remoteJid
   if (!isUserJid(chatJid) || !msg.key?.id) return null
   const body = textOf(msg.message)
@@ -160,7 +162,8 @@ function addMessage(key, entry, msg) {
   const record = { id: msg.key.id, chatJid, fromMe: Boolean(msg.key.fromMe), body,
     sentAt: tsToIso(msg.messageTimestamp) ?? new Date().toISOString() }
   const list = entry.messages.get(chatJid) ?? []
-  if (!list.some((m) => m.id === record.id)) {
+  const isNew = !list.some((m) => m.id === record.id)
+  if (isNew) {
     list.push(record)
     list.sort((a,b)=>String(a.sentAt).localeCompare(String(b.sentAt)))
     entry.messages.set(chatJid, list.slice(-MAX_MESSAGES_PER_CHAT))
@@ -171,7 +174,9 @@ function addMessage(key, entry, msg) {
     name: prev?.name ?? (!record.fromMe ? (msg.pushName ?? contactName(entry, chatJid)) : contactName(entry, chatJid)),
     phone: chatJid.endsWith('@s.whatsapp.net') ? chatJid.split('@')[0] : (prev?.phone ?? null),
     lastMessageAt: !prev?.lastMessageAt || record.sentAt > prev.lastMessageAt ? record.sentAt : prev.lastMessageAt,
-    unreadCount: prev?.unreadCount ?? 0,
+    // Live incoming messages increment unread; history sync and own
+    // sends do not. Opening the chat marks it read (POST .../read).
+    unreadCount: (prev?.unreadCount ?? 0) + (countUnread && isNew && !record.fromMe ? 1 : 0),
   })
   scheduleSave(key, entry)
   return record
@@ -224,6 +229,8 @@ async function startSession(key) {
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode
       if (code === DisconnectReason.loggedOut) {
+        entry.wiped = true
+        if (entry.saveTimer) { clearTimeout(entry.saveTimer); entry.saveTimer = null }
         entry.status = 'logged_out'
         entry.qrDataUrl = null
         await rm(dir, { recursive: true, force: true }).catch(() => {})
@@ -266,7 +273,7 @@ async function startSession(key) {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     for (const msg of messages) {
-      const record = addMessage(key, entry, msg)
+      const record = addMessage(key, entry, msg, { countUnread: type === 'notify' })
       if (record && type === 'notify') await notify(key, { type: 'message', message: record })
     }
   })
@@ -300,7 +307,7 @@ function json(res, status, body) {
 const server = createServer(async (req, res) => {
   if ((req.headers.authorization ?? '') !== `Bearer ${SECRET}`) return json(res, 401, { error: 'Unauthorized' })
   const url = new URL(req.url, 'http://worker')
-  const match = /^\/sessions\/([^/]+)(\/(connect|disconnect|send|messages|check))?$/.exec(url.pathname)
+  const match = /^\/sessions\/([^/]+)(\/(connect|disconnect|send|messages|check|read))?$/.exec(url.pathname)
   if (!match) return json(res, 404, { error: 'Not found' })
   const key = decodeURIComponent(match[1])
   const action = match[3]
@@ -327,13 +334,32 @@ const server = createServer(async (req, res) => {
       const entry = sessions.get(key)
       if (entry) {
         entry.status = 'disconnected'
+        // Cancel any pending store save first: a timer firing after the
+        // rm below recreated store.json (chats/messages) post-disconnect.
+        entry.wiped = true
+        if (entry.saveTimer) { clearTimeout(entry.saveTimer); entry.saveTimer = null }
+        sessions.delete(key)
         await entry.sock?.logout().catch(() => {})
         entry.sock?.end?.(undefined)
-        sessions.delete(key)
+        entry.chats.clear(); entry.messages.clear(); entry.contacts.clear()
       }
       await rm(sessionDir(key), { recursive: true, force: true }).catch(() => {})
       await notify(key, { type: 'status', status: 'disconnected', phone: null })
       return json(res, 200, { ok: true, status: 'disconnected' })
+    }
+    if (req.method === 'POST' && action === 'read') {
+      const entry = sessions.get(key)
+      const chatJid = String(body.chatJid ?? '')
+      if (!entry || !isUserJid(chatJid)) return json(res, 400, { error: 'Invalid chat' })
+      const chat = entry.chats.get(chatJid)
+      if (chat) { chat.unreadCount = 0; scheduleSave(key, entry) }
+      // Best-effort read receipt for the latest incoming message.
+      const msgs = entry.messages.get(chatJid) ?? []
+      const lastIncoming = [...msgs].reverse().find((m) => !m.fromMe)
+      if (entry.sock && lastIncoming) {
+        await entry.sock.readMessages([{ remoteJid: chatJid, id: lastIncoming.id, fromMe: false }]).catch(() => {})
+      }
+      return json(res, 200, { ok: true, chatJid, unreadCount: 0 })
     }
     if (req.method === 'POST' && action === 'send') {
       // ONE manual message to ONE person. No lists, no templates, no schedule.

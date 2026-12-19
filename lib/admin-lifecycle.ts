@@ -136,17 +136,22 @@ export function validateWorkspaceLifecycle(input: {
 
 const DAY_MS = 86_400_000
 
-/** Human duration a workspace has been (or was) active, e.g. "3 months 12 days". */
+/** Human duration a workspace has been (or was) active, e.g. "3 months 12 days".
+ * Calendar months/years (Sep 4 -> Dec 16 is 3 months 12 days), not 30-day
+ * approximations, which drifted by a day across 31-day months. */
 export function formatActiveDuration(createdAt: string | null | undefined, endAt?: string | null, now = new Date()): string {
   if (!createdAt) return 'Unknown'
-  const start = new Date(createdAt).getTime()
-  const end = endAt ? new Date(endAt).getTime() : now.getTime()
-  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return 'Unknown'
-  const days = Math.floor((end - start) / DAY_MS)
-  if (days < 1) return 'Less than a day'
-  if (days < 30) return `${days} day${days === 1 ? '' : 's'}`
-  const months = Math.floor(days / 30)
-  const restDays = days - months * 30
+  const start = new Date(createdAt)
+  const end = endAt ? new Date(endAt) : now
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 'Unknown'
+  const totalDays = Math.floor((end.getTime() - start.getTime()) / DAY_MS)
+  if (totalDays < 1) return 'Less than a day'
+  let months = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + (end.getUTCMonth() - start.getUTCMonth())
+  const anchor = new Date(start)
+  anchor.setUTCMonth(anchor.getUTCMonth() + months)
+  if (anchor > end) { months -= 1; anchor.setUTCMonth(anchor.getUTCMonth() - 1) }
+  const restDays = Math.floor((end.getTime() - anchor.getTime()) / DAY_MS)
+  if (months < 1) return `${totalDays} day${totalDays === 1 ? '' : 's'}`
   if (months < 12) return restDays ? `${months} month${months === 1 ? '' : 's'} ${restDays} day${restDays === 1 ? '' : 's'}` : `${months} month${months === 1 ? '' : 's'}`
   const years = Math.floor(months / 12)
   const restMonths = months - years * 12

@@ -12,8 +12,9 @@ describe('WhatsApp worker crash resilience', () => {
     expect(worker).toContain("process.on('uncaughtException'")
   })
 
-  it('passes getMessage returning undefined to makeWASocket', () => {
-    expect(worker).toContain('getMessage: async () => undefined')
+  it('passes getMessage returning stored message or undefined to makeWASocket', () => {
+    expect(worker).toContain('getMessage: async (key_) =>')
+    expect(worker).toContain('return found ? { conversation: found.body } : undefined')
   })
 
   it('restores persisted sessions on startup, skipping backups', () => {

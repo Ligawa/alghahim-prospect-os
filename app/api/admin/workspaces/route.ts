@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { listAllAuthUsers, requireAdminApi } from '@/lib/admin-auth'
-import { resolveSubscription } from '@/lib/entitlements'
+import { resolveSubscription, type SubscriptionRow } from '@/lib/entitlements'
 import { seatCount } from '@/lib/admin-workspace-stats'
 import { mirroredCampaignCountsByWorkspace } from '@/lib/campaign-sequence-reconcile'
 import { formatActiveDuration, isProtectedWorkspace, subscriptionExpiry, workspaceLifecycleStatus } from '@/lib/admin-lifecycle'
@@ -35,7 +35,7 @@ export async function GET() {
   const userById = new Map(users.map((user) => [user.id, user]))
 
   const rows = (workspaces.data ?? []).map((workspace) => {
-    const sub = subById.get(workspace.id) as Record<string, any> | undefined
+    const sub = subById.get(workspace.id) as (SubscriptionRow & Record<string, unknown>) | undefined
     const resolved = resolveSubscription(sub ?? null)
     const live = resolved.tier !== 'free'
     const owner = workspace.created_by ? userById.get(workspace.created_by) : null
