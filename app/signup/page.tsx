@@ -1,19 +1,10 @@
 'use client'
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/turnstile-widget'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import { PLANS, BILLING_CURRENCY } from '@/lib/paystack'
-
-type TurnstileApi = {
-  render: (container: HTMLElement, options: Record<string, unknown>) => string
-  reset: (widgetId?: string) => void
-  remove: (widgetId: string) => void
-}
-
-function turnstileApi(): TurnstileApi | undefined {
-  return (window as unknown as { turnstile?: TurnstileApi }).turnstile
-}
 
 export default function SignupPage() {
   const [form, setForm] = useState({ name: '', company: '', email: '', phone: '', password: '', plan: 'growth', promoCode: '', website: '' })
@@ -28,8 +19,7 @@ export default function SignupPage() {
   // is set, which is why the token now comes from real widget state.
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
   const [turnstileToken, setTurnstileToken] = useState('')
-  const turnstileContainer = useRef<HTMLDivElement | null>(null)
-  const turnstileWidgetId = useRef<string | null>(null)
+  const turnstileRef = useRef<TurnstileWidgetHandle | null>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -42,50 +32,8 @@ export default function SignupPage() {
     }))
   }, [])
 
-  useEffect(() => {
-    if (!turnstileSiteKey) return
-    let cancelled = false
-    const renderWidget = () => {
-      if (cancelled || !turnstileContainer.current || turnstileWidgetId.current) return
-      const api = turnstileApi()
-      if (!api) return
-      turnstileWidgetId.current = api.render(turnstileContainer.current, {
-        sitekey: turnstileSiteKey,
-        callback: (token: string) => setTurnstileToken(token),
-        'expired-callback': () => setTurnstileToken(''),
-        'error-callback': () => setTurnstileToken(''),
-      })
-    }
-    if (turnstileApi()) {
-      renderWidget()
-    } else {
-      const existing = document.querySelector<HTMLScriptElement>('script[data-turnstile]')
-      const script = existing ?? document.createElement('script')
-      script.addEventListener('load', renderWidget)
-      if (!existing) {
-        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-        script.async = true
-        script.defer = true
-        script.dataset.turnstile = 'true'
-        document.head.appendChild(script)
-      }
-    }
-    return () => {
-      cancelled = true
-      if (turnstileWidgetId.current) {
-        try { turnstileApi()?.remove(turnstileWidgetId.current) } catch { /* widget already gone */ }
-        turnstileWidgetId.current = null
-      }
-    }
-  }, [turnstileSiteKey])
-
   // Tokens are single-use: after any failed submit, clear and re-challenge.
-  const resetTurnstile = useCallback(() => {
-    setTurnstileToken('')
-    if (turnstileWidgetId.current) {
-      try { turnstileApi()?.reset(turnstileWidgetId.current) } catch { /* widget already gone */ }
-    }
-  }, [])
+  const resetTurnstile = useCallback(() => { turnstileRef.current?.reset() }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -156,7 +104,7 @@ export default function SignupPage() {
         </fieldset>
         <label className="mt-6 block text-sm font-medium">Promo code (optional)<input value={form.promoCode} onChange={(e) => setForm({ ...form, promoCode: e.target.value.toUpperCase() })} placeholder="e.g. PROSPECT-ABC123" autoComplete="off" className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 uppercase" /></label>
         <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} className="hidden" />
-        {turnstileSiteKey && <div ref={turnstileContainer} className="mt-6" aria-label="Verification check" />}
+        {turnstileSiteKey && <TurnstileWidget ref={turnstileRef} siteKey={turnstileSiteKey} onToken={setTurnstileToken} className="mt-6" />}
         {notice && <p role="status" className="mt-4 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-sm">{notice}</p>}
         {error && <p role="alert" className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
         <button disabled={busy || Boolean(turnstileSiteKey && !turnstileToken)} className="mt-6 h-11 w-full rounded-xl bg-primary px-4 font-medium text-primary-foreground disabled:opacity-50">{busy ? 'Creating your account…' : 'Create account & start setup'}</button>
