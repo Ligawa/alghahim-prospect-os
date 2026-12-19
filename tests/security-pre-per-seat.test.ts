@@ -36,6 +36,8 @@ describe('public path matching', () => {
     expect(isPublicPath('/api/directory')).toBe(true)
     expect(isPublicPath('/api/directory/admin')).toBe(false)
     expect(isPublicPath('/api/health')).toBe(true)
+    expect(isPublicPath('/api/login/verify-turnstile')).toBe(true)
+    expect(isPublicPath('/api/login/verify-turnstile-evil')).toBe(false)
     expect(isPublicPath('/book/abc')).toBe(true)
     expect(isPublicPath('/api/book/abc')).toBe(true)
     expect(isPublicPath('/api/admin/overview')).toBe(false)
