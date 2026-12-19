@@ -10,13 +10,13 @@ import {
 } from '@/lib/dataset-filters'
 import { datasetFilterOptionsNeon, searchDatasetNeon } from '@/lib/dataset-db'
 
-export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 300, filters: DatasetFilters = {}) {
+export async function searchImportedBusinesses(service: SupabaseClient, query: string, location: string, limit = 300, filters: DatasetFilters = {}, offset = 0) {
   const term = sanitizeSearchTerm(query)
   const placeTerms = searchLocationTerms(location)
   if (!term || !placeTerms.length) return []
 
   // Neon dataset (DATASET_DATABASE_URL set): same shape, Supabase untouched.
-  const neonRows = await searchDatasetNeon(term, placeTerms, limit, filters).catch((reason) => {
+  const neonRows = await searchDatasetNeon(term, placeTerms, limit, filters, offset).catch((reason) => {
     console.error('[dataset] Neon search failed, falling back to Supabase', reason)
     return null
   })
@@ -53,12 +53,14 @@ export async function searchImportedBusinesses(service: SupabaseClient, query: s
   let { data, error } = await search
     .is('quarantine_reason', null)
     .order('business_name', { ascending: true })
-    .limit(limit)
+    .order('dataset_key', { ascending: true })
+    .range(offset, offset + limit - 1)
     .abortSignal(AbortSignal.timeout(6000))
   if (error && (error.code === '42703' || error.code === 'PGRST204')) {
     ;({ data, error } = await search
       .order('business_name', { ascending: true })
-      .limit(limit)
+      .order('dataset_key', { ascending: true })
+      .range(offset, offset + limit - 1)
       .abortSignal(AbortSignal.timeout(6000)))
   }
 

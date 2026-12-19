@@ -166,3 +166,39 @@ export function filterPlacesBySource<T extends SearchablePlace>(places: T[], sou
   const wanted = new Set(sources)
   return places.filter((place) => wanted.has(place.source as SearchSource))
 }
+
+export const SEARCH_PAGE_SIZE = 24
+export const SEARCH_MAX_PAGE = 20
+
+/** Parse page/limit params. Invalid values return null so routes can 400. */
+export function parseSearchPagination(pageValue: string | null, limitValue: string | null) {
+  const page = pageValue === null ? 1 : Number(pageValue)
+  const limit = limitValue === null ? SEARCH_PAGE_SIZE : Number(limitValue)
+  if (!Number.isInteger(page) || page < 1 || page > SEARCH_MAX_PAGE) return null
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) return null
+  return { page, limit, offset: (page - 1) * limit }
+}
+
+/** Remove current-page rows already seen on earlier pages (cross-source). */
+export function excludePreviouslySeen<T extends SearchablePlace>(current: T[], prior: SearchablePlace[]): T[] {
+  const deduped = dedupePlaces(current)
+  if (!prior.length) return deduped
+  const priorIds = new Set(prior.map((place) => place.id))
+  const priorKeys = new Set<string>()
+  for (const place of prior) {
+    const name = normalizeCompanyName(place.company)
+    const phone = normalizePhone(place.phone)
+    const host = normalizeWebsiteHost(place.website)
+    if (name && phone) priorKeys.add(`${name}|phone:${phone}`)
+    if (name && !phone && host) priorKeys.add(`${name}|host:${host}`)
+  }
+  return deduped.filter((place) => {
+    if (priorIds.has(place.id)) return false
+    const name = normalizeCompanyName(place.company)
+    const phone = normalizePhone(place.phone)
+    const host = normalizeWebsiteHost(place.website)
+    if (name && phone && priorKeys.has(`${name}|phone:${phone}`)) return false
+    if (name && !phone && host && priorKeys.has(`${name}|host:${host}`)) return false
+    return true
+  })
+}

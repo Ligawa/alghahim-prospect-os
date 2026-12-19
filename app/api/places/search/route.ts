@@ -6,13 +6,12 @@ import { safeFetchText } from '@/lib/ssrf'
 import { maskPlaceContact } from '@/lib/dataset-metering'
 import { searchDirectoryLeads } from '@/lib/directory'
 import { searchImportedBusinesses } from '@/lib/imported-businesses'
-import { dedupePlaces, parseSourcesParam, type SearchSource } from '@/lib/search-utils'
+import { dedupePlaces, excludePreviouslySeen, parseSearchPagination, parseSourcesParam, type SearchSource } from '@/lib/search-utils'
 import { hasActiveDatasetFilter, parseDatasetFilters, type DatasetFilters } from '@/lib/dataset-filters'
 
 export const DATASET_FILTER_NOTE = 'Filters apply to the East Africa dataset.'
 
 const GOOGLE_PAGE_SIZE = 20
-const MAX_RESULTS = 50 // PR-B: smaller pages; contacts masked until reveal/save
 const GOOGLE_TIMEOUT_MS = 7000
 const ENRICH_TIMEOUT_MS = 2500
 const SEARCH_CACHE_SECONDS = 300
@@ -38,7 +37,7 @@ type Place = {
   contactPerson?: string | null
 }
 
-type GoogleSearchResult = { places: Place[]; fetchedPages: number; hasMore: boolean }
+type GoogleSearchResult = { places: Place[]; priorPlaces: Place[]; fetchedPages: number; hasMore: boolean }
 
 function getInitials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || 'LE'
@@ -75,11 +74,11 @@ async function normalizePlace(place: any): Promise<Place> {
 
 const fieldMask = 'places.id,places.displayName,places.formattedAddress,places.types,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,nextPageToken'
 
-async function fetchPlaces(apiKey: string, textQuery: string) {
+async function fetchPlaces(apiKey: string, textQuery: string, pageToken?: string) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), GOOGLE_TIMEOUT_MS)
   try {
-    const response = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': fieldMask }, body: JSON.stringify({ textQuery, pageSize: GOOGLE_PAGE_SIZE, languageCode: 'en' }), signal: controller.signal, cache: 'no-store' })
+    const response = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': fieldMask }, body: JSON.stringify({ textQuery, pageSize: GOOGLE_PAGE_SIZE, languageCode: 'en', ...(pageToken ? { pageToken } : {}) }), signal: controller.signal, cache: 'no-store' })
     if (!response.ok) throw new Error(`Google Places returned ${response.status}`)
     return await response.json()
   } catch (error) {
@@ -91,28 +90,42 @@ async function fetchPlaces(apiKey: string, textQuery: string) {
 }
 
 const cachedImportedSearch = unstable_cache(
-  async (query: string, location: string, limit: number, filtersJson: string) =>
-    searchImportedBusinesses(createServiceClient(), query, location, limit, JSON.parse(filtersJson) as DatasetFilters),
-  ['east-africa-import-search-v2'],
+  async (query: string, location: string, limit: number, filtersJson: string, offset: number) =>
+    searchImportedBusinesses(createServiceClient(), query, location, limit, JSON.parse(filtersJson) as DatasetFilters, offset),
+  ['east-africa-import-search-v3'],
   { revalidate: SEARCH_CACHE_SECONDS },
 )
 
 const cachedDirectorySearch = unstable_cache(
-  async (query: string, location: string) => searchDirectoryLeads(createServiceClient(), query, location),
-  ['business-directory-search-v2'],
+  async (query: string, location: string, limit: number, offset: number) => searchDirectoryLeads(createServiceClient(), query, location, limit, offset),
+  ['business-directory-search-v3'],
   { revalidate: SEARCH_CACHE_SECONDS },
 )
 
 const cachedGoogleSearch = unstable_cache(
-  async (query: string, location: string, limit: number): Promise<GoogleSearchResult> => {
+  async (query: string, location: string, limit: number, page: number): Promise<GoogleSearchResult> => {
     const apiKey = process.env.GOOGLE_MAPS_API_KEY
-    if (!apiKey) return { places: [], fetchedPages: 0, hasMore: false }
-    const data = await fetchPlaces(apiKey, `${query} in ${location}`)
-    const uniquePlaces = [...new Map((Array.isArray(data.places) ? data.places : []).filter((place: any) => place?.id).map((place: any) => [place.id, place])).values()]
-    const places = await Promise.all(uniquePlaces.slice(0, Math.min(limit, GOOGLE_PAGE_SIZE)).map(normalizePlace))
-    return { places, fetchedPages: 1, hasMore: Boolean(data.nextPageToken) }
+    if (!apiKey) return { places: [], priorPlaces: [], fetchedPages: 0, hasMore: false }
+    let pageToken: string | undefined
+    let priorPlaces: Place[] = []
+    // Places text search returns at most about three pages; walk the token
+    // chain to the requested page, enriching only that page. Earlier pages
+    // are kept lightweight for cross-page dedupe.
+    for (let current = 1; current <= Math.min(page, 3); current++) {
+      const data = await fetchPlaces(apiKey, `${query} in ${location}`, pageToken)
+      const uniquePlaces = [...new Map((Array.isArray(data.places) ? data.places : []).filter((place: any) => place?.id).map((place: any) => [place.id, place])).values()]
+      pageToken = typeof data.nextPageToken === 'string' ? data.nextPageToken : undefined
+      if (current < page) {
+        priorPlaces = [...priorPlaces, ...uniquePlaces.map((place: any) => ({ id: String(place.id), company: String(place.displayName?.text ?? ''), industry: '', location: String(place.formattedAddress ?? ''), website: String(place.websiteUri ?? ''), phone: String(place.nationalPhoneNumber ?? place.internationalPhoneNumber ?? ''), emails: [], contactLinks: [], rating: null, reviewsCount: 0, mapsUrl: '', initials: '', reason: '', gap: '', source: 'google' as const }))]
+        if (!pageToken) return { places: [], priorPlaces, fetchedPages: current, hasMore: false }
+        continue
+      }
+      const places = await Promise.all(uniquePlaces.slice(0, Math.min(limit, GOOGLE_PAGE_SIZE)).map(normalizePlace))
+      return { places, priorPlaces, fetchedPages: current, hasMore: Boolean(pageToken) }
+    }
+    return { places: [], priorPlaces, fetchedPages: 3, hasMore: false }
   },
-  ['google-places-search-v2'],
+  ['google-places-search-v3'],
   { revalidate: SEARCH_CACHE_SECONDS },
 )
 
@@ -137,8 +150,9 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
   const query = params.get('query')?.trim()
   const location = params.get('location')?.trim()
-  const requestedLimit = Number(params.get('limit') ?? '20')
-  const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 20), MAX_RESULTS) : 20
+  const pagination = parseSearchPagination(params.get('page'), params.get('limit'))
+  if (!pagination) return NextResponse.json({ error: 'Invalid page or limit. Use page 1-20 and limit 1-50.' }, { status: 400 })
+  const { page, limit, offset } = pagination
   const sources = parseSourcesParam(params.get('sources'))
   const filters = parseDatasetFilters(params)
   // Dataset filters (category, country, region, city, has-email and the
@@ -157,27 +171,34 @@ export async function GET(request: NextRequest) {
   if (query.length > 120 || location.length > 120) return NextResponse.json({ error: 'Search inputs are too long.' }, { status: 400 })
   // M7: claim quota only after inputs validate — invalid requests must
   // not burn the daily search allowance.
-  const usage = await claimUsage(service, membership.workspace_id, 'searches', 1, plan.searchesPerDay, 1)
-  if (!usage.allowed) return usage.unavailable
-    ? NextResponse.json({ error: 'Search metering is temporarily unavailable. Please retry shortly.' }, { status: 503 })
-    : upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
+  // Pagination continues the same search, so only page 1 claims the daily
+  // search allowance. Page is capped (20) to bound dataset enumeration.
+  if (page === 1) {
+    const usage = await claimUsage(service, membership.workspace_id, 'searches', 1, plan.searchesPerDay, 1)
+    if (!usage.allowed) return usage.unavailable
+      ? NextResponse.json({ error: 'Search metering is temporarily unavailable. Please retry shortly.' }, { status: 503 })
+      : upgradeRequired(`${plan.label} includes ${plan.searchesPerDay} prospect searches per day and you have used them all.`)
+  }
 
   const runImported = effectiveSources.includes('east_africa_dataset')
   const runDirectory = effectiveSources.includes('directory')
   const runGoogle = effectiveSources.includes('google')
+  const fetchLimit = limit + 41 // buffer for cross-source dedupe + hasMore probe
   const googlePromise = runGoogle && process.env.GOOGLE_MAPS_API_KEY
-    ? cachedGoogleSearch(query, location, limit)
-    : Promise.resolve<GoogleSearchResult>({ places: [], fetchedPages: 0, hasMore: false })
-  const [importedResult, directoryResult, googleResult] = await Promise.allSettled([
-    runImported ? cachedImportedSearch(query, location, limit, JSON.stringify(filters)) : Promise.resolve([] as Place[]),
-    runDirectory ? cachedDirectorySearch(query, location) : Promise.resolve([] as Place[]),
+    ? cachedGoogleSearch(query, location, limit, page)
+    : Promise.resolve<GoogleSearchResult>({ places: [], priorPlaces: [], fetchedPages: 0, hasMore: false })
+  const [importedResult, directoryResult, googleResult, priorImportedResult, priorDirectoryResult] = await Promise.allSettled([
+    runImported ? cachedImportedSearch(query, location, fetchLimit, JSON.stringify(filters), offset) : Promise.resolve([] as Place[]),
+    runDirectory ? cachedDirectorySearch(query, location, fetchLimit, offset) : Promise.resolve([] as Place[]),
     googlePromise,
+    runImported && page > 1 ? cachedImportedSearch(query, location, offset, JSON.stringify(filters), 0) : Promise.resolve([] as Place[]),
+    runDirectory && page > 1 ? cachedDirectorySearch(query, location, offset, 0) : Promise.resolve([] as Place[]),
   ])
 
   const warnings: string[] = []
   const importedPlaces = importedResult.status === 'fulfilled' ? importedResult.value as Place[] : []
   const directoryPlaces = directoryResult.status === 'fulfilled' ? directoryResult.value as Place[] : []
-  const googleSearch = googleResult.status === 'fulfilled' ? googleResult.value : { places: [], fetchedPages: 0, hasMore: false }
+  const googleSearch = googleResult.status === 'fulfilled' ? googleResult.value : { places: [], priorPlaces: [], fetchedPages: 0, hasMore: false }
   if (importedResult.status === 'rejected') {
     console.error('[v0] East Africa dataset search failed', importedResult.reason)
     warnings.push('The East Africa dataset could not be searched.')
@@ -200,13 +221,27 @@ export async function GET(request: NextRequest) {
   // directory + Google). Collapse identical rows before display, keeping the
   // dataset row when a business appears twice. Distinct branches of a chain
   // (different phones) are kept.
-  const matches = dedupePlaces([...importedPlaces, ...directoryPlaces, ...googleSearch.places]).slice(0, limit)
+  const priorPlaces = [
+    ...(priorImportedResult.status === 'fulfilled' ? priorImportedResult.value as Place[] : []),
+    ...(priorDirectoryResult.status === 'fulfilled' ? priorDirectoryResult.value as Place[] : []),
+    ...googleSearch.priorPlaces,
+  ]
+  const deduped = excludePreviouslySeen([...importedPlaces, ...directoryPlaces, ...googleSearch.places], priorPlaces)
+  // Each source contributes up to `limit` new rows; the UI pages through
+  // the loaded set and Load more fetches the next server page. No exact
+  // matching total is returned (Wilson count rule) — hasMore only.
+  const matches = [
+    ...deduped.filter((place) => place.source === 'east_africa_dataset').slice(0, limit),
+    ...deduped.filter((place) => place.source === 'directory').slice(0, limit),
+    ...deduped.filter((place) => place.source === 'google').slice(0, limit),
+  ]
+  const hasMore = importedPlaces.length > limit || directoryPlaces.length > limit || googleSearch.hasMore
   if (!matches.length && warnings.length) {
     return NextResponse.json({ error: `Prospect search could not complete. ${warnings.join(' ')}` }, { status: 503 })
   }
 
   if (!matches.length) {
-    return NextResponse.json({ places: [], total: 0, datasetCount: 0, directoryCount: 0, googleCount: 0, fetchedPages: googleSearch.fetchedPages, hasMore: googleSearch.hasMore, warnings, ...(filterNote ? { filterNote } : {}) })
+    return NextResponse.json({ places: [], total: 0, page, pageSize: limit, nextPage: null, datasetCount: 0, directoryCount: 0, googleCount: 0, fetchedPages: googleSearch.fetchedPages, hasMore: false, warnings, ...(filterNote ? { filterNote } : {}) })
   }
 
   const supabase = createServiceClient()
@@ -242,8 +277,11 @@ export async function GET(request: NextRequest) {
     datasetCount: places.filter((place) => place.source === 'east_africa_dataset').length,
     directoryCount: places.filter((place) => place.source === 'directory').length,
     googleCount: places.filter((place) => place.source === 'google').length,
+    page,
+    pageSize: limit,
+    nextPage: hasMore ? page + 1 : null,
     fetchedPages: googleSearch.fetchedPages,
-    hasMore: googleSearch.hasMore,
+    hasMore,
     warnings,
     ...(filterNote ? { filterNote } : {}),
   })

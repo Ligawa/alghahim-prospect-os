@@ -86,7 +86,7 @@ export function leadRowFromListing(listing: BusinessListing) {
 }
 
 /** Approved directory businesses matching a lead search, shaped like the Google Places results. */
-export async function searchDirectoryLeads(service: SupabaseClient, query: string, location: string) {
+export async function searchDirectoryLeads(service: SupabaseClient, query: string, location: string, limit = 20, offset = 0) {
   const term = sanitizeSearchTerm(query)
   const placeTerms = searchLocationTerms(location)
   if (!term || !placeTerms.length) return []
@@ -103,7 +103,8 @@ export async function searchDirectoryLeads(service: SupabaseClient, query: strin
 
   const { data: listings, error } = await search
     .order('created_at', { ascending: false })
-    .limit(20)
+    .order('id', { ascending: true })
+    .range(offset, offset + limit - 1)
     .abortSignal(AbortSignal.timeout(6000))
 
   if (error) {

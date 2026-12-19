@@ -165,6 +165,9 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<Lead[]>([])
   const [searchSummary, setSearchSummary] = useState('')
+  const [searchPage, setSearchPage] = useState(1)
+  const [searchHasMore, setSearchHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [sources, setSources] = useState<SearchSource[]>(['east_africa_dataset', 'directory', 'google'])
   const [filters, setFilters] = useState<DatasetFilters>({})
   const [searchFailed, setSearchFailed] = useState(false)
@@ -177,11 +180,13 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
     try {
       const raw = window.sessionStorage.getItem(SEARCH_STATE_KEY)
       if (raw) {
-        const saved = JSON.parse(raw) as { query?: string; location?: string; searchResults?: Lead[]; searchSummary?: string; sources?: SearchSource[]; filters?: DatasetFilters }
+        const saved = JSON.parse(raw) as { query?: string; location?: string; searchResults?: Lead[]; searchSummary?: string; sources?: SearchSource[]; filters?: DatasetFilters; searchPage?: number; searchHasMore?: boolean }
         if (typeof saved.query === 'string') setQuery(saved.query)
         if (typeof saved.location === 'string') setLocation(saved.location)
         if (Array.isArray(saved.searchResults)) setSearchResults(saved.searchResults)
         if (typeof saved.searchSummary === 'string') setSearchSummary(saved.searchSummary)
+        if (Number.isInteger(saved.searchPage)) setSearchPage(saved.searchPage as number)
+        if (typeof saved.searchHasMore === 'boolean') setSearchHasMore(saved.searchHasMore)
         if (saved.filters !== undefined) setFilters(coerceDatasetFilters(saved.filters))
         if (Array.isArray(saved.sources) && saved.sources.length) {
           const valid = saved.sources.filter((source): source is SearchSource => ['east_africa_dataset', 'directory', 'google'].includes(source))
@@ -197,11 +202,11 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   useEffect(() => {
     if (!searchHydrated.current) return
     try {
-      window.sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({ query, location, searchResults, searchSummary, sources, filters }))
+      window.sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({ query, location, searchResults, searchSummary, sources, filters, searchPage, searchHasMore }))
     } catch {
       // Session storage may be unavailable; search still works.
     }
-  }, [query, location, searchResults, searchSummary, sources, filters])
+  }, [query, location, searchResults, searchSummary, sources, filters, searchPage, searchHasMore])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [savingId, setSavingId] = useState('')
   const [lists, setLists] = useState<ListSummary[]>([])
@@ -268,7 +273,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
   const savedIds = new Set((data?.savedLeads ?? []).flatMap((row) => [row.lead_id, row.place_id].filter((value): value is string => Boolean(value))))
   const filteredLeads = useMemo(() => leads.filter((lead) => `${lead.company} ${lead.industry ?? ''} ${lead.location ?? ''}`.toLowerCase().includes(query.toLowerCase())), [leads, query])
 
-  async function searchPlaces(overrides?: { query?: string; location?: string; filters?: DatasetFilters }) { const nextQuery = overrides?.query ?? query; const nextLocation = overrides?.location ?? location; const nextFilters = overrides?.filters ?? filters; if (!nextQuery.trim() || !nextLocation.trim()) { setError('Enter a business type and location to search for prospects.'); setActive('Prospects'); return } setSearching(true); setError(''); setNotice(''); setSearchSummary(''); setSearchFailed(false); try { const searchParams = new URLSearchParams({ query: nextQuery, location: nextLocation, limit: '50', sources: sources.join(',') }); datasetFiltersToParams(nextFilters).forEach((value, key) => searchParams.set(key, value)); const response = await fetch(`/api/places/search?${searchParams}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: response.status === 404 ? 'The prospect search service is unavailable on this deployment. Please redeploy the latest version.' : `Prospect search returned an unexpected response (${response.status}).` }; if (!response.ok) throw new Error(body.error); const returned = Array.isArray(body.places) ? body.places as Lead[] : []; const unique = Array.from(new Map(returned.map((lead) => [lead.id, lead])).values()); setSearchResults(unique); if (unique.length && workspace?.id) { void fetch('/api/prospects/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, query: nextQuery, location: nextLocation, leadIds: unique.map((lead) => lead.id) }) }).then(async (discoveryResponse) => { if (!discoveryResponse.ok) throw new Error('Could not record search results in this workspace.'); await loadDashboard() }).catch((reason) => console.error('[v0] prospect discovery sync failed', reason)) } const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : []; const filterNote = typeof body.filterNote === 'string' ? body.filterNote : ''; const noteSuffix = [filterNote, ...warnings].filter(Boolean).join(' '); setSearchSummary(unique.length ? `Search complete: ${unique.length} businesses discovered (${Number(body.datasetCount ?? 0)} from the East Africa dataset, ${Number(body.directoryCount ?? 0)} directory listings, ${Number(body.googleCount ?? 0)} from Google Places). Save individual prospects to your pipeline when ready.${noteSuffix ? ` ${noteSuffix}` : ''}` : `Search complete: no businesses found in ${nextLocation}.${noteSuffix ? ` ${noteSuffix}` : ''}`); setActive('Prospects'); if (!unique.length) setNotice('Try a broader business type or nearby location.') } catch (reason) { setSearchFailed(true); setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Prospect search timed out after 15 seconds. Please retry.' : reason instanceof Error ? reason.message : 'Business search failed.') } finally { setSearching(false) } }
+  async function searchPlaces(overrides?: { query?: string; location?: string; filters?: DatasetFilters; page?: number }) { const nextQuery = overrides?.query ?? query; const nextLocation = overrides?.location ?? location; const nextFilters = overrides?.filters ?? filters; const nextPage = overrides?.page ?? 1; const append = nextPage > 1; if (!nextQuery.trim() || !nextLocation.trim()) { setError('Enter a business type and location to search for prospects.'); setActive('Prospects'); return } if (append) setLoadingMore(true); else setSearching(true); setError(''); setNotice(''); if (!append) setSearchSummary(''); setSearchFailed(false); try { const searchParams = new URLSearchParams({ query: nextQuery, location: nextLocation, limit: '24', page: String(nextPage), sources: sources.join(',') }); datasetFiltersToParams(nextFilters).forEach((value, key) => searchParams.set(key, value)); const response = await fetch(`/api/places/search?${searchParams}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); const contentType = response.headers.get('content-type') ?? ''; const body = contentType.includes('application/json') ? await response.json() : { error: response.status === 404 ? 'The prospect search service is unavailable on this deployment. Please redeploy the latest version.' : `Prospect search returned an unexpected response (${response.status}).` }; if (!response.ok) throw new Error(body.error); const returned = Array.isArray(body.places) ? body.places as Lead[] : []; const unique = Array.from(new Map(returned.map((lead) => [lead.id, lead])).values()); setSearchPage(nextPage); setSearchHasMore(Boolean(body.hasMore)); setSearchResults((current) => append ? Array.from(new Map([...current, ...unique].map((lead) => [lead.id, lead])).values()) : unique); if (unique.length && workspace?.id) { void fetch('/api/prospects/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, query: nextQuery, location: nextLocation, leadIds: unique.map((lead) => lead.id) }) }).then(async (discoveryResponse) => { if (!discoveryResponse.ok) throw new Error('Could not record search results in this workspace.'); await loadDashboard() }).catch((reason) => console.error('[v0] prospect discovery sync failed', reason)) } const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : []; const filterNote = typeof body.filterNote === 'string' ? body.filterNote : ''; const noteSuffix = [filterNote, ...warnings].filter(Boolean).join(' '); setSearchSummary(unique.length ? `${append ? 'More businesses loaded.' : 'Search complete.'} ${body.hasMore ? 'Use Load more businesses to keep browsing matching results.' : 'You have reached the end of matching results.'} Save individual prospects to your pipeline when ready.${noteSuffix ? ` ${noteSuffix}` : ''}` : append ? 'No more businesses found for this search.' : `Search complete: no businesses found in ${nextLocation}.${noteSuffix ? ` ${noteSuffix}` : ''}`); setActive('Prospects'); if (!unique.length) setNotice('Try a broader business type or nearby location.') } catch (reason) { setSearchFailed(true); setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Prospect search timed out after 15 seconds. Please retry.' : reason instanceof Error ? reason.message : 'Business search failed.') } finally { setSearching(false); setLoadingMore(false) } }
   async function generateBriefing() { setBriefingLoading(true); setError(''); try { const response = await fetch('/api/ai/briefing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspace, leads: filteredLeads, tasks: data?.tasks ?? [], drafts: data?.drafts ?? [] }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Briefing generation failed.'); setBriefing(body.briefing); setNotice('Daily briefing generated successfully.'); setActive('Briefings'); if (workspace) await fetch('/api/briefings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: workspace.id, briefing: body.briefing, model: body.model, sourceSnapshot: { leads: filteredLeads.length, tasks: data?.tasks?.length ?? 0, drafts: data?.drafts?.length ?? 0 } }) }) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Briefing generation failed.') } finally { setBriefingLoading(false) } }
   async function saveProspect(leadId: string) { setSavingId(leadId); setError(''); setNotice(''); try { const response = await fetch('/api/prospects/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId }) }); const body = await response.json(); if (!response.ok) throw new Error(body.requestId ? `${body.error || 'Unable to save prospect.'} Reference: ${body.requestId}.` : body.error || 'Unable to save prospect.'); await loadDashboard(); openProspect(body.savedLead?.lead_id ?? leadId, 'Prospects') } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to save prospect.') } finally { setSavingId('') } }
   // Phase 1 §3.3: the user's lists, loaded once the workspace is known and
@@ -531,7 +536,7 @@ export function MediaManager({ taskId, initialView }: { taskId?: string; initial
             {crmEnabled && (active === 'Reports' || active === 'Reporting & analytics') && <ReportsView data={data} contacts={data?.savedLeads ?? []} outcomes={data?.outcomes ?? []} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} loading={busy} currencyCode={workspace?.currency ?? data?.workspace?.currency ?? 'KES'} />}
             {active === 'Onboarding' && <div className="space-y-4">{checklist(true)}</div>}
             {active === 'Overview' && <div className="space-y-4">{checklist()}<Overview data={data} briefing={briefing} onGenerate={generateBriefing} onNavigate={switchView} onOpenProspect={(leadId) => openProspect(leadId, 'Overview')} crmEnabled={crmEnabled} focus={focus} focusLoading={focusLoading} loading={busy} /></div>}
-            {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} sources={sources} onSources={setSources} filters={filters} onFilters={setFilters} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onRunSavedSearch={runSavedSearch} />}
+            {active === 'Prospects' && <ProspectSearchWorkspace leads={searchResults.length ? searchResults : filteredLeads} searchSummary={searchSummary} savedIds={savedIds} savingId={savingId} onSave={saveProspect} onOpenProspect={(leadId) => openProspect(leadId, 'Prospects')} query={query} location={location} onQuery={setQuery} onLocation={setLocation} onSearch={searchPlaces} searching={searching} crmEnabled={crmEnabled} sources={sources} onSources={setSources} filters={filters} onFilters={setFilters} lists={lists} onAddToList={addToList} addingToListId={addingToListId} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} onRunSavedSearch={runSavedSearch} searchHasMore={searchHasMore && searchResults.length > 0} loadingMore={loadingMore} onLoadMore={() => void searchPlaces({ page: searchPage + 1 })} />}
             {active === 'Outreach' && <Outreach tab={outreachTab} onTab={setOutreachTab} workspaceId={workspace?.id ?? data?.workspace?.id ?? null} drafts={data?.drafts ?? []} savedLeads={data?.savedLeads ?? []} leads={leads} onError={setError} onNotice={setNotice} onOpenLead={(lead) => openProspect(lead.id, 'Outreach')} onOpenDraft={setSelectedDraft} crmEnabled={crmEnabled} />}
             {accountReturn && active === 'Email integration' && <p role={accountReturn.status === 'connected' ? 'status' : 'alert'} className={`rounded-lg border px-4 py-3 text-sm ${accountReturn.status === 'connected' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>{accountReturn.status === 'connected' ? `${accountReturn.provider} account connected successfully.` : accountReturn.detail || 'Account connection could not be completed.'}</p>}
             {active === 'Marketing' && <MarketingWorkspace workspaceId={workspace?.id ?? data?.workspace?.id ?? null} returnStatus={marketingReturn} />}
@@ -592,6 +597,9 @@ function ProspectSearchWorkspace({
   addingToListId = '',
   workspaceId = null,
   onRunSavedSearch,
+  searchHasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: {
   leads: Lead[]
   searchSummary: string
@@ -615,6 +623,9 @@ function ProspectSearchWorkspace({
   addingToListId?: string
   workspaceId?: string | null
   onRunSavedSearch?: (payload: SavedSearchPayload) => void
+  searchHasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
 }) {
   const [page, setPage] = useState(1)
   useEffect(() => setPage(1), [leads])
@@ -774,6 +785,7 @@ function ProspectSearchWorkspace({
         })}
       </div>
       {pageCount > 1 && <div className="flex items-center justify-between border-t border-border pt-4"><p className="text-xs text-muted-foreground">Page {page} of {pageCount}</p><div className="flex gap-2"><Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</Button><Button variant="outline" size="sm" disabled={page === pageCount} onClick={() => setPage((current) => current + 1)}>Next</Button></div></div>}
+      <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border pt-4">{searchHasMore && onLoadMore ? <Button variant="outline" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? <Loader2 className="animate-spin" data-icon="inline-start" /> : null}{loadingMore ? 'Loading more…' : 'Load more businesses'}</Button> : <p className="text-xs text-muted-foreground">End of loaded results. Refine the search to find a narrower set.</p>}</div>
     </>}
   </div>
 }
