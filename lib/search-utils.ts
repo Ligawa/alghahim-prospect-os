@@ -110,7 +110,10 @@ export function dedupePlaces<T extends SearchablePlace>(places: T[]): T[] {
   const seenPhones = new Map<string, T>()
   const seenHosts = new Map<string, T>()
   const kept: T[] = []
-  for (const place of ordered) {
+  for (const input of ordered) {
+    // Clone before merging: dedupe must never mutate caller rows (a merged
+    // duplicate's emails leaked into the source dataset row in search).
+    const place = { ...input, emails: input.emails ? [...input.emails] : input.emails, contactLinks: input.contactLinks ? [...input.contactLinks] : input.contactLinks }
     const name = normalizeCompanyName(place.company)
     if (!name) {
       kept.push(place)

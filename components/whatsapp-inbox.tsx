@@ -130,10 +130,16 @@ export function WhatsAppInbox({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     if (!activeChat) { setMessages([]); return }
+    if (activeChat.unreadCount > 0) {
+      void fetch('/api/integrations/whatsapp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, action: 'read', chatJid: activeChat.jid }),
+      }).then(() => refresh()).catch(() => {})
+    }
     loadMessages(activeChat)
     const id = setInterval(() => loadMessages(activeChat), 4000)
     return () => clearInterval(id)
-  }, [activeChat, loadMessages])
+  }, [activeChat, loadMessages, workspaceId, refresh])
 
   useEffect(() => {
     const el = scrollRef.current

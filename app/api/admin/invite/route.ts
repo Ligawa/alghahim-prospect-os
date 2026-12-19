@@ -1,19 +1,20 @@
 import { NextResponse } from 'next/server'
-import { createServerClient, createServiceClient } from '@/lib/supabase/server'
+
 import { recordAuditEvent } from '@/lib/audit'
 import { getSubscriptionRow, getWorkspaceEntitlements, seatCapFor, upgradeRequired } from '@/lib/entitlements'
-import { isAdminEmail } from '@/lib/admin-auth'
+import { requireAdminApi } from '@/lib/admin-auth'
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
-    if (!isAdminEmail(user.email)) return NextResponse.json({ error: 'Admin access is restricted to info@alghahim.co.ke.' }, { status: 403 })
+    // Owner-only AND MFA-gated like every other admin API: this route
+    // previously checked email only, bypassing ADMIN_REQUIRE_MFA.
+    const auth = await requireAdminApi('owner')
+    if ('error' in auth) return auth.error
+    const user = auth.user
     const { email, password, displayName, role = 'sdr', workspaceId } = await request.json()
     if (!email || !password || !displayName || !workspaceId) return NextResponse.json({ error: 'Workspace, name, email, and temporary password are required.' }, { status: 400 })
     if (!['workspace_admin', 'manager', 'sdr'].includes(role)) return NextResponse.json({ error: 'Choose a valid workspace role.' }, { status: 400 })
-    const service = createServiceClient()
+    const service = auth.service
     const plan = await getWorkspaceEntitlements(service, workspaceId)
     const cap = seatCapFor(await getSubscriptionRow(service, workspaceId))
     const { count: memberCount } = await service.from('workspace_members').select('user_id', { count: 'exact', head: true }).eq('workspace_id', workspaceId)

@@ -123,7 +123,7 @@ describe('GET /api/dashboard — workspace query and discovery ids', () => {
     const service = recordingClient((table) => table === 'activity_events'
       ? [{ id: 'event-1', event_type: 'contact_saved', details: { summary: 'Saved contact', actor_id: 'user-1' }, created_at: '2026-12-11T09:16:00Z' }]
       : [])
-    mocks.createServiceClient.mockReturnValueOnce({
+    mocks.createServiceClient.mockReturnValue({
       ...service.client,
       auth: { admin: { listUsers: () => Promise.resolve({ data: { users: [] }, error: null }) } },
     })

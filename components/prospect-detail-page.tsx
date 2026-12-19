@@ -487,7 +487,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
           <section className="rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50 to-white p-5 shadow-sm dark:border-sky-950 dark:from-sky-950/25 dark:to-card sm:p-6">
             <div className="mb-4 flex items-center gap-3">
               <span className="grid size-10 place-items-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200"><Users className="size-5" /></span>
-              <div><h2 className="font-semibold">Contacts</h2><p className="text-xs text-muted-foreground">From the business's own published listings. Nothing here is verified by Alghahim.</p></div>
+              <div><h2 className="font-semibold">Contacts</h2><p className="text-xs text-muted-foreground">From the business&rsquo;s own published listings. Nothing here is verified by Alghahim.</p></div>
             </div>
             {contactList.contacts.length === 0 ? (data.contactMasked ? <><p className="text-sm text-muted-foreground">{data.hasContactPerson ? 'Named contact on file — reveal to view.' : 'No named contact on file.'}</p><p className="mt-1 text-sm text-muted-foreground">{data.hasEmail ? 'Email on file — reveal to view.' : 'No email listed'}</p><p className="mt-1 text-sm text-muted-foreground">{data.hasPhone ? 'Phone on file — reveal to view.' : 'No phone listed'}</p></> : <><p className="text-sm text-muted-foreground">No named contact on file.</p><p className="mt-1 text-sm text-muted-foreground">No email listed</p><p className="mt-1 text-sm text-muted-foreground">No phone listed</p></>) : <div className="space-y-4">
               {(() => {
@@ -508,7 +508,7 @@ export function ProspectDetailPage({ prospectId, returnView: returnViewProp, ret
                   </div>}
                   {emails.length === 0 && <p className="text-sm text-muted-foreground">No email listed</p>}
                   {phone?.phone && <div>
-                    <p className="text-xs font-medium text-muted-foreground">Business phone — not the contact's direct line</p>
+                    <p className="text-xs font-medium text-muted-foreground">Business phone — not the contact&rsquo;s direct line</p>
                     <p className="mt-1 text-sm"><a href={`tel:${phone.phone}`} className="text-primary hover:underline">{phone.phone}</a></p>
                   </div>}
                   {!phone?.phone && <p className="text-sm text-muted-foreground">No phone listed</p>}

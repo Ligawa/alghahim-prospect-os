@@ -195,7 +195,7 @@ export function ListsWorkspace({ workspaceId, userId }: { workspaceId: string | 
         </div>
         <div className="mt-4 border-t border-border pt-4">
           {confirmDelete ? <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-            <p className="flex-1">Delete "{openList.name}"? The list and its memberships will be removed, but <strong>all {members.length} prospects stay in your CRM</strong> — nothing about the prospects themselves is deleted.</p>
+            <p className="flex-1">Delete &ldquo;{openList.name}&rdquo;? The list and its memberships will be removed, but <strong>all {members.length} prospects stay in your CRM</strong> — nothing about the prospects themselves is deleted.</p>
             <Button size="sm" variant="destructive" onClick={() => void deleteList()} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete the list'}</Button>
             <Button size="sm" variant="outline" onClick={() => setConfirmDelete(false)}>Keep the list</Button>
           </div> : <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/10" onClick={() => setConfirmDelete(true)}><Trash2 data-icon="inline-start" />Delete list</Button>}

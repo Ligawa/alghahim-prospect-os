@@ -47,3 +47,11 @@ export function summarizeSlack(input: { configured: boolean; row: SlackRow; orig
 export function isSlackMissingTable(error: { code?: string; message?: string } | null | undefined) {
   return Boolean(error && (error.code === '42P01' || error.code === 'PGRST205' || /workspace_slack_connections/.test(error.message ?? '')))
 }
+
+/** Default alert channel on connect: #prospect-os when it exists, so a
+ * reconnected workspace is configured without a manual channel pick
+ * (verification 19 Dec: connected workspace had no channel selected,
+ * so no app-bot alert had ever posted). User can change it in Settings. */
+export function pickDefaultSlackChannel(channels: { id: string; name: string }[] | null | undefined) {
+  return (channels ?? []).find((c) => c.name === 'prospect-os') ?? null
+}

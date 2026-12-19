@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { verifyTurnstile } from '@/lib/signup-guard'
+import { buildCsp } from '@/lib/csp'
 import { needsMfaStep, normalizeTotpCode, pickVerifiedTotpFactor, safeNextPath } from '@/lib/auth-flow'
 
 const read = (p: string) => readFileSync(p, 'utf8')
@@ -42,10 +43,12 @@ describe('Turnstile signup widget (security leftovers)', () => {
   })
 
   it('CSP allows the Turnstile origins in script, frame and connect', () => {
-    const src = read('next.config.mjs')
+    const directives = Object.fromEntries(buildCsp('test-nonce', false).split(';').map((part) => {
+      const [name, ...values] = part.trim().split(/\s+/)
+      return [name, values]
+    }))
     for (const directive of ['script-src', 'frame-src', 'connect-src']) {
-      const match = src.match(new RegExp(`${directive} ([^;]+);`))
-      expect(match?.[1], directive).toContain('https://challenges.cloudflare.com')
+      expect(directives[directive], directive).toContain('https://challenges.cloudflare.com')
     }
   })
 
