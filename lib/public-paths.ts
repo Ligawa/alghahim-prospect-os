@@ -6,7 +6,7 @@ export const PUBLIC_PAGES = new Set(['/', '/login', '/signup', '/pending-approva
 export const PUBLIC_PAGE_PREFIXES = ['/subscribe/', '/book/', '/f/', '/sounds/']
 export const PUBLIC_API_PREFIXES = ['/api/book/', '/api/forms/', '/api/live-chat/public/', '/api/support/', '/api/subscribe/', '/api/cron/']
 export const PUBLIC_API_PATHS = new Set([
-  '/api/signup', '/api/webhooks/resend', '/api/health', '/api/csp-report',
+  '/api/signup', '/api/login/verify-turnstile', '/api/webhooks/resend', '/api/health', '/api/csp-report',
   '/api/contact', '/api/meetings', '/api/directory', '/api/live-chat/public',
   '/api/billing/webhook', '/api/billing/payhero/callback', '/api/twilio/voice',
 ])
