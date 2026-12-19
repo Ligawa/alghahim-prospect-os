@@ -33,13 +33,24 @@ describe('Turnstile signup widget (security leftovers)', () => {
   it('signup page renders the widget from the public site key, token in state', () => {
     const src = read('app/signup/page.tsx')
     expect(src).toContain('NEXT_PUBLIC_TURNSTILE_SITE_KEY')
-    expect(src).toContain('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
+    expect(read('components/turnstile-widget.tsx')).toContain('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
     expect(src).toContain('turnstileToken')
     expect(src).not.toContain('window as any).turnstileToken')
     // Submit stays blocked until the widget yields a token, and a failed
     // submit resets the single-use token.
     expect(src).toContain('turnstileSiteKey && !turnstileToken')
     expect(src).toContain('resetTurnstile()')
+  })
+
+  it('login renders Turnstile and verifies server-side before sign-in', () => {
+    const src = read('app/login/page.tsx')
+    expect(src).toContain('NEXT_PUBLIC_TURNSTILE_SITE_KEY')
+    expect(src).toContain('<TurnstileWidget')
+    expect(src).toContain('turnstileSiteKey && !turnstileToken')
+    expect(src.indexOf('/api/login/verify-turnstile')).toBeLessThan(src.indexOf('signInWithPassword'))
+    const route = read('app/api/login/verify-turnstile/route.ts')
+    expect(route).toContain('verifyTurnstile(body.turnstileToken, ip)')
+    expect(route).toContain('status: 403')
   })
 
   it('CSP allows the Turnstile origins in script, frame and connect', () => {

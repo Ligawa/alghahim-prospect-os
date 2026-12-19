@@ -1,6 +1,7 @@
 'use client'
 
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/turnstile-widget'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,11 @@ export default function LoginPage() {
   // aal1. Users without a factor never see it.
   const [mfaFactorId, setMfaFactorId] = useState('')
   const [mfaCode, setMfaCode] = useState('')
+  // Turnstile on login (Wilson, 19 Dec 2026): same widget/keys as signup,
+  // verified server-side fail-closed before Supabase sign-in.
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const turnstileRef = useRef<TurnstileWidgetHandle | null>(null)
 
   function nextPath() {
     return safeNextPath(new URLSearchParams(window.location.search).get('next'))
@@ -80,15 +86,30 @@ export default function LoginPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (turnstileSiteKey && !turnstileToken) {
+      setError('Please complete the verification check before signing in.')
+      return
+    }
     setBusy(true)
     setError('')
     setSuccess('')
     try {
+      const verifyResponse = await fetch('/api/login/verify-turnstile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ turnstileToken }),
+      })
+      if (!verifyResponse.ok) {
+        turnstileRef.current?.reset()
+        setError('Verification check failed. Please try again.')
+        return
+      }
       const supabase = createClient()
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (signInError) {
         // Soft-deleted (and suspended) accounts are banned in Auth; surface
         // the clear inactive message instead of Supabase's generic ban text.
+        turnstileRef.current?.reset()
         setError(/banned/i.test(signInError.message) ? INACTIVE_ACCOUNT_MESSAGE : signInError.message || 'Unable to sign in. Check your email and password.')
         return
       }
@@ -164,11 +185,12 @@ export default function LoginPage() {
           <h1 className="mt-3 text-3xl font-semibold">Welcome back</h1>
           <p className="mt-2 text-sm text-muted-foreground">Sign in to your marketing workspace.</p>
           <div className="mt-8 flex flex-col gap-4">
-            <label className="text-sm font-medium">Email<input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" /></label>
-            <label className="text-sm font-medium">Password<input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" /></label>
+            <label className="text-sm font-medium">Email<input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" /></label>
+            <label className="text-sm font-medium">Password<input required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring" /></label>
             {error && <p role="alert" aria-live="assertive" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+            {turnstileSiteKey && <TurnstileWidget ref={turnstileRef} siteKey={turnstileSiteKey} onToken={setTurnstileToken} />}
             {success && <p role="status" aria-live="polite" className="rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary">{success}</p>}
-            <Button type="submit" disabled={busy} className="h-11">{busy ? 'Signing in…' : 'Sign in'}</Button>
+            <Button type="submit" disabled={busy || Boolean(turnstileSiteKey && !turnstileToken)} className="h-11">{busy ? 'Signing in…' : 'Sign in'}</Button>
           </div>
           <p className="mt-4 text-center text-sm"><a href="/forgot-password" className="text-primary underline">Forgot your password?</a></p>
         </form>
