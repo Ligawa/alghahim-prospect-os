@@ -30,6 +30,7 @@ const paymentMethods = [
   { name: 'M-Pesa', mark: <span className="font-bold italic text-green-600">M-PESA</span> },
   { name: 'Visa', mark: <span className="font-bold italic tracking-wide text-[#1a1f71]">VISA</span> },
   { name: 'Mastercard', mark: (<svg viewBox="0 0 36 22" className="h-4 w-7" aria-hidden="true"><circle cx="14" cy="11" r="9" fill="#eb001b" /><circle cx="22" cy="11" r="9" fill="#f79e1b" fillOpacity="0.85" /></svg>) },
+  { name: 'Amex', mark: <span className="rounded-sm bg-[#2e77bc] px-1 font-bold tracking-wide text-white">AMEX</span> },
   { name: 'Wave', mark: <span className="font-bold text-sky-500">wave</span> },
   { name: 'MTN Mobile Money', mark: <span className="rounded-sm bg-yellow-400 px-1 font-bold text-black">MTN</span> },
   { name: 'Apple Pay', mark: <span className="font-semibold"> Pay</span> },
