@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { BILLING_CONFIG,BILLING_CURRENCY,PLANS,addDays,fromSubunit,isPlanKey,planPriceFor,toSubunit,type BillingPeriod,type PlanKey } from '@/lib/billing-plans'
 import { getSubscriptionRow,resolveSubscription } from '@/lib/entitlements'
 import { foundingWorkspacesCount } from '@/lib/payhero-billing'
-import { LomiError,createLomiCheckoutSession,getLomiCheckoutSession,getLomiConfig,parseLomiWebhook } from '@/lib/lomi'
+import { LomiError,createLomiCheckoutSession,getLomiCheckoutSession,getLomiConfig,getLomiTransaction,parseLomiWebhook } from '@/lib/lomi'
 import { recordAuditEvent } from '@/lib/audit'
 type Service=SupabaseClient;type Env=Record<string,string|undefined>
 export const lomiBillingEnabled=(env:Env=process.env)=>getLomiConfig(env).enabled
@@ -28,23 +28,37 @@ export async function startLomiCheckout(service:Service,input:{workspaceId:strin
  return{reference,checkoutUrl:session.checkoutUrl,status:'pending',amount:price.amount,seats,periodStart:periodStart.toISOString(),periodEnd:periodEnd.toISOString()}}
  catch(e){await service.from('billing_transactions').update({status:'init_failed',failure_reason:e instanceof Error?e.message:'Lomi checkout failed',updated_at:now.toISOString()}).eq('reference',reference);throw e}}
 export async function handleLomiWebhook(service:Service,payload:unknown,options:{env?:Env;fetchImpl?:typeof fetch;now?:Date}={}){
- const parsed=parseLomiWebhook(payload);if(!parsed?.reference)return{received:true,ignored:true as const}
+ const parsed=parseLomiWebhook(payload);if(!parsed)return{received:true,ignored:true as const}
  if(parsed.event&&!['PAYMENT_SUCCEEDED','payment.succeeded'].includes(parsed.event))return{received:true,ignored:true as const}
- const now=options.now??new Date();const {data:intent}=await service.from('billing_transactions').select('*').eq('reference',parsed.reference).maybeSingle()
+ const now=options.now??new Date()
+ // PAYMENT_SUCCEEDED data is a transaction; metadata may be absent, so also
+ // resolve the intent by the checkout session id recorded at creation.
+ let intent=null
+ if(parsed.reference){const {data}=await service.from('billing_transactions').select('*').eq('reference',parsed.reference).maybeSingle();intent=data}
+ if(!intent&&parsed.sessionId){const {data}=await service.from('billing_transactions').select('*').eq('provider','lomi').eq('provider_reference',parsed.sessionId).maybeSingle();intent=data}
  if(!intent||intent.provider!=='lomi'||!isPlanKey(intent.plan))return{received:true,ignored:true as const}
+ const reference=intent.reference as string
  if(intent.status==='success')return{received:true,ignored:false as const,duplicate:true}
- const sessionId=parsed.sessionId||intent.provider_reference;if(!sessionId)return{received:true,ignored:true as const}
- // Webhook is a hint: re-verify session server-side, match amount/currency/reference.
- const session=await getLomiCheckoutSession(sessionId,{env:options.env,fetchImpl:options.fetchImpl})
- const metaRef=typeof session.metadata.reference==='string'?session.metadata.reference:null
- if(session.status!=='completed'||session.amount!==fromSubunit(intent.amount)||session.currency!==intent.currency||(metaRef&&metaRef!==parsed.reference)){
-   await service.from('billing_transactions').update({status:session.status==='completed'?'amount_mismatch':'pending',raw_callback:payload,callback_received_at:now.toISOString(),updated_at:now.toISOString()}).eq('reference',parsed.reference)
-   return{received:true,ignored:false as const,mismatch:session.status==='completed'}}
+ const sessionId=parsed.sessionId||intent.provider_reference||intent.checkout_request_id
+ // Webhook is a hint: re-verify server-side. Prefer the checkout session;
+ // fall back to the transaction (docs: fulfill when transaction_status completed).
+ let verified=null
+ if(sessionId){try{verified=await getLomiCheckoutSession(sessionId,{env:options.env,fetchImpl:options.fetchImpl})}catch{verified=null}}
+ if((!verified||verified.status!=='completed')&&parsed.transactionId){const tx=await getLomiTransaction(parsed.transactionId,{env:options.env,fetchImpl:options.fetchImpl});if(tx.status==='completed')verified=tx;else verified??=tx}
+ if(!verified)return{received:true,ignored:true as const}
+ const metaRef=typeof verified.metadata.reference==='string'?verified.metadata.reference:typeof verified.metadata.order_id==='string'?verified.metadata.order_id:null
+ const amountOk=verified.amount===null||verified.amount===fromSubunit(intent.amount)
+ const currencyOk=!verified.currency||verified.currency===intent.currency
+ if(verified.status!=='completed'||!amountOk||!currencyOk||(metaRef&&metaRef!==reference)){
+   await service.from('billing_transactions').update({status:verified.status==='completed'?'amount_mismatch':'pending',raw_callback:payload,callback_received_at:now.toISOString(),updated_at:now.toISOString()}).eq('reference',reference)
+   return{received:true,ignored:false as const,mismatch:verified.status==='completed'}}
  const periodStart=intent.period_start&&new Date(intent.period_start)>now?new Date(intent.period_start):now
  const duration=intent.period_start&&intent.period_end?new Date(intent.period_end).getTime()-new Date(intent.period_start).getTime():0
  const periodEnd=intent.period_start&&new Date(intent.period_start)>now&&intent.period_end?new Date(intent.period_end):duration>0?new Date(periodStart.getTime()+duration):addDays(periodStart,BILLING_CONFIG.cycleDays)
- const {data:claimed}=await service.from('billing_transactions').update({status:'success',raw_callback:payload,callback_received_at:now.toISOString(),period_start:periodStart.toISOString(),period_end:periodEnd.toISOString(),activated_at:now.toISOString(),updated_at:now.toISOString()}).eq('reference',parsed.reference).neq('status','success').select('reference').maybeSingle()
+ const {data:claimed,error:claimError}=await service.from('billing_transactions').update({status:'success',provider_reference:sessionId??parsed.transactionId,checkout_request_id:sessionId??intent.checkout_request_id,raw_callback:payload,callback_received_at:now.toISOString(),period_start:periodStart.toISOString(),period_end:periodEnd.toISOString(),activated_at:now.toISOString(),updated_at:now.toISOString()}).eq('reference',reference).neq('status','success').select('reference').maybeSingle()
+ if(claimError)throw new LomiError('Could not record Lomi payment.',500)
  if(!claimed)return{received:true,ignored:false as const,duplicate:true}
- await service.from('workspace_subscriptions').upsert({workspace_id:intent.workspace_id,plan:intent.plan,status:'active',provider:'lomi',current_period_start:periodStart.toISOString(),current_period_end:periodEnd.toISOString(),grace_ends_at:null,trial_ends_at:null,founding_offer:Boolean(intent.founding_offer),billing_period:duration>BILLING_CONFIG.cycleDays*86_400_000?'annual':'monthly',paid_seats:Math.max(1,intent.seats??1),last_reference:parsed.reference,last_payment_at:now.toISOString(),updated_at:now.toISOString()},{onConflict:'workspace_id'})
- await recordAuditEvent(service,{workspaceId:intent.workspace_id,actorId:intent.user_id??intent.workspace_id,eventType:'billing_payment_confirmed',metadata:{provider:'lomi',plan:intent.plan,reference:parsed.reference,amount:fromSubunit(intent.amount)}})
+ const {error:subError}=await service.from('workspace_subscriptions').upsert({workspace_id:intent.workspace_id,plan:intent.plan,status:'active',provider:'lomi',current_period_start:periodStart.toISOString(),current_period_end:periodEnd.toISOString(),grace_ends_at:null,trial_ends_at:null,founding_offer:Boolean(intent.founding_offer),billing_period:duration>BILLING_CONFIG.cycleDays*86_400_000?'annual':'monthly',paid_seats:Math.max(1,intent.seats??1),last_reference:reference,last_payment_at:now.toISOString(),updated_at:now.toISOString()},{onConflict:'workspace_id'})
+ if(subError)throw new LomiError('Could not activate subscription.',500)
+ await recordAuditEvent(service,{workspaceId:intent.workspace_id,actorId:intent.user_id??intent.workspace_id,eventType:'billing_payment_confirmed',metadata:{provider:'lomi',plan:intent.plan,reference,amount:fromSubunit(intent.amount)}})
  return{received:true,ignored:false as const,activated:true}}
