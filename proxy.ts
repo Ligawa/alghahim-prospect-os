@@ -49,6 +49,12 @@ export async function proxy(request: NextRequest) {
   const suffix = `.${baseDomain}`
   if (hostname.endsWith(suffix) && hostname !== baseDomain) forwardedHeaders.set('x-workspace-slug', hostname.slice(0, -suffix.length))
   let response = NextResponse.next({ request: { headers: forwardedHeaders } })
+  // Lomi webhooks are server-to-server and carry no user session. Exempt
+  // the exact route before any sign-in/session check; the route handler
+  // authenticates deliveries with its HMAC signature instead.
+  if (request.nextUrl.pathname === '/api/billing/lomi/webhook') {
+    return applyCsp(response)
+  }
   // Any response we return instead of `response` (401 JSON or a redirect)
   // must carry the auth cookies Supabase set while validating the
   // session. Refresh-token rotation invalidates the old token as soon as

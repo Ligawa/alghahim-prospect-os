@@ -18,11 +18,40 @@ type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts
 type BillingData = {
   configured: boolean
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
+  lomi?: { enabled: boolean; configured: boolean }
   webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean
   seats?: number; plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
   billingConfig?: { pilotDays: number; graceDays: number; softWarnPercent: number; founding: { discountPercent: number; discountMonths: number; priceLockMonths: number; slotsLeft: number; eligible: boolean } }
   pilot?: { available: boolean; days: number }
   renewal?: { due: boolean; daysUntilRenewal: number | null; plan: string | null; amount: number | null; periodEnd: string | null }
+}
+
+const paymentMethods = [
+  { name: 'M-Pesa', mark: <span className="font-bold italic text-green-600">M-PESA</span> },
+  { name: 'Visa', mark: <span className="font-bold italic tracking-wide text-[#1a1f71]">VISA</span> },
+  { name: 'Mastercard', mark: (<svg viewBox="0 0 36 22" className="h-4 w-7" aria-hidden="true"><circle cx="14" cy="11" r="9" fill="#eb001b" /><circle cx="22" cy="11" r="9" fill="#f79e1b" fillOpacity="0.85" /></svg>) },
+  { name: 'Amex', mark: <span className="rounded-sm bg-[#2e77bc] px-1 font-bold tracking-wide text-white">AMEX</span> },
+  { name: 'Wave', mark: <span className="font-bold text-sky-500">wave</span> },
+  { name: 'Airtel Money', mark: <span className="font-bold text-red-600">airtel <span className="font-semibold text-black">money</span></span> },
+  { name: 'PayPal', mark: <span className="font-bold italic text-[#003087]">Pay<span className="text-[#0079c1]">Pal</span></span> },
+  { name: 'Apple Pay', mark: <span className="font-semibold"> Pay</span> },
+  { name: 'Google Pay', mark: <span className="font-semibold"><span className="text-blue-500">G</span> Pay</span> },
+  { name: 'WeChat Pay', mark: <span className="font-bold text-green-600">WeChat <span className="font-semibold text-black">Pay</span></span> },
+  { name: 'Alipay', mark: <span className="rounded-sm bg-[#1677ff] px-1 font-bold text-white">Alipay</span> },
+  { name: 'iDEAL', mark: <span className="font-bold tracking-wide text-[#cc0066]">iDEAL</span> },
+  { name: 'Bancontact', mark: <span className="font-bold text-[#005498]">bancontact</span> },
+]
+
+function PaymentMethodBadges() {
+  return (
+    <ul aria-label="Accepted payment methods" className="flex flex-wrap items-center justify-center gap-1.5">
+      {paymentMethods.map((method) => (
+        <li key={method.name} title={method.name} className="flex h-7 items-center rounded-md border border-border bg-white px-2 text-[11px] leading-none text-black">
+          {method.mark}<span className="sr-only">{method.name}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function UsageMeter({ label, used, limit, softWarnPercent = 80 }: { label: string; used: number; limit: number | null; softWarnPercent?: number }) {
@@ -124,6 +153,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
     refreshInterval: returnStatus === 'pending' ? 5000 : 0,
   })
   const [pendingPlan, setPendingPlan] = useState<string | null>(null)
+  const [pendingLomiPlan, setPendingLomiPlan] = useState<string | null>(null)
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [phone, setPhone] = useState('')
@@ -181,6 +211,36 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       setActionError(reason instanceof Error ? reason.message : 'Could not start checkout.')
     } finally {
       setPendingPlan(null)
+    }
+  }
+
+  async function startLomiCheckout(plan: string) {
+    if (!workspaceId) return
+    setPendingLomiPlan(plan)
+    setActionError('')
+    try {
+      const response = await fetch('/api/billing/lomi/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, plan, period: billingPeriod }) })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Could not start checkout. Please try again.')
+      if (!body.checkoutUrl) throw new Error('Checkout did not return a payment link. Please try again.')
+      try {
+        const { loadLomiCheckout } = await import('@lomi./embed')
+        loadLomiCheckout({
+          checkoutUrl: body.checkoutUrl,
+          mode: 'modal',
+          onComplete: () => {
+            setPaymentMessage('Payment confirmed. Your plan is now active — a receipt is in your payment history below.')
+            mutate()
+          },
+          onError: () => openExternal(body.checkoutUrl),
+        })
+      } catch {
+        openExternal(body.checkoutUrl)
+      }
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not start checkout. Please try again.')
+    } finally {
+      setPendingLomiPlan(null)
     }
   }
 
@@ -256,6 +316,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   const currentPlan = data.plans.find((plan) => plan.key === current.plan)
   const returnMessage = returnStatus ? returnMessages[returnStatus] : null
   const payHeroEnabled = Boolean(data.payhero?.enabled)
+  const lomiEnabled = Boolean(data.lomi?.enabled)
   const state = current.state ?? current.status
   const selected = data.plans.find((plan) => plan.key === selectedPlan) ?? null
   const softWarn = data.billingConfig?.softWarnPercent ?? 80
@@ -413,6 +474,17 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                 {pendingPlan === plan.key && <Loader2 className="size-4 animate-spin" />}
                 {payHeroEnabled ? (isCurrent ? `Renew ${plan.name} by M-Pesa` : `Pay ${plan.name} by M-Pesa`) : isCurrent ? 'Current plan' : `Choose ${plan.name}`}
               </Button>
+              {lomiEnabled && (
+                <Button
+                  variant="outline"
+                  disabled={!data.canManage || pendingPlan !== null || pendingLomiPlan !== null || Boolean(pendingPayment) || !data.lomi?.configured}
+                  onClick={() => startLomiCheckout(plan.key)}
+                >
+                  {pendingLomiPlan === plan.key ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
+                  Pay {plan.name} by card or mobile money
+                </Button>
+              )}
+              <PaymentMethodBadges />
             </article>
           )
         })}
@@ -527,7 +599,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Method</p>
-                      <p className="mt-0.5 lg:mt-0">{transaction.provider === 'payhero' ? 'M-Pesa via PayHero' : 'Paystack'}</p>
+                      <p className="mt-0.5 lg:mt-0">{transaction.provider === 'payhero' ? 'M-Pesa' : transaction.provider === 'lomi' ? 'Card / mobile money' : 'Card'}</p>
                       {transaction.mpesa_receipt && (
                         <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={transaction.mpesa_receipt}>{transaction.mpesa_receipt}</p>
                       )}

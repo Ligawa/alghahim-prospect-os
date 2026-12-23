@@ -5,6 +5,7 @@ import { paystackConfigured } from '@/lib/paystack'
 import {getSubscriptionRow, getWorkspaceEntitlements, getWorkspaceUsage, resolveSubscription, canManageWorkspace } from '@/lib/entitlements'
 import { getPayHeroConfig, maskPhone, payHeroConfigured } from '@/lib/payhero'
 import { foundingWorkspacesCount } from '@/lib/payhero-billing'
+import { getLomiConfig } from '@/lib/lomi'
 
 export async function GET(request: Request) {
   const workspaceId = new URL(request.url).searchParams.get('workspaceId')
@@ -19,6 +20,7 @@ export async function GET(request: Request) {
   if (!membership) return NextResponse.json({ error: 'You are not a member of this workspace.' }, { status: 403 })
 
   const payHero = getPayHeroConfig()
+  const lomi = getLomiConfig()
   const [subscriptionRow, entitlements, usage] = await Promise.all([
     getSubscriptionRow(service, workspaceId),
     getWorkspaceEntitlements(service, workspaceId),
@@ -64,6 +66,7 @@ export async function GET(request: Request) {
       testMode: payHero.testMode,
       callbackUrl: `${new URL(request.url).origin}/api/billing/payhero/callback`,
     },
+    lomi: { enabled: lomi.enabled, configured: Boolean(lomi.secretKey) },
     webhookUrl: process.env.PAYSTACK_WEBHOOK_URL ?? `${new URL(request.url).origin}/api/billing/webhook`,
     webhookFromEnv: Boolean(process.env.PAYSTACK_WEBHOOK_URL),
     currency: BILLING_CURRENCY,
