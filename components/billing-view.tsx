@@ -32,14 +32,14 @@ const paymentMethods = [
   { name: 'Mastercard', mark: (<svg viewBox="0 0 36 22" className="h-4 w-7" aria-hidden="true"><circle cx="14" cy="11" r="9" fill="#eb001b" /><circle cx="22" cy="11" r="9" fill="#f79e1b" fillOpacity="0.85" /></svg>) },
   { name: 'Amex', mark: <span className="rounded-sm bg-[#2e77bc] px-1 font-bold tracking-wide text-white">AMEX</span> },
   { name: 'Wave', mark: <span className="font-bold text-sky-500">wave</span> },
-  { name: 'Airtel Money', mark: <span className="font-bold text-red-600">airtel <span className="font-semibold text-black">money</span></span> },
-  { name: 'PayPal', mark: <span className="font-bold italic text-[#003087]">Pay<span className="text-[#0079c1]">Pal</span></span> },
   { name: 'Apple Pay', mark: <span className="font-semibold"> Pay</span> },
   { name: 'Google Pay', mark: <span className="font-semibold"><span className="text-blue-500">G</span> Pay</span> },
   { name: 'WeChat Pay', mark: <span className="font-bold text-green-600">WeChat <span className="font-semibold text-black">Pay</span></span> },
-  { name: 'Alipay', mark: <span className="rounded-sm bg-[#1677ff] px-1 font-bold text-white">Alipay</span> },
   { name: 'iDEAL', mark: <span className="font-bold tracking-wide text-[#cc0066]">iDEAL</span> },
   { name: 'Bancontact', mark: <span className="font-bold text-[#005498]">bancontact</span> },
+  { name: 'Pix', mark: <span className="font-bold text-teal-600">pix</span> },
+  { name: 'Revolut Pay', mark: <span className="font-bold text-black">Revolut <span className="font-semibold">Pay</span></span> },
+  { name: 'Amazon Pay', mark: <span className="font-bold text-black">amazon <span className="font-semibold text-orange-500">pay</span></span> },
 ]
 
 function PaymentMethodBadges() {
@@ -328,8 +328,8 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         <h2 className="mt-2 text-3xl font-semibold text-balance">Plans and payments</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
           {payHeroEnabled
-            ? 'Plans are billed per seat (per team member) every 30 days in Kenyan shillings. Pay by M-Pesa: we send a prompt to your phone and you approve every payment with your PIN. We never charge you silently.'
-            : 'Subscriptions are billed monthly in Kenyan shillings through Paystack. You can pay by card or M-Pesa at checkout.'}
+            ? 'Plans are billed per seat (per team member) every 30 days in Kenyan shillings. Pay with M-Pesa, or by card or mobile money without leaving Prospect OS. You approve every payment. We never charge you silently.'
+            : 'Subscriptions are billed monthly in Kenyan shillings. Pay with M-Pesa, or by card or mobile money at checkout.'}
         </p>
       </div>
 
