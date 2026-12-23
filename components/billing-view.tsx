@@ -32,9 +32,14 @@ const paymentMethods = [
   { name: 'Mastercard', mark: (<svg viewBox="0 0 36 22" className="h-4 w-7" aria-hidden="true"><circle cx="14" cy="11" r="9" fill="#eb001b" /><circle cx="22" cy="11" r="9" fill="#f79e1b" fillOpacity="0.85" /></svg>) },
   { name: 'Amex', mark: <span className="rounded-sm bg-[#2e77bc] px-1 font-bold tracking-wide text-white">AMEX</span> },
   { name: 'Wave', mark: <span className="font-bold text-sky-500">wave</span> },
-  { name: 'MTN Mobile Money', mark: <span className="rounded-sm bg-yellow-400 px-1 font-bold text-black">MTN</span> },
+  { name: 'Airtel Money', mark: <span className="font-bold text-red-600">airtel <span className="font-semibold text-black">money</span></span> },
+  { name: 'PayPal', mark: <span className="font-bold italic text-[#003087]">Pay<span className="text-[#0079c1]">Pal</span></span> },
   { name: 'Apple Pay', mark: <span className="font-semibold"> Pay</span> },
   { name: 'Google Pay', mark: <span className="font-semibold"><span className="text-blue-500">G</span> Pay</span> },
+  { name: 'WeChat Pay', mark: <span className="font-bold text-green-600">WeChat <span className="font-semibold text-black">Pay</span></span> },
+  { name: 'Alipay', mark: <span className="rounded-sm bg-[#1677ff] px-1 font-bold text-white">Alipay</span> },
+  { name: 'iDEAL', mark: <span className="font-bold tracking-wide text-[#cc0066]">iDEAL</span> },
+  { name: 'Bancontact', mark: <span className="font-bold text-[#005498]">bancontact</span> },
 ]
 
 function PaymentMethodBadges() {
