@@ -21,12 +21,12 @@ export async function startLomiCheckout(service:Service,input:{workspaceId:strin
  const price=planPriceFor(input.plan,{founding,foundingPaymentsMade,period,seats})
  const reference=`pos-lomi-${randomUUID()}`;const expiresAt=new Date(now.getTime()+BILLING_CONFIG.intentExpiryMinutes*60_000)
  const {error}=await service.from('billing_transactions').insert({reference,workspace_id:input.workspaceId,user_id:input.userId,plan:input.plan,amount:toSubunit(price.amount),currency:BILLING_CURRENCY,status:'pending',provider:'lomi',purpose:isRenewal?'renewal':'subscription',period_start:periodStart.toISOString(),period_end:periodEnd.toISOString(),base_amount:toSubunit(price.baseAmount),discount_percent:price.discountPercent,founding_offer:founding&&price.discountPercent>0,seats,expires_at:expiresAt.toISOString()})
- if(error)throw new LomiError('Could not start Lomi checkout.',500)
+ if(error)throw new LomiError('Could not start checkout. Please try again.',500)
  try{const session=await createLomiCheckoutSession({amount:price.amount,currency:BILLING_CURRENCY,reference,customerEmail:input.userEmail,successUrl:`${input.origin}/?view=Billing&lomi=success`,cancelUrl:`${input.origin}/?view=Billing&lomi=cancelled`,title:`Prospect OS ${PLANS[input.plan].name}`},{env,fetchImpl:options.fetchImpl})
  await service.from('billing_transactions').update({provider_reference:session.id,checkout_request_id:session.id,updated_at:now.toISOString()}).eq('reference',reference)
  await recordAuditEvent(service,{workspaceId:input.workspaceId,actorId:input.userId,eventType:'billing_checkout_started',metadata:{provider:'lomi',plan:input.plan,reference,amount:price.amount}})
  return{reference,checkoutUrl:session.checkoutUrl,status:'pending',amount:price.amount,seats,periodStart:periodStart.toISOString(),periodEnd:periodEnd.toISOString()}}
- catch(e){await service.from('billing_transactions').update({status:'init_failed',failure_reason:e instanceof Error?e.message:'Lomi checkout failed',updated_at:now.toISOString()}).eq('reference',reference);throw e}}
+ catch(e){await service.from('billing_transactions').update({status:'init_failed',failure_reason:e instanceof Error?e.message:'Checkout failed',updated_at:now.toISOString()}).eq('reference',reference);throw e}}
 export async function handleLomiWebhook(service:Service,payload:unknown,options:{env?:Env;fetchImpl?:typeof fetch;now?:Date}={}){
  const parsed=parseLomiWebhook(payload);if(!parsed)return{received:true,ignored:true as const}
  if(parsed.event&&!['PAYMENT_SUCCEEDED','payment.succeeded'].includes(parsed.event))return{received:true,ignored:true as const}
@@ -56,7 +56,7 @@ export async function handleLomiWebhook(service:Service,payload:unknown,options:
  const duration=intent.period_start&&intent.period_end?new Date(intent.period_end).getTime()-new Date(intent.period_start).getTime():0
  const periodEnd=intent.period_start&&new Date(intent.period_start)>now&&intent.period_end?new Date(intent.period_end):duration>0?new Date(periodStart.getTime()+duration):addDays(periodStart,BILLING_CONFIG.cycleDays)
  const {data:claimed,error:claimError}=await service.from('billing_transactions').update({status:'success',provider_reference:sessionId??parsed.transactionId,checkout_request_id:sessionId??intent.checkout_request_id,raw_callback:payload,callback_received_at:now.toISOString(),period_start:periodStart.toISOString(),period_end:periodEnd.toISOString(),activated_at:now.toISOString(),updated_at:now.toISOString()}).eq('reference',reference).neq('status','success').select('reference').maybeSingle()
- if(claimError)throw new LomiError('Could not record Lomi payment.',500)
+ if(claimError)throw new LomiError('Could not record payment.',500)
  if(!claimed)return{received:true,ignored:false as const,duplicate:true}
  const {error:subError}=await service.from('workspace_subscriptions').upsert({workspace_id:intent.workspace_id,plan:intent.plan,status:'active',provider:'lomi',current_period_start:periodStart.toISOString(),current_period_end:periodEnd.toISOString(),grace_ends_at:null,trial_ends_at:null,founding_offer:Boolean(intent.founding_offer),billing_period:duration>BILLING_CONFIG.cycleDays*86_400_000?'annual':'monthly',paid_seats:Math.max(1,intent.seats??1),last_reference:reference,last_payment_at:now.toISOString(),updated_at:now.toISOString()},{onConflict:'workspace_id'})
  if(subError)throw new LomiError('Could not activate subscription.',500)

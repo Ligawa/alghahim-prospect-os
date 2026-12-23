@@ -193,8 +193,8 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
     try {
       const response = await fetch('/api/billing/lomi/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, plan, period: billingPeriod }) })
       const body = await response.json()
-      if (!response.ok) throw new Error(body.error ?? 'Could not start Lomi checkout.')
-      if (!body.checkoutUrl) throw new Error('Lomi did not return a checkout link.')
+      if (!response.ok) throw new Error(body.error ?? 'Could not start checkout. Please try again.')
+      if (!body.checkoutUrl) throw new Error('Checkout did not return a payment link. Please try again.')
       try {
         const { loadLomiCheckout } = await import('@lomi./embed')
         loadLomiCheckout({
@@ -210,7 +210,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
         openExternal(body.checkoutUrl)
       }
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'Could not start Lomi checkout.')
+      setActionError(reason instanceof Error ? reason.message : 'Could not start checkout. Please try again.')
     } finally {
       setPendingLomiPlan(null)
     }
@@ -453,9 +453,10 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                   onClick={() => startLomiCheckout(plan.key)}
                 >
                   {pendingLomiPlan === plan.key ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
-                  Pay {plan.name} by card (Lomi)
+                  Pay {plan.name} by card or mobile money
                 </Button>
               )}
+              {lomiEnabled && <p className="text-center text-xs text-muted-foreground">Card, Wave, MTN Mobile Money and other methods available at checkout.</p>}
             </article>
           )
         })}
@@ -570,7 +571,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Method</p>
-                      <p className="mt-0.5 lg:mt-0">{transaction.provider === 'payhero' ? 'M-Pesa via PayHero' : 'Paystack'}</p>
+                      <p className="mt-0.5 lg:mt-0">{transaction.provider === 'payhero' ? 'M-Pesa' : transaction.provider === 'lomi' ? 'Card / mobile money' : 'Card'}</p>
                       {transaction.mpesa_receipt && (
                         <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={transaction.mpesa_receipt}>{transaction.mpesa_receipt}</p>
                       )}

@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     reference: transaction.reference,
     paidOn: date(transaction.activated_at ?? transaction.created_at),
     paidUntil: date(transaction.period_end),
-    providerLabel: transaction.provider === 'payhero' ? 'M-Pesa via PayHero' : 'Card via Paystack (legacy)',
+    providerLabel: transaction.provider === 'payhero' ? 'M-Pesa' : transaction.provider === 'lomi' ? 'Card / mobile money' : 'Card',
   }
 
   if (url.searchParams.get('format') === 'pdf') {
