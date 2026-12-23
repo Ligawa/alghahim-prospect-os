@@ -348,13 +348,13 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       {state === 'read_only' && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
           <span className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />This workspace is suspended because the 30-day period and 2-day grace window ended unpaid. Your data is safe — pay below and access is restored immediately.</span>
-          {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay {data.renewal.amount ? formatMoney(data.renewal.amount, data.currency) : ''} by M-Pesa</Button>}
+          {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay {data.renewal.amount ? formatMoney(data.renewal.amount, data.currency) : ''} with M-Pesa</Button>}
         </div>
       )}
       {state === 'grace' && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
           <span>Your plan period has ended. You have full access until {formatDate(current.graceEndsAt)} — pay before then to avoid suspension.</span>
-          {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay by M-Pesa</Button>}
+          {data.renewal?.plan && data.canManage && <Button size="sm" onClick={() => choosePlan(data.renewal?.plan as string)}>Pay with M-Pesa</Button>}
         </div>
       )}
       {state === 'trial' && (
@@ -365,7 +365,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       {payHeroEnabled && data.renewal?.due && state === 'active' && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm">
           <span>Your plan renews on {formatDate(data.renewal.periodEnd)}{data.renewal.amount ? ` — ${formatMoney(data.renewal.amount, data.currency)}` : ''}. One tap sends a fresh M-Pesa prompt.</span>
-          {data.renewal.plan && data.canManage && <Button size="sm" variant="outline" onClick={() => choosePlan(data.renewal?.plan as string)}>Renew by M-Pesa</Button>}
+          {data.renewal.plan && data.canManage && <Button size="sm" variant="outline" onClick={() => choosePlan(data.renewal?.plan as string)}>Renew with M-Pesa</Button>}
         </div>
       )}
 
@@ -466,25 +466,34 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                   <div><dt className="text-muted-foreground">Seats · Sequences</dt><dd className="font-semibold">{plan.limits.seats} · {plan.limits.sequences ?? 'Unlimited'}</dd></div>
                 </dl>
               )}
-              <Button
-                variant={featured ? 'default' : 'outline'}
-                disabled={!data.canManage || pendingPlan !== null || Boolean(pendingPayment) || (payHeroEnabled ? !data.payhero?.configured : !data.configured)}
-                onClick={() => (payHeroEnabled ? choosePlan(plan.key) : startLegacyCheckout(plan.key))}
-              >
-                {pendingPlan === plan.key && <Loader2 className="size-4 animate-spin" />}
-                {payHeroEnabled ? (isCurrent ? `Renew ${plan.name} by M-Pesa` : `Pay ${plan.name} by M-Pesa`) : isCurrent ? 'Current plan' : `Choose ${plan.name}`}
-              </Button>
-              {lomiEnabled && (
+              <div className="mt-auto space-y-3 border-t border-border pt-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm text-muted-foreground">{isCurrent ? 'Renewal total' : 'Total due'}</span>
+                  <span className="text-lg font-semibold">{formatMoney((due?.amount ?? plan.monthlyPrice) * (billingPeriod === 'annual' ? 10 : 1), data.currency)}<span className="ml-1 text-xs font-normal text-muted-foreground">/ {billingPeriod === 'annual' ? 'year' : '30 days'}</span></span>
+                </div>
                 <Button
-                  variant="outline"
-                  disabled={!data.canManage || pendingPlan !== null || pendingLomiPlan !== null || Boolean(pendingPayment) || !data.lomi?.configured}
-                  onClick={() => startLomiCheckout(plan.key)}
+                  className="h-11 w-full"
+                  variant={featured ? 'default' : 'outline'}
+                  disabled={!data.canManage || pendingPlan !== null || pendingLomiPlan !== null || Boolean(pendingPayment) || (payHeroEnabled ? !data.payhero?.configured : !data.configured)}
+                  onClick={() => (payHeroEnabled ? choosePlan(plan.key) : startLegacyCheckout(plan.key))}
                 >
-                  {pendingLomiPlan === plan.key ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
-                  Pay {plan.name} by card or mobile money
+                  {pendingPlan === plan.key ? <Loader2 className="size-4 animate-spin" /> : <Smartphone className="size-4" />}
+                  {payHeroEnabled ? (isCurrent ? 'Renew with M-Pesa' : 'Pay with M-Pesa') : isCurrent ? 'Current plan' : `Choose ${plan.name}`}
                 </Button>
-              )}
-              <PaymentMethodBadges />
+                {lomiEnabled && (
+                  <Button
+                    className="h-11 w-full"
+                    variant="outline"
+                    disabled={!data.canManage || pendingPlan !== null || pendingLomiPlan !== null || Boolean(pendingPayment) || !data.lomi?.configured}
+                    onClick={() => startLomiCheckout(plan.key)}
+                  >
+                    {pendingLomiPlan === plan.key ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
+                    Pay by card or mobile money
+                  </Button>
+                )}
+                <PaymentMethodBadges />
+                <p className="text-center text-xs text-muted-foreground">Secure checkout. Nothing is charged until you approve.</p>
+              </div>
             </article>
           )
         })}
