@@ -8,7 +8,7 @@ export const PUBLIC_API_PREFIXES = ['/api/book/', '/api/forms/', '/api/live-chat
 export const PUBLIC_API_PATHS = new Set([
   '/api/signup', '/api/login/verify-turnstile', '/api/webhooks/resend', '/api/health', '/api/csp-report',
   '/api/contact', '/api/meetings', '/api/directory', '/api/live-chat/public',
-  '/api/billing/webhook', '/api/billing/payhero/callback', '/api/twilio/voice',
+  '/api/billing/webhook', '/api/billing/payhero/callback', '/api/billing/lomi/webhook', '/api/twilio/voice',
 ])
 const PUBLIC_FILE = /\.(?:png|jpe?g|svg|webp|ico|txt|xml|mp3|b64)$/
 export function isPublicPath(pathname: string) {
