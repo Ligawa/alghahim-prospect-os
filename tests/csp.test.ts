@@ -39,6 +39,8 @@ describe('CSP enforcement policy', () => {
     expect(directive(prod, 'base-uri')).toContain("'self'")
     expect(directive(prod, 'form-action')).toContain("'self'")
     expect(directive(prod, 'frame-src')).toContain('https://challenges.cloudflare.com')
+    expect(directive(prod, 'frame-src')).toContain('https://pay.lomi.africa')
+    expect(directive(prod, 'frame-src')).toContain('https://checkout.lomi.africa')
     expect(directive(prod, 'report-uri')).toContain('/api/csp-report')
     expect(prod).toContain('upgrade-insecure-requests')
   })
