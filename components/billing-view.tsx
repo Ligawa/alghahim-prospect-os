@@ -18,6 +18,7 @@ type Usage = { seats: number; smsThisMonth: number; savedLeads: number; contacts
 type BillingData = {
   configured: boolean
   payhero?: { enabled: boolean; configured: boolean; testMode: boolean; callbackUrl: string }
+  lomi?: { enabled: boolean; configured: boolean }
   webhookUrl: string; webhookFromEnv: boolean; currency: string; canManage: boolean
   seats?: number; plans: Plan[]; subscription: Subscription; transactions: Transaction[]; entitlements: Entitlements; usage: Usage
   billingConfig?: { pilotDays: number; graceDays: number; softWarnPercent: number; founding: { discountPercent: number; discountMonths: number; priceLockMonths: number; slotsLeft: number; eligible: boolean } }
@@ -124,6 +125,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
     refreshInterval: returnStatus === 'pending' ? 5000 : 0,
   })
   const [pendingPlan, setPendingPlan] = useState<string | null>(null)
+  const [pendingLomiPlan, setPendingLomiPlan] = useState<string | null>(null)
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [phone, setPhone] = useState('')
@@ -181,6 +183,23 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       setActionError(reason instanceof Error ? reason.message : 'Could not start checkout.')
     } finally {
       setPendingPlan(null)
+    }
+  }
+
+  async function startLomiCheckout(plan: string) {
+    if (!workspaceId) return
+    setPendingLomiPlan(plan)
+    setActionError('')
+    try {
+      const response = await fetch('/api/billing/lomi/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, plan, period: billingPeriod }) })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'Could not start Lomi checkout.')
+      if (!body.checkoutUrl) throw new Error('Lomi did not return a checkout link.')
+      openExternal(body.checkoutUrl)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not start Lomi checkout.')
+    } finally {
+      setPendingLomiPlan(null)
     }
   }
 
@@ -256,6 +275,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
   const currentPlan = data.plans.find((plan) => plan.key === current.plan)
   const returnMessage = returnStatus ? returnMessages[returnStatus] : null
   const payHeroEnabled = Boolean(data.payhero?.enabled)
+  const lomiEnabled = Boolean(data.lomi?.enabled)
   const state = current.state ?? current.status
   const selected = data.plans.find((plan) => plan.key === selectedPlan) ?? null
   const softWarn = data.billingConfig?.softWarnPercent ?? 80
@@ -413,6 +433,16 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                 {pendingPlan === plan.key && <Loader2 className="size-4 animate-spin" />}
                 {payHeroEnabled ? (isCurrent ? `Renew ${plan.name} by M-Pesa` : `Pay ${plan.name} by M-Pesa`) : isCurrent ? 'Current plan' : `Choose ${plan.name}`}
               </Button>
+              {lomiEnabled && (
+                <Button
+                  variant="outline"
+                  disabled={!data.canManage || pendingPlan !== null || pendingLomiPlan !== null || Boolean(pendingPayment) || !data.lomi?.configured}
+                  onClick={() => startLomiCheckout(plan.key)}
+                >
+                  {pendingLomiPlan === plan.key ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
+                  Pay {plan.name} by card (Lomi)
+                </Button>
+              )}
             </article>
           )
         })}
