@@ -195,7 +195,20 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? 'Could not start Lomi checkout.')
       if (!body.checkoutUrl) throw new Error('Lomi did not return a checkout link.')
-      openExternal(body.checkoutUrl)
+      try {
+        const { loadLomiCheckout } = await import('@lomi./embed')
+        loadLomiCheckout({
+          checkoutUrl: body.checkoutUrl,
+          mode: 'modal',
+          onComplete: () => {
+            setPaymentMessage('Payment confirmed. Your plan is now active — a receipt is in your payment history below.')
+            mutate()
+          },
+          onError: () => openExternal(body.checkoutUrl),
+        })
+      } catch {
+        openExternal(body.checkoutUrl)
+      }
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Could not start Lomi checkout.')
     } finally {

@@ -23,6 +23,9 @@ importers:
       '@elevenlabs/react':
         specifier: ^1.18.0
         version: 1.18.0(@types/dom-mediacapture-record@1.0.22)(react@19.2.4)
+      '@lomi./embed':
+        specifier: ^0.2.0
+        version: 0.2.0
       '@neondatabase/serverless':
         specifier: ^1.2.2
         version: 1.2.2
@@ -706,6 +709,9 @@ packages:
 
   '@livekit/protocol@1.52.1':
     resolution: {integrity: sha512-X8DxKlNbzk6Lh+v630+mjdFHSotdAFwIyzxSRSUql2DbTxCnlpa7JsvFGc6Na3mXiex2OFh0iiQtWwOBP0rIYA==}
+
+  '@lomi./embed@0.2.0':
+    resolution: {integrity: sha512-mH/uY+b1GwNXi83dy6aLjlc22ykCAODW8uDAD5T+TSkaLMHW1j3H7kI+vPGFsCecglUfWzGc4NnR421Rzu7ksQ==}
 
   '@modelcontextprotocol/sdk@1.29.0':
     resolution: {integrity: sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==}
@@ -4652,6 +4658,8 @@ snapshots:
   '@livekit/protocol@1.52.1':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
+
+  '@lomi./embed@0.2.0': {}
 
   '@modelcontextprotocol/sdk@1.29.0(zod@3.25.76)':
     dependencies:
