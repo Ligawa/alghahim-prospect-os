@@ -26,6 +26,28 @@ type BillingData = {
   renewal?: { due: boolean; daysUntilRenewal: number | null; plan: string | null; amount: number | null; periodEnd: string | null }
 }
 
+const paymentMethods = [
+  { name: 'M-Pesa', mark: <span className="font-bold italic text-green-600">M-PESA</span> },
+  { name: 'Visa', mark: <span className="font-bold italic tracking-wide text-[#1a1f71]">VISA</span> },
+  { name: 'Mastercard', mark: (<svg viewBox="0 0 36 22" className="h-4 w-7" aria-hidden="true"><circle cx="14" cy="11" r="9" fill="#eb001b" /><circle cx="22" cy="11" r="9" fill="#f79e1b" fillOpacity="0.85" /></svg>) },
+  { name: 'Wave', mark: <span className="font-bold text-sky-500">wave</span> },
+  { name: 'MTN Mobile Money', mark: <span className="rounded-sm bg-yellow-400 px-1 font-bold text-black">MTN</span> },
+  { name: 'Apple Pay', mark: <span className="font-semibold"> Pay</span> },
+  { name: 'Google Pay', mark: <span className="font-semibold"><span className="text-blue-500">G</span> Pay</span> },
+]
+
+function PaymentMethodBadges() {
+  return (
+    <ul aria-label="Accepted payment methods" className="flex flex-wrap items-center justify-center gap-1.5">
+      {paymentMethods.map((method) => (
+        <li key={method.name} title={method.name} className="flex h-7 items-center rounded-md border border-border bg-white px-2 text-[11px] leading-none text-black">
+          {method.mark}<span className="sr-only">{method.name}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function UsageMeter({ label, used, limit, softWarnPercent = 80 }: { label: string; used: number; limit: number | null; softWarnPercent?: number }) {
   const percent = limit === null ? 0 : limit === 0 ? 100 : Math.min(100, Math.round((used / limit) * 100))
   const atLimit = limit !== null && used >= limit
@@ -456,7 +478,7 @@ export function BillingView({ workspaceId, returnStatus }: { workspaceId: string
                   Pay {plan.name} by card or mobile money
                 </Button>
               )}
-              {lomiEnabled && <p className="text-center text-xs text-muted-foreground">Card, Wave, MTN Mobile Money and other methods available at checkout.</p>}
+              <PaymentMethodBadges />
             </article>
           )
         })}
