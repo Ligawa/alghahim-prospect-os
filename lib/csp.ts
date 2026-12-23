@@ -57,7 +57,7 @@ export function buildCsp(nonce: string, isDev: boolean): string {
       'wss://livekit.rtc.elevenlabs.io',
     ],
     'media-src': ["'self'", 'blob:', 'data:'],
-    'frame-src': ["'self'", 'https://challenges.cloudflare.com'],
+    'frame-src': ["'self'", 'https://challenges.cloudflare.com', 'https://pay.lomi.africa', 'https://checkout.lomi.africa'],
     'worker-src': ["'self'", 'blob:'],
     'manifest-src': ["'self'"],
     'object-src': ["'none'"],
